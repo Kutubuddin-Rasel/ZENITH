@@ -1,8 +1,8 @@
 /**
  * Tenant Isolation E2E Test - "Red Team" Verification
  *
- * This test proves that the TenantRepository correctly isolates data between tenants.
- * Uses PostgreSQL with unique table names to avoid conflicts.
+ * Characterizes TenantRepository against dedicated PostgreSQL test tables.
+ * This synchronized fixture is not migrated-schema or RLS verification (P0-A3/E1).
  */
 
 import { Test, TestingModule } from '@nestjs/testing';
@@ -83,26 +83,16 @@ describe('Tenant Isolation (Red Team Test)', () => {
   let tenantB: TestOrganization;
   let projectInTenantA: TestProject;
 
-  // Get test database URL - construct from individual vars if needed
-  const testDbUrl =
-    process.env.TEST_DATABASE_URL ||
-    process.env.DATABASE_URL ||
-    (process.env.DATABASE_HOST
-      ? `postgresql://${process.env.DATABASE_USER || 'postgres'}:${process.env.DATABASE_PASS || 'postgres'}@${process.env.DATABASE_HOST}:${process.env.DATABASE_PORT || 5432}/${process.env.DATABASE_NAME || 'zenith_db'}`
-      : null);
-
-  // Skip tests if no database is available
-  const shouldRunIntegrationTests = !!testDbUrl;
+  // Never fall back to the application's database: this suite creates/drops tables.
+  const testDbUrl = process.env.TEST_DATABASE_URL;
 
   beforeAll(async () => {
-    if (!shouldRunIntegrationTests) {
-      console.warn(
-        'SKIPPING INTEGRATION TESTS: No TEST_DATABASE_URL or DATABASE_URL set',
+    if (!testDbUrl) {
+      throw new Error(
+        'TEST_DATABASE_URL is required and must point to an isolated PostgreSQL test database. Tenant isolation tests cannot pass without database infrastructure.',
       );
-      return;
     }
 
-    console.log(`Using database: ${testDbUrl?.replace(/:[^:@]+@/, ':***@')}`);
     console.log(
       `Test tables: test_orgs_${TEST_RUN_ID}, test_projects_${TEST_RUN_ID}`,
     );
@@ -148,8 +138,6 @@ describe('Tenant Isolation (Red Team Test)', () => {
   }, 60000);
 
   afterAll(async () => {
-    if (!shouldRunIntegrationTests) return;
-
     // Clean up test tables
     try {
       if (dataSource?.isInitialized) {
@@ -208,8 +196,6 @@ describe('Tenant Isolation (Red Team Test)', () => {
 
   describe('TenantRepository.find()', () => {
     it('should return projects for the current tenant only', async () => {
-      if (!shouldRunIntegrationTests) return;
-
       const tenantProjectRepo = tenantRepoFactory.create(
         projectRepo,
         'organizationId',
@@ -225,8 +211,6 @@ describe('Tenant Isolation (Red Team Test)', () => {
     });
 
     it('should return EMPTY array when querying as different tenant (RED TEAM)', async () => {
-      if (!shouldRunIntegrationTests) return;
-
       const tenantProjectRepo = tenantRepoFactory.create(
         projectRepo,
         'organizationId',
@@ -244,8 +228,6 @@ describe('Tenant Isolation (Red Team Test)', () => {
 
   describe('TenantRepository.findOne()', () => {
     it('should return project for the owning tenant', async () => {
-      if (!shouldRunIntegrationTests) return;
-
       const tenantProjectRepo = tenantRepoFactory.create(
         projectRepo,
         'organizationId',
@@ -263,8 +245,6 @@ describe('Tenant Isolation (Red Team Test)', () => {
     });
 
     it("should return NULL when accessing another tenant's data by ID (RED TEAM)", async () => {
-      if (!shouldRunIntegrationTests) return;
-
       const tenantProjectRepo = tenantRepoFactory.create(
         projectRepo,
         'organizationId',
@@ -284,8 +264,6 @@ describe('Tenant Isolation (Red Team Test)', () => {
 
   describe('TenantRepository.count()', () => {
     it('should only count entities in current tenant', async () => {
-      if (!shouldRunIntegrationTests) return;
-
       const tenantProjectRepo = tenantRepoFactory.create(
         projectRepo,
         'organizationId',
@@ -307,8 +285,6 @@ describe('Tenant Isolation (Red Team Test)', () => {
 
   describe('TenantRepository.createQueryBuilder()', () => {
     it('should auto-inject tenant filter in QueryBuilder (use .andWhere)', async () => {
-      if (!shouldRunIntegrationTests) return;
-
       const tenantProjectRepo = tenantRepoFactory.create(
         projectRepo,
         'organizationId',
@@ -329,8 +305,6 @@ describe('Tenant Isolation (Red Team Test)', () => {
     });
 
     it('should allow mixing tenant filter with other conditions', async () => {
-      if (!shouldRunIntegrationTests) return;
-
       const tenantProjectRepo = tenantRepoFactory.create(
         projectRepo,
         'organizationId',
@@ -350,8 +324,6 @@ describe('Tenant Isolation (Red Team Test)', () => {
 
   describe('Bypass Functionality', () => {
     it('should allow bypass for admin operations', async () => {
-      if (!shouldRunIntegrationTests) return;
-
       const tenantProjectRepo = tenantRepoFactory.create(
         projectRepo,
         'organizationId',
@@ -360,13 +332,19 @@ describe('Tenant Isolation (Red Team Test)', () => {
       // Admin operation with bypass enabled
       const allProjects = await runAsTenant(tenantB.id, async () => {
         // Enable bypass (simulating admin context)
-        tenantContext.enableBypass();
+        tenantContext.enableBypass(
+          'Tenant isolation test: explicit cross-tenant read',
+          'system:tenant-isolation-e2e',
+        );
 
         try {
-          return tenantProjectRepo.find();
+          return await tenantProjectRepo.find();
         } finally {
           // IMPORTANT: Always disable bypass after use
-          tenantContext.disableBypass();
+          tenantContext.disableBypass(
+            'Tenant isolation test: restore tenant filtering',
+            'system:tenant-isolation-e2e',
+          );
         }
       });
 
@@ -376,9 +354,7 @@ describe('Tenant Isolation (Red Team Test)', () => {
   });
 
   describe('No Tenant Context', () => {
-    it('should return all data when no tenant is set (dangerous - log warning)', async () => {
-      if (!shouldRunIntegrationTests) return;
-
+    it('characterizes the known fail-open behavior without tenant context (P0-C1 debt)', async () => {
       const tenantProjectRepo = tenantRepoFactory.create(
         projectRepo,
         'organizationId',
