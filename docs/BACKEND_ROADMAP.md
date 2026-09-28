@@ -18,6 +18,31 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### Adopted completion program — P0-A1 execution record (2026-09-29)
+
+The owner adopted the [ZENITH Master Backend Completion Plan](/Users/kutubuddin/.codex/visualizations/2026/09/27/01a0e2a1-ba6a-7421-a56a-05ac9ced615f/zenith-master-plan/MASTER_BACKEND_COMPLETION_PLAN.md) and authorized **P0-A1 only** through its first-milestone handoff. Its milestone IDs and dependencies govern the active completion program; the older phase outline below remains historical context. No later milestone is authorized or started by this entry.
+
+**P0-A1: DONE/BLOCKED.** Bounded implementation is complete; full verification is blocked. Before edits, `main` was clean at `619c6a8e949618d1ca9f51d7acd5dac7248968f9`, with no audit drift. Implementation used `astra/p0-a1-executable-baseline`; code candidate is `00b1c9006d098926ea3c56b81207d5ae92721425`.
+
+| Unit | Commit | Implementation and result |
+|---|---|---|
+| A1.1 | `5e7bf5e` | Gateway injects existing Boards-owned `BOARD_ACCESS_TOKEN` / `IBoardAccess`; GatewaysModule imports BoardsModule and drops the obsolete local access provider. Real access/membership services remain intact. Seven new module/room cases and all 14 retained ordering cases pass. DB-backed tenant/transport certification remains BLOCKED. |
+| A1.2 | `87ac364` | Declare/pin `json-logic-js@2.0.5`; package/lock changes only. Clean isolated install and three runtime-expression assertions PASS; no workflow semantics changed. |
+| A1.3 | `00b1c90` | Tenant test requires explicit isolated `TEST_DATABASE_URL`, fails when absent, and supplies bypass actor/reason while awaiting the read before restoring scope. Nine tests retained; no missing-infrastructure success branch. Compilation passes; actual DB assertions remain BLOCKED. |
+
+Verification used Node **22.23.2**, npm **10.9.8**, source copies with `.env*` excluded, and synthetic loopback configuration. Existing repository dependencies were left unchanged; clean dependency installation was isolated. Exact expanded commands, working directories, separate stdout/stderr, exit codes, test names and source/lock hashes are in the [P0-A1 evidence report](/Users/kutubuddin/.codex/visualizations/2026/09/27/01a0e2a1-ba6a-7421-a56a-05ac9ced615f/zenith-p0-a1/EVIDENCE.md) and [command ledger](/Users/kutubuddin/.codex/visualizations/2026/09/27/01a0e2a1-ba6a-7421-a56a-05ac9ced615f/zenith-p0-a1/COMMANDS.md).
+
+- **PASS:** clean `npm ci` (1,569 packages); runtime import/evaluation (3 assertions); `npm run build`; production and all-source `tsc --noEmit`; full unit suite **108 suites / 597 tests, zero failed/skipped**. Each command exited 0. The formerly blocked ordering suite now executes.
+- **PASS, bounded:** configured import-boundary rule has zero violations; new module tests initialize actual Boards/Gateways providers with real access and membership services, using repository/cache/workflow fixtures. This is not full AppModule, database/RLS or network-level auth proof.
+- **FAIL:** non-mutating ESLint exits 1 with **363 errors / 29 warnings**, versus baseline 372 / 29. No broad lint cleanup or rule suppression was performed; owner **P0-A2**.
+- **FAIL / gate BLOCKED:** full E2E exits 1: **2 suites, 10 registered tests fail setup, zero test bodies execute**, zero passed/skipped. Tenant setup requires the absent test database (9 cases). App setup now exposes `AuthModule`'s invalid export of `ACCOUNT_LOCKOUT_POLICY_TOKEN` (1 case), at `backend/src/auth/auth.module.ts:59`. Owner for current-DI repair: **P0-A3.1**; Auth files remain unchanged.
+- **FAIL as required / integration BLOCKED:** exact tenant-only run exits 1 with the explicit missing-DB error; 9 setup failures, zero test bodies executed. This confirms removal of false success, not tenant-isolation verification.
+- **SKIPPED/pending before merge:** independent access-sensitive review. Complete self-review and `git diff --check` passed. No merge or deployment occurred.
+
+Residual debt and prerequisites: **P0-A3.1** must repair the Auth export composition before actual application tests can boot; **P0-A3.2/P0-E1** must supply isolated PostgreSQL/Redis and migrated-schema proof; **P0-A2** owns remaining lint. The existing synchronized tenant fixture is not RLS proof. Foreign-project membership denial is characterized, but active-organization binding and WS credential/session enforcement remain **P0-C1/P0-B2** debt. `BoardOrderingService` still injects `BoardGateway`; the declared realtime port is not live wiring. No new cycle or authorization abstraction was added.
+
+The master plan recommends **P0-B1** next for bounded security containment, subject to new owner authorization. Source/build/unit preparation is now possible; AppModule-based proof still depends on A3.1 and DB-backed certification on A3/E1. P0-A1 remains **DONE/BLOCKED**, not VERIFIED. Do not begin another milestone automatically or expose the system while critical trust/runtime blockers remain.
+
 ---
 
 ## 2. Current architectural assessment
