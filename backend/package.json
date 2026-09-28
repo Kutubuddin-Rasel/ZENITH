@@ -109,6 +109,7 @@
     "handlebars": "^4.7.8",
     "helmet": "^8.1.0",
     "ioredis": "^5.8.2",
+    "json-logic-js": "2.0.5",
     "keyv": "^5.5.5",
     "lru-cache": "^11.2.4",
     "nest-commander": "^3.20.1",
