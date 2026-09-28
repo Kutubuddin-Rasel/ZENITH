@@ -1,10 +1,8 @@
 import { Module, Global } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { Board } from '../boards/entities/board.entity';
+import { BoardsModule } from '../boards/boards.module';
 import { BoardGateway } from './board.gateway';
-import { BoardAccessService } from './board-access.service';
 import { WsSessionStore } from './ws-session.store';
 import { WsJwtGuard } from './guards/ws-jwt.guard';
 import { WsExceptionFilter } from './filters/ws-exception.filter';
@@ -22,20 +20,19 @@ import { CacheModule } from '../cache/cache.module';
  *
  * Global module providing WebSocket infrastructure:
  * - BoardGateway: Real-time board updates (JWT-protected)
- * - BoardAccessService: Room-level authorization (IDOR prevention)
+ * - BOARD_ACCESS_TOKEN: Boards-owned room authorization (IDOR prevention)
  * - WsSessionStore: Redis-backed room subscription tracking (reconnect recovery)
  * - WsExceptionFilter: Structured error responses for WS clients
  * - WsJwtGuard: Handshake-level JWT validation
  *
- * NOTE: BoardAccessService injects PROJECT_MEMBER_QUERY_TOKEN from the
- * global MembershipModule.
- * Board entity is registered here for BoardAccessService's repo injection.
+ * BoardsModule exports the existing access provider; authorization and its
+ * repository dependencies stay owned by Boards.
  */
 @Global()
 @Module({
   imports: [
     ConfigModule,
-    TypeOrmModule.forFeature([Board]),
+    BoardsModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -48,17 +45,11 @@ import { CacheModule } from '../cache/cache.module';
   ],
   providers: [
     BoardGateway,
-    BoardAccessService,
     WsSessionStore,
     WsJwtGuard,
     WsExceptionFilter,
     { provide: IssueBroadcastPort, useClass: IssueBroadcastAdapter },
   ],
-  exports: [
-    BoardGateway,
-    BoardAccessService,
-    WsSessionStore,
-    IssueBroadcastPort,
-  ],
+  exports: [BoardGateway, WsSessionStore, IssueBroadcastPort],
 })
 export class GatewaysModule {}

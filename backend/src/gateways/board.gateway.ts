@@ -9,10 +9,10 @@ import {
   WsException,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { Logger, UseFilters } from '@nestjs/common';
+import { Inject, Logger, UseFilters } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { BoardAccessService } from './board-access.service';
+import { BOARD_ACCESS_TOKEN, type IBoardAccess } from '../boards';
 import { WsExceptionFilter } from './filters/ws-exception.filter';
 import { SkipWsAuth } from './decorators/skip-ws-auth.decorator';
 import { WsSessionStore } from './ws-session.store';
@@ -87,7 +87,8 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
   constructor(
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-    private readonly boardAccessService: BoardAccessService,
+    @Inject(BOARD_ACCESS_TOKEN)
+    private readonly boardAccessService: IBoardAccess,
     private readonly wsSessionStore: WsSessionStore,
   ) {}
 
