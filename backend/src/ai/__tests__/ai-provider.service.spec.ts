@@ -51,8 +51,9 @@ describe('AIProviderService', () => {
       const result = await service.complete({
         messages: [{ role: 'user', content: 'test' }],
       });
+      const unavailable: unknown = expect.stringContaining('unavailable');
       expect(result).toEqual({
-        content: expect.stringContaining('unavailable'),
+        content: unavailable,
         latencyMs: 0,
         model: 'none',
         provider: 'fallback',

@@ -5,12 +5,15 @@ import { EmbeddingsService } from '../services/embeddings.service';
 import { SuggestionsService } from '../services/suggestions.service';
 import { PIISanitizerService } from '../services/pii-sanitizer.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Issue, IssuePriority } from '../../issues/entities/issue.entity'; // Import IssuePriority
+import { Issue } from '../../issues/entities/issue.entity';
 import { Job } from 'bullmq';
 
 describe('TriageWorker', () => {
   let worker: TriageWorker;
-  let issueRepo: { findOne: jest.Mock; save: jest.Mock };
+  let issueRepo: {
+    findOne: jest.Mock;
+    save: jest.Mock<Promise<Issue>, [Issue]>;
+  };
   let openAiService: { generateText: jest.Mock };
   let embeddingsService: { create: jest.Mock };
   let suggestionsService: { create: jest.Mock };
@@ -18,7 +21,7 @@ describe('TriageWorker', () => {
   beforeEach(async () => {
     issueRepo = {
       findOne: jest.fn(),
-      save: jest.fn(),
+      save: jest.fn<Promise<Issue>, [Issue]>(),
     };
     openAiService = {
       generateText: jest.fn(),
@@ -93,7 +96,7 @@ describe('TriageWorker', () => {
     );
     expect(issueRepo.save).toHaveBeenCalled();
 
-    const savedIssue = issueRepo.save.mock.calls[0][0] as Issue;
+    const savedIssue = issueRepo.save.mock.calls[0][0];
     expect(savedIssue.embedding).toEqual([0.1, 0.2]);
     expect(savedIssue.priority).toBe('High');
     expect(savedIssue.labels).toContain('Bug');
