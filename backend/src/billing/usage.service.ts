@@ -85,7 +85,7 @@ export class UsageService {
     });
 
     const saved = await this.usageRepo.save(record);
-    return Array.isArray(saved) ? saved[0] : saved;
+    return saved;
   }
 
   // ─── Cold Path: Cron-Based Stripe Reporting ─────────
@@ -373,7 +373,11 @@ export class UsageService {
       )
       .where('u.organizationId = :orgId', { orgId })
       .groupBy('u.metric')
-      .getRawMany();
+      .getRawMany<{
+        metric: string;
+        total: string | number | null;
+        unreported: string | number | null;
+      }>();
 
     return results.map((r) => ({
       metric: r.metric,
