@@ -1,13 +1,21 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { EMAIL_TEMPLATE_RENDERER_TOKEN } from '../constants/email.tokens';
-import { EMAIL_JOB_NAMES, SendReportJobData } from '../interfaces/email.interfaces';
+import {
+  EMAIL_JOB_NAMES,
+  SendReportJobData,
+} from '../interfaces/email.interfaces';
 import { DownloadLinkPort } from '../ports/download-link.port';
 import { ReportComposer } from './report.composer';
 
 describe('ReportComposer', () => {
   let composer: ReportComposer;
-  let renderer: { render: jest.Mock; available: jest.Mock };
-  let downloadLink: { createDownloadUrl: jest.Mock };
+  let renderer: {
+    render: jest.Mock<string, [string, Record<string, unknown>]>;
+    available: jest.Mock;
+  };
+  let downloadLink: {
+    createDownloadUrl: jest.Mock<Promise<string>, [string, number]>;
+  };
 
   const jobData = (overrides: Partial<SendReportJobData> = {}) =>
     ({
@@ -22,11 +30,15 @@ describe('ReportComposer', () => {
 
   beforeEach(async () => {
     renderer = {
-      render: jest.fn().mockReturnValue('<html>report</html>'),
+      render: jest
+        .fn<string, [string, Record<string, unknown>]>()
+        .mockReturnValue('<html>report</html>'),
       available: jest.fn().mockReturnValue(['report-ready']),
     };
     downloadLink = {
-      createDownloadUrl: jest.fn().mockResolvedValue('https://s3/signed'),
+      createDownloadUrl: jest
+        .fn<Promise<string>, [string, number]>()
+        .mockResolvedValue('https://s3/signed'),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -61,14 +73,8 @@ describe('ReportComposer', () => {
     it('keeps the signature and the rendered copy derived from one value', async () => {
       await composer.compose(jobData({ expiresInHours: 6 }));
 
-      const [, ttlSeconds] = downloadLink.createDownloadUrl.mock.calls[0] as [
-        string,
-        number,
-      ];
-      const context = renderer.render.mock.calls[0][1] as Record<
-        string,
-        unknown
-      >;
+      const [, ttlSeconds] = downloadLink.createDownloadUrl.mock.calls[0];
+      const context = renderer.render.mock.calls[0][1];
 
       expect(ttlSeconds).toBe(6 * 3600);
       expect(context.expiresInHours).toBe('6');
@@ -81,10 +87,7 @@ describe('ReportComposer', () => {
     it('embeds the freshly minted URL, not the object key', async () => {
       await composer.compose(jobData());
 
-      const context = renderer.render.mock.calls[0][1] as Record<
-        string,
-        unknown
-      >;
+      const context = renderer.render.mock.calls[0][1];
       expect(renderer.render).toHaveBeenCalledWith(
         'report-ready',
         expect.any(Object),

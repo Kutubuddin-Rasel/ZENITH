@@ -53,18 +53,14 @@ describe('EmailRateLimitService', () => {
       cacheService.incr.mockResolvedValue(5);
 
       // Should NOT throw
-      await expect(
-        service.check('user@example.com'),
-      ).resolves.toBeUndefined();
+      await expect(service.check('user@example.com')).resolves.toBeUndefined();
     });
 
     it('should allow email at exactly the limit boundary (10)', async () => {
       cacheService.incr.mockResolvedValue(10);
 
       // 10 <= 10, should still be allowed
-      await expect(
-        service.check('user@example.com'),
-      ).resolves.toBeUndefined();
+      await expect(service.check('user@example.com')).resolves.toBeUndefined();
     });
 
     it('should throw 429 when count exceeds the limit', async () => {
@@ -154,9 +150,7 @@ describe('EmailRateLimitService', () => {
       cacheService.incr.mockResolvedValue(0);
 
       // Should NOT throw — fail-open behavior
-      await expect(
-        service.check('user@example.com'),
-      ).resolves.toBeUndefined();
+      await expect(service.check('user@example.com')).resolves.toBeUndefined();
     });
   });
 
@@ -178,9 +172,9 @@ describe('EmailRateLimitService', () => {
 
       // 6 should be rejected with limit of 5
       cacheService.incr.mockResolvedValue(6);
-      await expect(
-        customService.check('user@example.com'),
-      ).rejects.toThrow(HttpException);
+      await expect(customService.check('user@example.com')).rejects.toThrow(
+        HttpException,
+      );
     });
 
     it('should respect custom EMAIL_RATE_LIMIT_WINDOW_SECONDS from config', async () => {
@@ -214,9 +208,7 @@ describe('EmailRateLimitService', () => {
 
     it('should return correct remaining count after some sends', async () => {
       // First call = current bucket (7), second = previous bucket (0).
-      cacheService.getCounter
-        .mockResolvedValueOnce(7)
-        .mockResolvedValueOnce(0);
+      cacheService.getCounter.mockResolvedValueOnce(7).mockResolvedValueOnce(0);
 
       const remaining = await service.remaining('user@example.com');
       expect(remaining).toBe(3);
@@ -269,9 +261,7 @@ describe('EmailRateLimitService', () => {
       cacheService.getCounter.mockResolvedValue(10);
 
       // estimate ≈ 1 + 10 * 0.01 = 1.1 <= 10 → allowed.
-      await expect(
-        service.check('user@example.com'),
-      ).resolves.toBeUndefined();
+      await expect(service.check('user@example.com')).resolves.toBeUndefined();
     });
 
     it('decays the previous bucket linearly across the window', async () => {
@@ -298,18 +288,14 @@ describe('EmailRateLimitService', () => {
       cacheService.incr.mockResolvedValue(3);
       cacheService.getCounter.mockResolvedValue(0);
 
-      await expect(
-        service.check('user@example.com'),
-      ).resolves.toBeUndefined();
+      await expect(service.check('user@example.com')).resolves.toBeUndefined();
     });
 
     it('still fails open when Redis is down mid-window', async () => {
       atFractionOfWindow(0.5);
       cacheService.incr.mockResolvedValue(0); // Redis unavailable sentinel
 
-      await expect(
-        service.check('user@example.com'),
-      ).resolves.toBeUndefined();
+      await expect(service.check('user@example.com')).resolves.toBeUndefined();
       // Must not even attempt the previous-bucket read on the fail-open path.
       expect(cacheService.getCounter).not.toHaveBeenCalled();
     });

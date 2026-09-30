@@ -173,10 +173,10 @@ export class EmailRateLimitService implements IEmailRateLimiter {
 
     // Atomic increment on the CURRENT bucket. TTL is 2× the window so the
     // bucket survives long enough to serve as "previous" for the next one.
-    const currentCount = await this.cacheCounter.incr(
-      `${baseKey}:${bucket}`,
-      { ttl: this.windowSeconds * 2, namespace: RATE_LIMIT_NAMESPACE },
-    );
+    const currentCount = await this.cacheCounter.incr(`${baseKey}:${bucket}`, {
+      ttl: this.windowSeconds * 2,
+      namespace: RATE_LIMIT_NAMESPACE,
+    });
 
     // FAIL-OPEN: cache.incr() returns 0 when Redis is unavailable.
     // We treat this as "under limit" to avoid blocking legitimate emails.

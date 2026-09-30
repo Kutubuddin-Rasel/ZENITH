@@ -4,7 +4,10 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { EmailVerificationRequestedEvent } from '../../core/events/payloads/email-verification-requested.event';
 import { TwoFactorRecoveryRequestedEvent } from '../../core/events/payloads/two-factor-recovery-requested.event';
 import { EMAIL_DISPATCH_TOKEN } from '../constants/email.tokens';
-import { IEmailDispatch, TokenLinkPurpose } from '../interfaces/email.interfaces';
+import {
+  IEmailDispatch,
+  TokenLinkPurpose,
+} from '../interfaces/email.interfaces';
 
 /**
  * Delivers every tokenised-link email.
