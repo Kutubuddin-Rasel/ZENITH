@@ -9,10 +9,21 @@ import { StatefulCsrfGuard } from '../security/csrf';
 
 describe('CommentsController', () => {
   let controller: CommentsController;
-  let query: any;
-  let command: any;
+  let query: {
+    findAll: jest.Mock;
+    findAllKeyset: jest.Mock;
+    assertEditable: jest.Mock;
+  };
+  let command: { create: jest.Mock; update: jest.Mock; remove: jest.Mock };
 
-  const req = { user: { userId: 'u1' } } as any;
+  const req = {
+    user: {
+      userId: 'u1',
+      email: 'unit@example.invalid',
+      name: 'Unit',
+      isSuperAdmin: false,
+    },
+  };
 
   beforeEach(async () => {
     query = {
@@ -49,7 +60,7 @@ describe('CommentsController', () => {
   });
 
   it('GET uses offset pagination when no cursor is supplied', async () => {
-    await controller.findAll('p1', 'i1', { page: 2, limit: 10 } as any, req);
+    await controller.findAll('p1', 'i1', { page: 2, limit: 10 }, req);
     expect(query.findAll).toHaveBeenCalledWith('p1', 'i1', 'u1', {
       page: 2,
       limit: 10,
@@ -61,7 +72,7 @@ describe('CommentsController', () => {
     await controller.findAll(
       'p1',
       'i1',
-      { page: 1, limit: 10, cursor: 'tok' } as any,
+      { page: 1, limit: 10, cursor: 'tok' },
       req,
     );
     expect(query.findAllKeyset).toHaveBeenCalledWith(
@@ -75,7 +86,7 @@ describe('CommentsController', () => {
   });
 
   it('delegates writes to the command surface', async () => {
-    await controller.create('p1', 'i1', { content: 'hi' } as any, req);
+    await controller.create('p1', 'i1', { content: 'hi' }, req);
     expect(command.create).toHaveBeenCalledWith('p1', 'i1', 'u1', {
       content: 'hi',
     });

@@ -1,5 +1,12 @@
+import { Test } from '@nestjs/testing';
 // src/comments/services/comment-command.service.spec.ts
 import { ForbiddenException } from '@nestjs/common';
+import { ISSUE_QUERY_TOKEN, AuditPort } from '../../issues';
+import {
+  COMMENT_QUERY_TOKEN,
+  COMMENT_REPOSITORY_TOKEN,
+} from '../constants/comments.tokens';
+import { CommentNotificationPort } from '../ports/comment-notification.port';
 import { CommentCommandService } from './comment-command.service';
 
 const saved = {
@@ -11,28 +18,48 @@ const saved = {
   updatedAt: new Date('2026-06-04T10:00:00.000Z'),
 };
 
+const createRepo = () => ({
+  create: jest.fn(),
+  save: jest.fn(),
+  findOne: jest.fn(),
+  remove: jest.fn(),
+});
+
+const createQuery = () => ({ assertEditable: jest.fn() });
+
+const createIssues = () => ({ findOne: jest.fn() });
+
+const createAudit = () => ({ log: jest.fn().mockResolvedValue(undefined) });
+
+const createNotifications = () => ({
+  notifyWatchersOnEvent: jest.fn().mockResolvedValue(undefined),
+});
+
 describe('CommentCommandService', () => {
-  let repo: any;
-  let query: any;
-  let issues: any;
-  let audit: any;
-  let notifications: any;
+  let repo: ReturnType<typeof createRepo>;
+  let query: ReturnType<typeof createQuery>;
+  let issues: ReturnType<typeof createIssues>;
+  let audit: ReturnType<typeof createAudit>;
+  let notifications: ReturnType<typeof createNotifications>;
   let sut: CommentCommandService;
 
-  beforeEach(() => {
-    repo = {
-      create: jest.fn(),
-      save: jest.fn(),
-      findOne: jest.fn(),
-      remove: jest.fn(),
-    };
-    query = { assertEditable: jest.fn() };
-    issues = { findOne: jest.fn() };
-    audit = { log: jest.fn().mockResolvedValue(undefined) };
-    notifications = {
-      notifyWatchersOnEvent: jest.fn().mockResolvedValue(undefined),
-    };
-    sut = new CommentCommandService(repo, query, issues, audit, notifications);
+  beforeEach(async () => {
+    repo = createRepo();
+    query = createQuery();
+    issues = createIssues();
+    audit = createAudit();
+    notifications = createNotifications();
+    const module = await Test.createTestingModule({
+      providers: [
+        CommentCommandService,
+        { provide: COMMENT_REPOSITORY_TOKEN, useValue: repo },
+        { provide: COMMENT_QUERY_TOKEN, useValue: query },
+        { provide: ISSUE_QUERY_TOKEN, useValue: issues },
+        { provide: AuditPort, useValue: audit },
+        { provide: CommentNotificationPort, useValue: notifications },
+      ],
+    }).compile();
+    sut = module.get(CommentCommandService);
   });
 
   describe('create', () => {

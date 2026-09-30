@@ -1,8 +1,11 @@
+import { Test } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { Comment } from '../../entities/comment.entity';
 // src/comments/repositories/postgres/typeorm-comment.repository.spec.ts
 import { TypeormCommentRepository } from './typeorm-comment.repository';
 
 describe('TypeormCommentRepository', () => {
-  const qb: any = {
+  const qb = {
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
     orderBy: jest.fn().mockReturnThis(),
@@ -11,11 +14,21 @@ describe('TypeormCommentRepository', () => {
     leftJoinAndSelect: jest.fn().mockReturnThis(),
     getMany: jest.fn().mockResolvedValue([]),
   };
-  const repo: any = {
+  const repo = {
     findAndCount: jest.fn().mockResolvedValue([[], 0]),
     createQueryBuilder: jest.fn().mockReturnValue(qb),
   };
-  const sut = new TypeormCommentRepository(repo);
+  let sut: TypeormCommentRepository;
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        TypeormCommentRepository,
+        { provide: getRepositoryToken(Comment), useValue: repo },
+      ],
+    }).compile();
+    sut = module.get(TypeormCommentRepository);
+  });
 
   it('listOffset delegates to findAndCount with the existing query shape', async () => {
     await sut.listOffset('issue-1', 0, 20);

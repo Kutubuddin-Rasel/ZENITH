@@ -1,6 +1,10 @@
+import { Test } from '@nestjs/testing';
 // src/comments/services/comment-query.service.spec.ts
 import { NotFoundException, ForbiddenException } from '@nestjs/common';
 import { CommentQueryService } from './comment-query.service';
+import { ISSUE_QUERY_TOKEN } from '../../issues';
+import { PROJECT_MEMBER_QUERY_TOKEN } from '../../membership/constants/membership.tokens';
+import { COMMENT_REPOSITORY_TOKEN } from '../constants/comments.tokens';
 import { ProjectRole } from '../../membership/enums/project-role.enum';
 
 const c1 = {
@@ -14,24 +18,38 @@ const c1 = {
 const c2 = { ...c1, id: 'c2', createdAt: new Date('2026-06-04T10:01:00.000Z') };
 const c3 = { ...c1, id: 'c3', createdAt: new Date('2026-06-04T10:02:00.000Z') };
 
+const createRepo = () => ({
+  create: jest.fn(),
+  save: jest.fn(),
+  findOne: jest.fn(),
+  listOffset: jest.fn(),
+  listKeyset: jest.fn(),
+  remove: jest.fn(),
+});
+
+const createIssues = () => ({ findOne: jest.fn() });
+
+const createMembers = () => ({ getUserRole: jest.fn() });
+
 describe('CommentQueryService', () => {
-  let repo: any;
-  let issues: any;
-  let members: any;
+  let repo: ReturnType<typeof createRepo>;
+  let issues: ReturnType<typeof createIssues>;
+  let members: ReturnType<typeof createMembers>;
   let sut: CommentQueryService;
 
-  beforeEach(() => {
-    repo = {
-      create: jest.fn(),
-      save: jest.fn(),
-      findOne: jest.fn(),
-      listOffset: jest.fn(),
-      listKeyset: jest.fn(),
-      remove: jest.fn(),
-    };
-    issues = { findOne: jest.fn() };
-    members = { getUserRole: jest.fn() };
-    sut = new CommentQueryService(repo, issues, members);
+  beforeEach(async () => {
+    repo = createRepo();
+    issues = createIssues();
+    members = createMembers();
+    const module = await Test.createTestingModule({
+      providers: [
+        CommentQueryService,
+        { provide: COMMENT_REPOSITORY_TOKEN, useValue: repo },
+        { provide: ISSUE_QUERY_TOKEN, useValue: issues },
+        { provide: PROJECT_MEMBER_QUERY_TOKEN, useValue: members },
+      ],
+    }).compile();
+    sut = module.get(CommentQueryService);
   });
 
   describe('findAll (offset)', () => {
