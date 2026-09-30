@@ -18,7 +18,7 @@
     "start:prod": "PORT=3000 node dist/main",
     "worker:dev": "ts-node -r tsconfig-paths/register src/worker.main.ts",
     "worker:prod": "node dist/worker.main",
-    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "lint": "eslint \"src/**/*.ts\" \"test/**/*.ts\"",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
@@ -30,7 +30,10 @@
     "migration:run": "npm run typeorm migration:run -- -d src/database/config/database.config.ts",
     "migration:generate": "npm run typeorm -- -d src/database/config/database.config.ts migration:generate",
     "migration:create": "npm run typeorm -- migration:create",
-    "migration:revert": "npm run typeorm -- -d src/database/config/database.config.ts migration:revert"
+    "migration:revert": "npm run typeorm -- -d src/database/config/database.config.ts migration:revert",
+    "lint:fix": "npm run lint -- --fix",
+    "typecheck": "tsc --noEmit --incremental false -p tsconfig.build.json",
+    "typecheck:all": "tsc --noEmit --incremental false -p tsconfig.json"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.978.0",
