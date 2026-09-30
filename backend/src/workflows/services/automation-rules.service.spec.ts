@@ -7,9 +7,24 @@ import {
 } from '../entities/automation-rule.entity';
 import { NotFoundException } from '@nestjs/common';
 
+const createRepo = () => ({
+  create: jest.fn(),
+  save: jest.fn(),
+  findOne: jest.fn(),
+  find: jest.fn(),
+  update: jest.fn(),
+  remove: jest.fn(),
+  createQueryBuilder: jest.fn(() => ({
+    where: jest.fn().mockReturnThis(),
+    andWhere: jest.fn().mockReturnThis(),
+    orderBy: jest.fn().mockReturnThis(),
+    getMany: jest.fn().mockResolvedValue([]),
+  })),
+});
+
 describe('AutomationRulesService', () => {
   let service: AutomationRulesService;
-  let repo: any;
+  let repo: ReturnType<typeof createRepo>;
 
   const mockRule = {
     id: 'rule-1',
@@ -41,23 +56,10 @@ describe('AutomationRulesService', () => {
     status: AutomationRuleStatus.ACTIVE,
     executionCount: 0,
     successRate: 0,
-  };
+  } satisfies Partial<AutomationRule>;
 
   beforeEach(async () => {
-    const mockRepo = {
-      create: jest.fn(),
-      save: jest.fn(),
-      findOne: jest.fn(),
-      find: jest.fn(),
-      update: jest.fn(),
-      remove: jest.fn(),
-      createQueryBuilder: jest.fn(() => ({
-        where: jest.fn().mockReturnThis(),
-        andWhere: jest.fn().mockReturnThis(),
-        orderBy: jest.fn().mockReturnThis(),
-        getMany: jest.fn().mockResolvedValue([]),
-      })),
-    };
+    const mockRepo = createRepo();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -70,7 +72,7 @@ describe('AutomationRulesService', () => {
     }).compile();
 
     service = module.get<AutomationRulesService>(AutomationRulesService);
-    repo = module.get(getRepositoryToken(AutomationRule));
+    repo = mockRepo;
   });
 
   describe('CRUD', () => {
@@ -81,7 +83,7 @@ describe('AutomationRulesService', () => {
       const result = await service.createRule('p1', 'user-1', {
         name: 'Test',
         triggerType: 'field_change',
-        triggerConfig: mockRule.triggerConfig as any,
+        triggerConfig: mockRule.triggerConfig,
         actions: [],
       });
 

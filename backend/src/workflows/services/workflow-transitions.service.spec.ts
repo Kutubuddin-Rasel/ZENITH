@@ -4,12 +4,27 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { WorkflowTransition } from '../entities/workflow-transition.entity';
 import { WorkflowStatusesService } from './workflow-statuses.service';
 import { NotFoundException } from '@nestjs/common';
-import { IsNull } from 'typeorm';
+import { Issue } from '../../issues/entities/issue.entity';
+
+const createRepo = () => ({
+  find: jest.fn(),
+  findOneBy: jest.fn(),
+  create: jest.fn(),
+  save: jest.fn(),
+  count: jest.fn(),
+  delete: jest.fn(),
+});
+
+const createStatusesService = () => ({
+  findByProjectAndName: jest.fn(),
+  findByProject: jest.fn(),
+  findById: jest.fn(),
+});
 
 describe('WorkflowTransitionsService', () => {
   let service: WorkflowTransitionsService;
-  let repo: any;
-  let statusesService: any;
+  let repo: ReturnType<typeof createRepo>;
+  let statusesService: ReturnType<typeof createStatusesService>;
 
   const mockTransition = {
     id: 'trans-123',
@@ -22,29 +37,18 @@ describe('WorkflowTransitionsService', () => {
     toStatus: { id: 's2', name: 'Done' },
   };
 
-  const mockIssue = {
+  const mockIssue = Object.assign(new Issue(), {
     id: 'issue-1',
     projectId: 'p1',
     type: 'Story',
     status: 'In Progress',
     storyPoints: 5,
-  } as any;
+  });
 
   beforeEach(async () => {
-    const mockRepo = {
-      find: jest.fn(),
-      findOneBy: jest.fn(),
-      create: jest.fn(),
-      save: jest.fn(),
-      count: jest.fn(),
-      delete: jest.fn(),
-    };
+    const mockRepo = createRepo();
 
-    const mockStatusesService = {
-      findByProjectAndName: jest.fn(),
-      findByProject: jest.fn(),
-      findById: jest.fn(),
-    };
+    const mockStatusesService = createStatusesService();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -60,8 +64,8 @@ describe('WorkflowTransitionsService', () => {
     service = module.get<WorkflowTransitionsService>(
       WorkflowTransitionsService,
     );
-    repo = module.get(getRepositoryToken(WorkflowTransition));
-    statusesService = module.get(WorkflowStatusesService);
+    repo = mockRepo;
+    statusesService = mockStatusesService;
   });
 
   it('should be defined', () => {
