@@ -1,0 +1,244 @@
+import { ConfigService } from '@nestjs/config';
+import { PassThrough } from 'stream';
+import * as path from 'path';
+import type {
+  UploadApiOptions,
+  UploadApiResponse,
+  UploadResponseCallback,
+} from 'cloudinary';
+import { CloudinaryStorageProvider } from './cloudinary-storage.provider';
+import { LocalDiskProvider } from './local-disk.provider';
+import { UPLOADS_ROOT } from '../../config/path-security.config';
+
+let mockSource: PassThrough;
+let mockDestination: PassThrough;
+let mockCallback: UploadResponseCallback | undefined;
+let mockOptions: UploadApiOptions | undefined;
+const mockUnlink = jest.fn<Promise<void>, [string]>();
+const mockExists = jest.fn<boolean, [unknown]>();
+const mockUrl = jest.fn<string, []>();
+const mockResource = jest.fn<Promise<object>, []>();
+
+jest.mock('fs', () => {
+  const actual = jest.requireActual<typeof import('fs')>('fs');
+  return {
+    ...actual,
+    createReadStream: () => mockSource,
+    existsSync: (filename: unknown) => mockExists(filename),
+    mkdirSync: jest.fn(),
+    promises: {
+      ...actual.promises,
+      unlink: (filename: string) => mockUnlink(filename),
+    },
+  };
+});
+jest.mock('cloudinary', () => ({
+  v2: {
+    config: jest.fn(),
+    url: () => mockUrl(),
+    uploader: {
+      upload_stream: (
+        options: UploadApiOptions,
+        callback?: UploadResponseCallback,
+      ) => {
+        mockOptions = options;
+        mockCallback = callback;
+        return mockDestination;
+      },
+    },
+    api: { resource: () => mockResource() },
+  },
+}));
+
+const metadata = {
+  filename: 'synthetic.txt',
+  originalName: 'synthetic.txt',
+  mimeType: 'text/plain',
+  size: 1,
+};
+const response: UploadApiResponse = {
+  public_id: 'synthetic/attachments/synthetic.txt',
+  version: 1,
+  signature: 'synthetic',
+  width: 0,
+  height: 0,
+  format: 'txt',
+  resource_type: 'raw',
+  created_at: '2026-09-30T00:00:00Z',
+  tags: [],
+  pages: 1,
+  bytes: 1,
+  type: 'authenticated',
+  etag: 'synthetic',
+  placeholder: false,
+  url: 'https://example.invalid/synthetic',
+  secure_url: 'https://example.invalid/synthetic',
+  access_mode: 'authenticated',
+  original_filename: 'synthetic',
+  moderation: [],
+  access_control: [],
+  context: {},
+  metadata: {},
+};
+
+function completeUpload(...args: Parameters<UploadResponseCallback>): void {
+  if (!mockCallback) throw new Error('Upload callback was not registered');
+  mockCallback(...args);
+}
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  mockSource = new PassThrough();
+  mockDestination = new PassThrough();
+  mockDestination.resume();
+  mockCallback = undefined;
+  mockOptions = undefined;
+  mockUnlink.mockResolvedValue(undefined);
+  mockExists.mockReturnValue(true);
+  mockUrl.mockReturnValue('https://example.invalid/signed');
+  mockResource.mockResolvedValue({});
+});
+afterEach(() => {
+  mockSource.destroy();
+  mockDestination.destroy();
+});
+
+describe('Cloudinary storage promise/error contract (synthetic SDK)', () => {
+  function provider(): CloudinaryStorageProvider {
+    return new CloudinaryStorageProvider(
+      new ConfigService({
+        CLOUDINARY_CLOUD_NAME: 'synthetic',
+        CLOUDINARY_API_KEY: 'synthetic',
+        CLOUDINARY_API_SECRET: 'synthetic',
+        CLOUDINARY_FOLDER: 'synthetic/attachments',
+      }),
+    );
+  }
+
+  it('returns the storage key and retains authenticated upload options', async () => {
+    const upload = provider().upload('/synthetic/input.txt', metadata);
+    expect(mockOptions).toMatchObject({
+      public_id: response.public_id,
+      resource_type: 'raw',
+      type: 'authenticated',
+      overwrite: true,
+    });
+    completeUpload(undefined, response);
+    await expect(upload).resolves.toBe(response.public_id);
+  });
+
+  it('normalizes a plain SDK failure into Error while retaining metadata', async () => {
+    const upload = provider().upload('/synthetic/input.txt', metadata);
+    completeUpload({
+      message: 'synthetic failure',
+      name: 'SDKError',
+      http_code: 503,
+    });
+    await expect(upload).rejects.toBeInstanceOf(Error);
+    await expect(upload).rejects.toMatchObject({
+      message: 'synthetic failure',
+      name: 'SDKError',
+      http_code: 503,
+    });
+  });
+
+  it('preserves an existing Error instance', async () => {
+    const error = Object.assign(new Error('synthetic'), { http_code: 503 });
+    const upload = provider().upload('/synthetic/input.txt', metadata);
+    completeUpload(error);
+    await expect(upload).rejects.toBe(error);
+  });
+
+  it('rejects a callback without a result', async () => {
+    const upload = provider().upload('/synthetic/input.txt', metadata);
+    completeUpload();
+    await expect(upload).rejects.toThrow(
+      'Cloudinary upload returned no result',
+    );
+  });
+
+  it('owns best-effort cleanup at source end without changing upload success', async () => {
+    mockUnlink.mockRejectedValue(new Error('synthetic cleanup failure'));
+    const upload = provider().upload('/synthetic/input.txt', metadata);
+    expect(mockUnlink).not.toHaveBeenCalled();
+    mockSource.emit('end');
+    expect(mockUnlink).toHaveBeenCalledTimes(1);
+    expect(mockUnlink).toHaveBeenCalledWith('/synthetic/input.txt');
+    completeUpload(undefined, response);
+    await expect(upload).resolves.toBe(response.public_id);
+  });
+
+  it('retains Promise results and synchronous SDK failures as rejections', async () => {
+    const storage = provider();
+    const url = storage.getDownloadUrl('synthetic.txt');
+    expect(url).toBeInstanceOf(Promise);
+    await expect(url).resolves.toBe('https://example.invalid/signed');
+    const error = new Error('synthetic URL failure');
+    mockUrl.mockImplementation(() => {
+      throw error;
+    });
+    await expect(storage.getDownloadUrl('synthetic.txt')).rejects.toBe(error);
+  });
+
+  it('returns false only for the existing nested 404 response', async () => {
+    const storage = provider();
+    await expect(storage.exists('synthetic.txt')).resolves.toBe(true);
+    mockResource.mockRejectedValue({ error: { http_code: 404 } });
+    await expect(storage.exists('synthetic.txt')).resolves.toBe(false);
+  });
+
+  it.each([{ error: { http_code: 503 } }, { http_code: 404 }, null])(
+    'propagates other resource failures unchanged: %p',
+    async (error) => {
+      mockResource.mockRejectedValue(error);
+      await expect(provider().exists('synthetic.txt')).rejects.toBe(error);
+    },
+  );
+});
+
+describe('Local storage promise/error contract (synthetic filesystem)', () => {
+  it('retains keys, basename paths, and Promise results', async () => {
+    const storage = new LocalDiskProvider();
+    const upload = storage.upload('/synthetic/input.txt', metadata);
+    const url = storage.getDownloadUrl('../../synthetic.txt');
+    const exists = storage.exists('../../synthetic.txt');
+    expect(upload).toBeInstanceOf(Promise);
+    expect(url).toBeInstanceOf(Promise);
+    expect(exists).toBeInstanceOf(Promise);
+    await expect(upload).resolves.toBe(metadata.filename);
+    await expect(url).resolves.toBe(path.join(UPLOADS_ROOT, metadata.filename));
+    await expect(exists).resolves.toBe(true);
+    expect(mockExists).toHaveBeenLastCalledWith(
+      path.join(UPLOADS_ROOT, metadata.filename),
+    );
+  });
+
+  it('keeps synchronous filesystem failures as Promise rejections', async () => {
+    const storage = new LocalDiskProvider();
+    const error = new Error('synthetic filesystem failure');
+    mockExists.mockImplementation(() => {
+      throw error;
+    });
+    await expect(storage.exists('synthetic.txt')).rejects.toBe(error);
+  });
+
+  it('ignores only ENOENT deletion failures', async () => {
+    mockUnlink.mockRejectedValue({ code: 'ENOENT' });
+    await expect(
+      new LocalDiskProvider().delete('synthetic.txt'),
+    ).resolves.toBeUndefined();
+    expect(mockUnlink).toHaveBeenCalledWith(
+      path.join(UPLOADS_ROOT, 'synthetic.txt'),
+    );
+  });
+
+  it.each([{ code: 'EACCES' }, null])(
+    'propagates other deletion failures: %p',
+    async (error) => {
+      mockUnlink.mockRejectedValue(error);
+      await expect(
+        new LocalDiskProvider().delete('synthetic.txt'),
+      ).rejects.toBe(error);
+    },
+  );
+});

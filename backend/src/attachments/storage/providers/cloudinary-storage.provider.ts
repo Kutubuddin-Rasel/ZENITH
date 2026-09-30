@@ -89,7 +89,11 @@ export class CloudinaryStorageProvider implements IFileStorageProvider {
         },
         (error, result: UploadApiResponse | undefined) => {
           if (error) {
-            reject(error);
+            const failure: Error =
+              error instanceof Error
+                ? error
+                : Object.assign(new Error(error.message), error);
+            reject(failure);
             return;
           }
 
@@ -108,12 +112,9 @@ export class CloudinaryStorageProvider implements IFileStorageProvider {
       fileStream.pipe(uploadStream);
 
       // Delete local temp file after stream completes
-      fileStream.on('end', async () => {
-        try {
-          await fs.promises.unlink(filePath);
-        } catch {
-          // Ignore deletion errors
-        }
+      fileStream.on('end', () => {
+        // Preserve the existing best-effort temp-file cleanup contract.
+        void fs.promises.unlink(filePath).catch(() => undefined);
       });
     });
   }
@@ -134,7 +135,7 @@ export class CloudinaryStorageProvider implements IFileStorageProvider {
       expires_at: Math.floor(Date.now() / 1000) + this.signedUrlExpiration,
     });
 
-    return url;
+    return await Promise.resolve(url);
   }
 
   /**
@@ -162,8 +163,16 @@ export class CloudinaryStorageProvider implements IFileStorageProvider {
         type: 'authenticated',
       });
       return true;
-    } catch (error) {
-      if (error.error?.http_code === 404) {
+    } catch (error: unknown) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'error' in error &&
+        typeof error.error === 'object' &&
+        error.error !== null &&
+        'http_code' in error.error &&
+        error.error.http_code === 404
+      ) {
         return false;
       }
       throw error;

@@ -33,7 +33,7 @@ export class LocalDiskProvider implements IFileStorageProvider {
     // File is already at filePath from Multer, just return the filename as key
     const key = metadata.filename;
     this.logger.debug(`File stored locally: ${key}`);
-    return key;
+    return await Promise.resolve(key);
   }
 
   /**
@@ -41,7 +41,7 @@ export class LocalDiskProvider implements IFileStorageProvider {
    */
   async getDownloadUrl(key: string): Promise<string> {
     const filePath = path.join(UPLOADS_ROOT, path.basename(key));
-    return filePath;
+    return await Promise.resolve(filePath);
   }
 
   /**
@@ -52,11 +52,17 @@ export class LocalDiskProvider implements IFileStorageProvider {
     try {
       await fs.promises.unlink(filePath);
       this.logger.debug(`Deleted file: ${key}`);
-    } catch (error) {
-      if (error.code !== 'ENOENT') {
-        throw error;
+    } catch (error: unknown) {
+      // File already doesn't exist - not an error.
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'ENOENT'
+      ) {
+        return;
       }
-      // File already doesn't exist - not an error
+      throw error;
     }
   }
 
@@ -65,6 +71,6 @@ export class LocalDiskProvider implements IFileStorageProvider {
    */
   async exists(key: string): Promise<boolean> {
     const filePath = path.join(UPLOADS_ROOT, path.basename(key));
-    return fs.existsSync(filePath);
+    return await Promise.resolve(fs.existsSync(filePath));
   }
 }
