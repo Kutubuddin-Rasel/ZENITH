@@ -1,5 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { IntegrationService } from './integration.service';
+import {
+  type CreateIntegrationDto,
+  IntegrationService,
+} from './integration.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
   Integration,
@@ -13,15 +16,36 @@ import { ENCRYPTION_SERVICE_TOKEN } from '../../common/constants/encryption.toke
 import { RateLimitService } from './rate-limit.service';
 import { getQueueToken } from '@nestjs/bullmq';
 
+const createRepo = () => ({
+  create: jest.fn(),
+  save: jest.fn(),
+  find: jest.fn(),
+  findOne: jest.fn(),
+  remove: jest.fn(),
+});
+
+const createEncryption = () => ({
+  encrypt: jest.fn().mockReturnValue('encrypted_value'),
+  decrypt: jest.fn().mockReturnValue('decrypted_value'),
+});
+
+const createRateLimit = () => ({
+  executeWithRetry: jest.fn(),
+});
+
+const createQueue = () => ({
+  add: jest.fn(),
+});
+
 describe('IntegrationService', () => {
   let service: IntegrationService;
-  let integrationRepo: any;
-  let syncLogRepo: any;
-  let syncQueue: any;
-  let encryptionService: any;
-  let rateLimitService: any;
+  let integrationRepo: ReturnType<typeof createRepo>;
+  let syncLogRepo: ReturnType<typeof createRepo>;
+  let syncQueue: ReturnType<typeof createQueue>;
+  let encryptionService: ReturnType<typeof createEncryption>;
+  let rateLimitService: ReturnType<typeof createRateLimit>;
 
-  const mockIntegration = {
+  const mockIntegration = Object.assign(new Integration(), {
     id: 'int-1',
     name: 'Test GitHub',
     type: IntegrationType.GITHUB,
@@ -29,29 +53,16 @@ describe('IntegrationService', () => {
     isActive: true,
     authConfig: { accessToken: 'encrypted_token' },
     healthStatus: IntegrationStatus.PENDING,
-  };
+  });
 
   beforeEach(async () => {
-    const mockRepo = {
-      create: jest.fn(),
-      save: jest.fn(),
-      find: jest.fn(),
-      findOne: jest.fn(),
-      remove: jest.fn(),
-    };
+    const mockRepo = createRepo();
 
-    const mockEncryptionService = {
-      encrypt: jest.fn().mockReturnValue('encrypted_value'),
-      decrypt: jest.fn().mockReturnValue('decrypted_value'),
-    };
+    const mockEncryptionService = createEncryption();
 
-    const mockRateLimitService = {
-      executeWithRetry: jest.fn(),
-    };
+    const mockRateLimitService = createRateLimit();
 
-    const mockQueue = {
-      add: jest.fn(),
-    };
+    const mockQueue = createQueue();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -67,11 +78,11 @@ describe('IntegrationService', () => {
     }).compile();
 
     service = module.get<IntegrationService>(IntegrationService);
-    integrationRepo = module.get(getRepositoryToken(Integration));
-    syncLogRepo = module.get(getRepositoryToken(SyncLog));
-    syncQueue = module.get(getQueueToken('integration-sync'));
-    encryptionService = module.get(ENCRYPTION_SERVICE_TOKEN);
-    rateLimitService = module.get(RateLimitService);
+    integrationRepo = mockRepo;
+    syncLogRepo = mockRepo;
+    syncQueue = mockQueue;
+    encryptionService = mockEncryptionService;
+    rateLimitService = mockRateLimitService;
   });
 
   describe('createIntegration', () => {
@@ -79,15 +90,15 @@ describe('IntegrationService', () => {
       integrationRepo.create.mockReturnValue(mockIntegration);
       integrationRepo.save.mockResolvedValue(mockIntegration);
 
-      const dto = {
+      const dto: CreateIntegrationDto = {
         name: 'GitHub',
         type: IntegrationType.GITHUB,
         organizationId: 'org-1',
         config: {},
-        authConfig: { accessToken: 'raw_token' },
+        authConfig: { type: 'oauth', accessToken: 'raw_token' },
       };
 
-      const result = await service.createIntegration(dto as any);
+      const result = await service.createIntegration(dto);
 
       expect(encryptionService.encrypt).toHaveBeenCalledWith('raw_token');
       expect(result).toEqual(mockIntegration);
@@ -127,7 +138,7 @@ describe('IntegrationService', () => {
       // Wait: The service passes an async function to executeWithRetry.
       // We need executeWithRetry to execute that function.
       rateLimitService.executeWithRetry.mockImplementation(
-        async (fn: () => Promise<any>) => {
+        (fn: () => Promise<unknown>) => {
           return fn();
         },
       );
@@ -135,16 +146,19 @@ describe('IntegrationService', () => {
       // Now we need to mock global fetch
       global.fetch = jest.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ ok: true }),
-      } as any);
+        json: () => Promise.resolve({ ok: true }),
+      });
 
-      const result = await service.testConnection(mockIntegration as any);
+      const result = await service.testConnection(mockIntegration);
       expect(result).toBe(true);
     });
 
     it('should fail if no access token', async () => {
-      const noTokenIntegration = { ...mockIntegration, authConfig: {} }; // No token
-      const result = await service.testConnection(noTokenIntegration as any);
+      const noTokenIntegration = {
+        ...mockIntegration,
+        authConfig: { type: 'oauth' as const },
+      }; // No token
+      const result = await service.testConnection(noTokenIntegration);
       expect(result).toBe(false);
     });
   });

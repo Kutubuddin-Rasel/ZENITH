@@ -1,12 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import {
   GitHubIntegrationService,
   GitHubIssue,
   GitHubPullRequest,
   GitHubRepository,
-  GitHubCommit,
 } from './github-integration.service';
 import {
   Integration,
@@ -17,24 +15,38 @@ import { ExternalData } from '../entities/external-data.entity';
 import { SearchIndex } from '../entities/search-index.entity';
 import { RateLimitService } from './rate-limit.service';
 import { TokenManagerService } from './token-manager.service';
-import { EncryptionService } from '../../common/services/encryption.service';
 import { ENCRYPTION_SERVICE_TOKEN } from '../../common/constants/encryption.tokens';
 import { UsersService } from '../../users/users.service';
 import { ISSUE_COMMAND_TOKEN } from '../../issues';
 import { GitHubIssueLinkService } from './github-issue-link.service';
+
+class TestableGitHubIntegrationService extends GitHubIntegrationService {
+  public override mapExternalData(type: string, data: Record<string, unknown>) {
+    return super.mapExternalData(type, data);
+  }
+}
 
 // Mock fetch globally
 const mockFetch = jest.fn();
 global.fetch = mockFetch;
 
 describe('GitHubIntegrationService', () => {
-  let service: GitHubIntegrationService;
-  let integrationRepo: jest.Mocked<Repository<Integration>>;
-  let externalDataRepo: jest.Mocked<Repository<ExternalData>>;
-  let searchIndexRepo: jest.Mocked<Repository<SearchIndex>>;
-  let rateLimitService: jest.Mocked<RateLimitService>;
-  let tokenManagerService: jest.Mocked<TokenManagerService>;
-  let encryptionService: jest.Mocked<EncryptionService>;
+  let service: TestableGitHubIntegrationService;
+  let integrationRepo: { findOne: jest.Mock; save: jest.Mock; find: jest.Mock };
+  let externalDataRepo: {
+    findOne: jest.Mock;
+    find: jest.Mock;
+    save: jest.Mock;
+    create: jest.Mock;
+    upsert: jest.Mock;
+    delete: jest.Mock;
+  };
+  let searchIndexRepo: {
+    findOne: jest.Mock;
+    save: jest.Mock;
+    create: jest.Mock;
+  };
+  let tokenManagerService: { executeWithTokenRefresh: jest.Mock };
 
   const mockIntegration: Integration = {
     id: 'test-integration-id',
@@ -135,7 +147,10 @@ describe('GitHubIntegrationService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
-        GitHubIntegrationService,
+        {
+          provide: GitHubIntegrationService,
+          useClass: TestableGitHubIntegrationService,
+        },
         {
           provide: getRepositoryToken(Integration),
           useValue: {
@@ -166,13 +181,16 @@ describe('GitHubIntegrationService', () => {
         {
           provide: RateLimitService,
           useValue: {
-            executeWithRetry: jest.fn((fn) => fn()),
+            executeWithRetry: jest.fn((fn: () => Promise<unknown>) => fn()),
           },
         },
         {
           provide: TokenManagerService,
           useValue: {
-            executeWithTokenRefresh: jest.fn((id, fn) => fn('decrypted-token')),
+            executeWithTokenRefresh: jest.fn(
+              (id: string, fn: (token: string) => Promise<unknown>) =>
+                fn('decrypted-token'),
+            ),
           },
         },
         {
@@ -204,13 +222,13 @@ describe('GitHubIntegrationService', () => {
       ],
     }).compile();
 
-    service = module.get<GitHubIntegrationService>(GitHubIntegrationService);
+    service = module.get<TestableGitHubIntegrationService>(
+      GitHubIntegrationService,
+    );
     integrationRepo = module.get(getRepositoryToken(Integration));
     externalDataRepo = module.get(getRepositoryToken(ExternalData));
     searchIndexRepo = module.get(getRepositoryToken(SearchIndex));
-    rateLimitService = module.get(RateLimitService);
     tokenManagerService = module.get(TokenManagerService);
-    encryptionService = module.get(ENCRYPTION_SERVICE_TOKEN);
   });
 
   afterEach(() => {
@@ -229,7 +247,7 @@ describe('GitHubIntegrationService', () => {
 
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => mockGitHubRepo,
+        json: () => Promise.resolve(mockGitHubRepo),
       });
 
       const result = await service.syncRepositories('test-integration-id');
@@ -259,11 +277,11 @@ describe('GitHubIntegrationService', () => {
       mockFetch
         .mockResolvedValueOnce({
           ok: true,
-          json: async () => [mockGitHubIssue],
+          json: () => Promise.resolve([mockGitHubIssue]),
         })
         .mockResolvedValueOnce({
           ok: true,
-          json: async () => [], // Empty page to end pagination
+          json: () => Promise.resolve([]), // Empty page to end pagination
         });
 
       const result = await service.syncIssues(
@@ -285,11 +303,11 @@ describe('GitHubIntegrationService', () => {
       mockFetch
         .mockResolvedValueOnce({
           ok: true,
-          json: async () => [mockGitHubIssue, issueWithPR],
+          json: () => Promise.resolve([mockGitHubIssue, issueWithPR]),
         })
         .mockResolvedValueOnce({
           ok: true,
-          json: async () => [],
+          json: () => Promise.resolve([]),
         });
 
       const result = await service.syncIssues(
@@ -307,16 +325,13 @@ describe('GitHubIntegrationService', () => {
 
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => [],
+        json: () => Promise.resolve([]),
       });
 
       await service.syncIssues('test-integration-id', 'owner/repo');
 
-      expect(integrationRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({
-          lastSyncAt: expect.any(Date),
-        }),
-      );
+      expect(integrationRepo.save).toHaveBeenCalledWith(mockIntegration);
+      expect(mockIntegration.lastSyncAt).toBeInstanceOf(Date);
     });
   });
 
@@ -329,7 +344,7 @@ describe('GitHubIntegrationService', () => {
 
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => [mockGitHubPR],
+        json: () => Promise.resolve([mockGitHubPR]),
       });
 
       const result = await service.syncPullRequests(
@@ -344,7 +359,7 @@ describe('GitHubIntegrationService', () => {
 
   describe('registerRepositoryProjectLink', () => {
     it('should upsert repository-project link', async () => {
-      externalDataRepo.upsert.mockResolvedValue(undefined as any);
+      externalDataRepo.upsert.mockResolvedValue(undefined);
 
       await service.registerRepositoryProjectLink(
         'test-integration-id',
@@ -353,15 +368,16 @@ describe('GitHubIntegrationService', () => {
         'PROJ',
       );
 
+      const rawDataMatcher: unknown = expect.objectContaining({
+        projectId: 'project-123',
+        projectKey: 'PROJ',
+      });
       expect(externalDataRepo.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
           integrationId: 'test-integration-id',
           externalType: 'repo_project_link',
           externalId: 'owner/repo',
-          rawData: expect.objectContaining({
-            projectId: 'project-123',
-            projectKey: 'PROJ',
-          }),
+          rawData: rawDataMatcher,
         }),
         expect.any(Array),
       );
@@ -374,20 +390,21 @@ describe('GitHubIntegrationService', () => {
 
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => [
-          {
-            full_name: 'owner/repo1',
-            name: 'repo1',
-            private: false,
-            description: null,
-          },
-          {
-            full_name: 'owner/repo2',
-            name: 'repo2',
-            private: true,
-            description: 'A repo',
-          },
-        ],
+        json: () =>
+          Promise.resolve([
+            {
+              full_name: 'owner/repo1',
+              name: 'repo1',
+              private: false,
+              description: null,
+            },
+            {
+              full_name: 'owner/repo2',
+              name: 'repo2',
+              private: true,
+              description: 'A repo',
+            },
+          ]),
       });
 
       const result = await service.listUserRepositories('test-integration-id');
@@ -400,10 +417,7 @@ describe('GitHubIntegrationService', () => {
 
   describe('mapExternalData', () => {
     it('should map repository data correctly', () => {
-      // Access protected method via type assertion
-      const mapFn = (service as any).mapExternalData.bind(service);
-
-      const result = mapFn('repository', {
+      const result = service.mapExternalData('repository', {
         full_name: 'owner/repo',
         description: 'Test repo',
         owner: { login: 'owner' },
@@ -416,25 +430,24 @@ describe('GitHubIntegrationService', () => {
         open_issues_count: 5,
       });
 
+      const metadataMatcher: unknown = expect.objectContaining({
+        private: false,
+        defaultBranch: 'main',
+        language: 'TypeScript',
+        stars: 100,
+      });
       expect(result).toEqual({
         title: 'owner/repo',
         content: 'Test repo',
         author: 'owner',
         source: 'github',
         url: 'https://github.com/owner/repo',
-        metadata: expect.objectContaining({
-          private: false,
-          defaultBranch: 'main',
-          language: 'TypeScript',
-          stars: 100,
-        }),
+        metadata: metadataMatcher,
       });
     });
 
     it('should map issue data correctly', () => {
-      const mapFn = (service as any).mapExternalData.bind(service);
-
-      const result = mapFn('issue', {
+      const result = service.mapExternalData('issue', {
         number: 42,
         title: 'Bug fix',
         body: 'Fixing a bug',
@@ -446,14 +459,15 @@ describe('GitHubIntegrationService', () => {
         milestone: { title: 'v1.0' },
       });
 
+      expect(result).not.toBeNull();
+      if (!result) throw new Error('Expected mapped issue');
       expect(result.title).toBe('#42: Bug fix');
       expect(result.author).toBe('contributor');
       expect(result.metadata.labels).toContain('bug');
     });
 
     it('should return null for unknown type', () => {
-      const mapFn = (service as any).mapExternalData.bind(service);
-      const result = mapFn('unknown_type', {});
+      const result = service.mapExternalData('unknown_type', {});
       expect(result).toBeNull();
     });
   });
@@ -482,7 +496,7 @@ describe('GitHubIntegrationService', () => {
         sender: { login: 'dev', id: 1, avatar_url: '' },
       };
 
-      await service.handleWebhook(payload as any);
+      await service.handleWebhook(payload);
 
       // Should have looked up integration
       expect(integrationRepo.findOne).toHaveBeenCalled();
@@ -501,7 +515,7 @@ describe('GitHubIntegrationService', () => {
         sender: { login: 'user', id: 1, avatar_url: '' },
       };
 
-      await service.handleWebhook(payload as any);
+      await service.handleWebhook(payload);
 
       expect(externalDataRepo.save).toHaveBeenCalled();
     });
