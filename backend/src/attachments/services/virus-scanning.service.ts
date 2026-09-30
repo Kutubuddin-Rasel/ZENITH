@@ -65,8 +65,9 @@ export class VirusScanningService implements OnModuleInit {
       this.logger.log(
         `ClamAV connected: ${this.clamavHost}:${this.clamavPort}`,
       );
-    } catch (error) {
-      this.logger.error(`Failed to connect to ClamAV: ${error.message}`);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to connect to ClamAV: ${message}`);
       // Don't throw - service will use fail-closed policy at runtime
     }
   }
@@ -122,7 +123,7 @@ export class VirusScanningService implements OnModuleInit {
       }
 
       this.logger.debug(`File scanned clean: ${filePath}`);
-    } catch (error) {
+    } catch (error: unknown) {
       // Re-throw our exceptions
       if (
         error instanceof UnprocessableEntityException ||
@@ -132,7 +133,8 @@ export class VirusScanningService implements OnModuleInit {
       }
 
       // FAIL CLOSED: Any scanner error = reject upload
-      this.logger.error(`Virus scan error: ${error.message}`);
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Virus scan error: ${message}`);
       throw new ServiceUnavailableException(
         'Virus scanning failed. Please try again later.',
       );
