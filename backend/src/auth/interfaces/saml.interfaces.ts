@@ -1,6 +1,10 @@
 /**
  * SAML SSO ISP Contracts.
  *
+ * P0-B1: all implementations currently reject with explicit unavailability.
+ * The contracts below describe the dormant surface, not working federation.
+ * Re-enablement requires D-02 / P6-13 trust, tenant and protocol verification.
+ *
  * Decomposes the legacy 438-LOC `SAMLService` god-class into four focused
  * roles: config read, config write, Passport strategy construction, and
  * Just-In-Time identity provisioning. JWT minting is delegated to the

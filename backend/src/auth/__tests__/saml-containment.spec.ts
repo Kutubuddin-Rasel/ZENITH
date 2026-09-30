@@ -1,20 +1,19 @@
 import { INestApplication, LoggerService, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import { JwtModule } from '@nestjs/jwt';
+import { JwtModule, JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
-import { getRepositoryToken } from '@nestjs/typeorm';
 import { Server } from 'node:http';
 import * as request from 'supertest';
 
 import { SamlAuthModule } from '../modules/saml-auth.module';
-import { AuthCoreModule } from '../modules/auth-core.module';
-import { AuditModule } from '../../audit/audit.module';
 import { User } from '../../users/entities/user.entity';
 import { UsersService } from '../../users/users.service';
 import { AuthUserRepository } from '../repositories/abstract/auth-user.repository.abstract';
 import { SAMLConfig, SAMLProvider } from '../entities/saml-config.entity';
 import {
+  SAML_CONFIG_READER_TOKEN,
+  SAML_CONFIG_WRITER_TOKEN,
   SAML_IDENTITY_PROVISIONER_TOKEN,
   SAML_STRATEGY_FACTORY_TOKEN,
   TOKEN_ISSUER_TOKEN,
@@ -24,6 +23,7 @@ import {
   ISAMLStrategyFactory,
   SAMLProfile,
 } from '../interfaces/saml.interfaces';
+import { SAMLConfigService } from '../services/strategies/saml/saml-config.service';
 import { SAMLAuthenticator } from '../services/strategies/saml/saml.authenticator';
 import { SAMLIdentityProvisioner } from '../services/strategies/saml/saml-identity.provisioner';
 import { SAMLStrategyFactory } from '../services/strategies/saml/saml-strategy.factory';
@@ -62,7 +62,8 @@ const profile: SAMLProfile = {
 };
 
 // Real JWT strategy/guard with synthetic users and keys; no guard override.
-// Only imported I/O modules are substituted to avoid the known A3.1 harness.
+// SAML providers are real; Users/blacklist I/O uses fixtures. This is not
+// database isolation or full-AppModule evidence.
 @Module({
   imports: [PassportModule, JwtModule.register({ secret: 'B1-synthetic-jwt' })],
   providers: [
@@ -79,11 +80,11 @@ const profile: SAMLProfile = {
   exports: [AuthUserRepository, TOKEN_ISSUER_TOKEN, JwtModule],
 })
 class FixtureAuthModule {}
-@Module({})
-class FixtureAuditModule {}
 
 describe('SAML containment (registered module and bounded HTTP)', () => {
   let app: INestApplication<Server>;
+  let jwt: JwtService;
+  let configService: SAMLConfigService;
   let authenticator: SAMLAuthenticator;
   let provisioner: ISAMLIdentityProvisioner;
   let factory: ISAMLStrategyFactory;
@@ -103,18 +104,13 @@ describe('SAML containment (registered module and bounded HTTP)', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [SamlAuthModule, FixtureAuthModule],
-    })
-      .overrideModule(AuthCoreModule)
-      .useModule(FixtureAuthModule)
-      .overrideModule(AuditModule)
-      .useModule(FixtureAuditModule)
-      .overrideProvider(getRepositoryToken(SAMLConfig))
-      .useValue(configStore)
-      .compile();
+    }).compile();
     app = module.createNestApplication<INestApplication<Server>>();
     app.useLogger(logger);
     await app.init();
     await app.listen(0, '127.0.0.1');
+    jwt = module.get(JwtService);
+    configService = module.get(SAMLConfigService);
     authenticator = module.get(SAMLAuthenticator);
     provisioner = module.get<ISAMLIdentityProvisioner>(
       SAML_IDENTITY_PROVISIONER_TOKEN,
@@ -172,6 +168,29 @@ describe('SAML containment (registered module and bounded HTTP)', () => {
     expect(config.lastUsedAt).toBeUndefined();
     expect(JSON.stringify(logs)).not.toContain(privateCanary);
   }
+
+  it('boots the standalone production SAML module and its exported bindings without I/O fixtures', async () => {
+    const module = await Test.createTestingModule({
+      imports: [SamlAuthModule],
+    }).compile();
+    try {
+      await module.init();
+      expect(module.get(SAML_CONFIG_READER_TOKEN)).toBe(
+        module.get(SAMLConfigService),
+      );
+      expect(module.get(SAML_CONFIG_WRITER_TOKEN)).toBe(
+        module.get(SAMLConfigService),
+      );
+      expect(module.get(SAML_IDENTITY_PROVISIONER_TOKEN)).toBe(
+        module.get(SAMLIdentityProvisioner),
+      );
+      expect(module.get(SAML_STRATEGY_FACTORY_TOKEN)).toBe(
+        module.get(SAMLStrategyFactory),
+      );
+    } finally {
+      await module.close();
+    }
+  });
 
   it('boots the registered SAML providers, not substituted authorization/provisioning mocks', () => {
     expect(provisioner).toBeInstanceOf(SAMLIdentityProvisioner);
@@ -257,6 +276,115 @@ describe('SAML containment (registered module and bounded HTTP)', () => {
   it('denies strategy creation rather than leave an alternate provisioning path', () => {
     expect(() => factory.create(config)).toThrow(
       'SAML authentication is unavailable',
+    );
+    expectNoIdentityIO();
+  });
+
+  const configRoutes = [
+    ['get', '/auth/saml/configs'],
+    ['get', '/auth/saml/configs/config-B'],
+    ['get', '/auth/saml/configs/missing'],
+    ['get', '/auth/saml/configs/config-B/metadata'],
+    ['get', '/auth/saml/active-config'],
+    ['post', '/auth/saml/configs'],
+    ['put', '/auth/saml/configs/config-B'],
+    ['delete', '/auth/saml/configs/config-B'],
+    ['post', '/auth/saml/configs/config-B/activate'],
+    ['post', '/auth/saml/configs/test'],
+  ] as const;
+
+  function configRequest(
+    method: (typeof configRoutes)[number][0],
+    path: string,
+  ) {
+    return request(app.getHttpServer())[method](path).send({
+      configId: 'config-B',
+      organizationId: 'org-B',
+      privateKey: privateCanary,
+      name: 'Untrusted config',
+      provider: SAMLProvider.CUSTOM,
+      issuer: 'https://sp.invalid',
+      entryPoint: 'https://idp.invalid',
+      cert: 'synthetic-public-cert',
+    });
+  }
+
+  it.each(configRoutes)(
+    'rejects anonymous config %s %s without reads or writes',
+    async (method, path) => {
+      const response = await configRequest(method, path).expect(401);
+      expect(response.text).not.toContain(privateCanary);
+      expectNoIdentityIO();
+    },
+  );
+
+  it.each([
+    ['authenticated non-member', undefined, false],
+    ['ordinary member without configuration privilege', 'org-A', false],
+    ['own-organization administrative user', 'org-B', true],
+    ['wrong-tenant administrative user', 'org-A', true],
+  ])(
+    'keeps configuration unavailable for %s without exposure or lazy writes',
+    async (_role, organizationId, isSuperAdmin) => {
+      user.organizationId = organizationId;
+      user.isSuperAdmin = isSuperAdmin;
+      const before = structuredClone(user);
+      const token = jwt.sign({
+        userId: user.id,
+        email: user.email,
+        organizationId,
+        isSuperAdmin,
+        jti: 'B1-fixture-access',
+        passwordVersion: 1,
+      });
+      for (const [method, path] of configRoutes) {
+        const response = await configRequest(method, path)
+          .set('Authorization', `Bearer ${token}`)
+          .expect(503);
+        expect(response.text).toContain('SAML configuration is unavailable');
+        expect(response.text).not.toMatch(
+          /privateKey|privateCert|organizationId|Tenant B|synthetic-public-cert|access_token|refresh_token/,
+        );
+        expect(response.text).not.toContain(privateCanary);
+        expect(response.headers['set-cookie']).toBeUndefined();
+      }
+      expect(user).toEqual(before);
+      for (const method of Object.values(configStore))
+        expect(method).not.toHaveBeenCalled();
+      for (const method of Object.values(userStore))
+        expect(method).not.toHaveBeenCalled();
+      expect(issuer.issuePair).not.toHaveBeenCalled();
+      expect(JSON.stringify(logs)).not.toContain(privateCanary);
+      expect(users.findOneById).toHaveBeenCalled();
+      expect(blacklist.isBlacklisted).toHaveBeenCalled();
+    },
+  );
+
+  it('rejects invalid JWTs rather than reach configuration', async () => {
+    await configRequest('get', '/auth/saml/configs/config-B')
+      .set('Authorization', 'Bearer forged')
+      .expect(401);
+    expectNoIdentityIO();
+  });
+
+  it('denies every exported configuration capability before repository I/O', async () => {
+    const operations = [
+      () => configService.getById('config-B'),
+      () => configService.list(),
+      () => configService.getActive(),
+      () => configService.createOrUpdate(null, config, 'user-A'),
+      () => configService.createOrUpdate('config-B', config, 'user-A'),
+      () => configService.delete('config-B'),
+      () => configService.activate('config-B'),
+      () => authenticator.testConfig('config-B'),
+    ];
+    for (const operation of operations) {
+      await expect(operation()).rejects.toThrow(
+        'SAML configuration is unavailable',
+      );
+    }
+    expect(() => configService.generateMetadata(config)).toThrow(
+      'SAML configuration is unavailable',
     );
     expectNoIdentityIO();
   });
