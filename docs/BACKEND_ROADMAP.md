@@ -18,6 +18,36 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### Adopted completion program — P0-A2 quality-gate record (2026-09-30)
+
+The owner authorized **P0-A2 only**. Implementation uses `astra/p0-a2-quality-gates`, starting from the supplied P0-B1 candidate `7b88cad02d52caf1de28e13b11389cbdc42990d8`, which incorporates reviewed P0-A1 `530938f`. Local `main` remains at P0-A1; it was not used as an assumed green/current implementation base. Startup tree was clean, with no unrelated drift or concurrent A2 owner.
+
+**P0-A2: DONE/BLOCKED.** Frozen executable candidate: `ee7a8639a2021d0008b2d20f49e958aca8873b76`. Local Q/INSTALL/UNIT pass. The adopted A2 card also requires build/types/unit green **locally and in CI**; this unpublished candidate has no remotely executed CI evidence. Independent review remains pending before merge. Green local quality tools do not certify whole-application, tenant, provider or production behavior.
+
+| Unit | Implementation / evidence |
+|---|---|
+| A2.1 | `10acf76`: lint checks without fixing; separate `lint:fix`; explicit production/full-source typecheck scripts; backend CI reads Node 22 `.nvmrc`, uses engine-strict install, and runs ordinary build, both typechecks, lint and serial unit tests. Frontend/image topology unchanged. |
+| A2.2a–v | Twenty-two sequential finite diagnostic batches, each with a manifest, targeted checks, global lint trend and separate reviewable commits. Closed counts decrease **363/29 → 0/5 errors/warnings**. Complete commit/file/command ledger is external; failed intermediate runs and early subcommit sequencing deviations are retained for review. |
+| A2.3 | Clean frozen candidate, fresh isolated install, direct and project-script quality runs, executable negative/public-import fixtures, retained test/coverage identities and complete diff review. This roadmap update changes no executable source. |
+
+Fresh baseline on Node **22.23.2**, npm **10.9.8**: read-only lint exits 1 with **363 errors / 29 warnings / 52 affected / 1176 checked files**; build and both direct typechecks pass; **109 suites / 626 executed tests**, zero failed/skipped/todo. Baseline checks did not mutate source; the old configured lint script contained `--fix` and was not used as baseline verification.
+
+- **PASS:** final clean `npm ci --engine-strict --offline` with lifecycle scripts, **1569 packages**, unchanged lock hash; build; direct production and full-source typechecks; both project typecheck scripts; direct lint and `npm run lint`, **0 errors / 5 inherited warnings / 3 affected / 1187 checked files**. No baseline lint file lost; eleven new test/declaration files checked.
+- **PASS:** complete source units, **118 discovered/executed suites / 725 passed test bodies**, zero failed/skipped/todo/setup errors; exact CI unit command agrees. All 626 baseline case names retained and pass; 99 new cases. Source hashes and clean Git status unchanged across checks.
+- **PASS:** disposable forbidden Boards import/type violation fails lint/types/build (exits **1/2/2/1**); public Boards token import passes lint/types. Fixture removed without touching tracked source. Parsed CI proof confirms blocking backend jobs and check-only commands; this is configuration proof, not remote execution.
+- **BLOCKED / execution SKIPPED:** actual remote CI at candidate; real scanner/storage STORE integration added because SDK error/cleanup contracts were touched. Synthetic SDK/filesystem cases are bounded unit evidence and cannot certify private objects, real scanning or multi-store failure recovery. Owners **P0-D3/P0-I3**, with isolated fixture prerequisites **P0-A3.2/P0-E1**.
+- **SKIPPED / pending:** independent review before merge. Whole-App and migrated DB journeys were not rerun or relabeled green: A1/B1 artifacts retain the pre-existing **P0-A3.1** `ACCOUNT_LOCKOUT_POLICY_TOKEN` failure and **P0-A3.2/P0-E1** fixture blockers.
+
+Local semantic corrections are explicit: restore the existing CJS sanitizer's callable import (original snapshot reproduces three failures); replace broken CLI private repository access with the existing public repository token, retaining hashing/admin flags; preserve DTO trim/required-field and UTF-16 filtering semantics; preserve async rejection contracts; normalize plain Cloudinary errors without dropping metadata; narrow scanner/filesystem failures. Targeted tests protect these changes. No JWT/session/SAML/tenant policy, migration, dependency-graph, worker topology or workflow policy redesign occurred. ESLint/TypeScript configs, `.nvmrc` and lockfile are unchanged; no new production `any`, suppression or excluded source path.
+
+Residual debt: four inherited unsafe-argument warnings (CSRF invalid test input: **P7-02**, behavior **P0-B3**; outbound webhook payloads: **P0-G5/P7-02**); one inherited floating `worker.terminate()` timeout Promise (**P1-04/P7-02**). Existing scanner nullable verdict is treated as falsy clean (**P0-D3.2/D-15**); existing disabled-scanner policy and Cloudinary stream-error/potential pending-upload and best-effort cleanup behavior remain **P0-D3/P3-06**. CLI root global/provider composition is still **P0-A3.1** debt; its registered command fixture does not certify the full CLI root. Broader identity/session/tenant guarantees remain **P0-B2/C1**.
+
+[Evidence](/Users/kutubuddin/.codex/visualizations/2026/09/27/01a0e2a1-ba6a-7421-a56a-05ac9ced615f/zenith-p0-a2/EVIDENCE.md), [exact commands](/Users/kutubuddin/.codex/visualizations/2026/09/27/01a0e2a1-ba6a-7421-a56a-05ac9ced615f/zenith-p0-a2/COMMANDS.md), [batch ledger](/Users/kutubuddin/.codex/visualizations/2026/09/27/01a0e2a1-ba6a-7421-a56a-05ac9ced615f/zenith-p0-a2/batch-ledger.json) and final delivery provenance retain exact hashes, manifests, counts, environment and limitations. The master execution graph and other milestone statuses are unchanged.
+
+Next milestone: **P0-A3 — Establish an honest integration and E2E harness**. Not started. No merge, push, deployment, live provider call or production-data operation was performed.
+
+---
+
 ### Adopted completion program — P0-B1 containment record (2026-09-30)
 
 The owner authorized **P0-B1 only** after the independent P0-A1 verdict **SAFE TO MERGE AS P0-A1 DONE/BLOCKED** and its local merge. At startup, local `main` was clean at `530938f76076afeace790334817943d5da342a68`; that reviewed revision was incorporated with no drift. B1 implementation uses `astra/p0-b1-saml-containment`.
