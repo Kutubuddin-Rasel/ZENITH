@@ -78,7 +78,7 @@ export class UserThrottlerGuard extends ThrottlerGuard {
     const url = (req.url as string) || 'unknown';
 
     // Format: user:{userId}:{endpoint}
-    return `user:${userId}:${url}`;
+    return await Promise.resolve(`user:${userId}:${url}`);
   }
 
   /**
@@ -87,10 +87,10 @@ export class UserThrottlerGuard extends ThrottlerGuard {
   protected async getLimit(context: ExecutionContext): Promise<number> {
     const config = this.getThrottleConfig(context);
     if (config) {
-      return config.limit;
+      return await Promise.resolve(config.limit);
     }
     // Default: 100 requests per minute
-    return 100;
+    return await Promise.resolve(100);
   }
 
   /**
@@ -99,10 +99,10 @@ export class UserThrottlerGuard extends ThrottlerGuard {
   protected async getTtl(context: ExecutionContext): Promise<number> {
     const config = this.getThrottleConfig(context);
     if (config) {
-      return config.ttl * 1000; // Convert seconds to milliseconds
+      return await Promise.resolve(config.ttl * 1000); // Convert seconds to milliseconds
     }
     // Default: 1 minute
-    return 60000;
+    return await Promise.resolve(60000);
   }
 
   /**

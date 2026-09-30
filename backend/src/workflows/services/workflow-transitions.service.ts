@@ -128,7 +128,7 @@ export class WorkflowTransitionsService {
       if (transition.conditions.requiredFields?.length) {
         const fields = transition.conditions.requiredFields;
         for (const field of fields) {
-          const value = issue[field as keyof Issue];
+          const value: unknown = issue[field as keyof Issue];
           if (value === undefined || value === null || value === '') {
             return {
               allowed: false,

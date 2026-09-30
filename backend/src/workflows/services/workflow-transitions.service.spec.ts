@@ -146,6 +146,34 @@ describe('WorkflowTransitionsService', () => {
       expect(result.reason).toContain('Only Developer');
     });
 
+    it.each([
+      [0, true],
+      [false, true],
+      ['filled', true],
+      ['', false],
+      [null, false],
+      [undefined, false],
+    ])('preserves required-field semantics for %p', async (value, allowed) => {
+      statusesService.findByProjectAndName.mockResolvedValue({ id: 's2' });
+      repo.find.mockResolvedValue([
+        {
+          ...mockTransition,
+          conditions: { requiredFields: ['qualityFixture'] },
+        },
+      ]);
+      repo.count.mockResolvedValue(1);
+      const issue = Object.assign(new Issue(), { qualityFixture: value });
+      const result = await service.isTransitionAllowed(
+        'p1',
+        'Todo',
+        'Done',
+        'Developer',
+        issue,
+      );
+      expect(result.allowed).toBe(allowed);
+      if (!allowed) expect(result.reason).toContain('qualityFixture');
+    });
+
     it('should valid conditions (story points)', async () => {
       const conditionRule = {
         ...mockTransition,
