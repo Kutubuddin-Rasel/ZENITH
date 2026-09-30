@@ -4,7 +4,6 @@ import {
   IsOptional,
   IsNotEmpty,
   IsArray,
-  IsBoolean,
   ValidateNested,
   ArrayMaxSize,
   MaxLength,

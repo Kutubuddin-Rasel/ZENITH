@@ -1,13 +1,4 @@
-import {
-  IsString,
-  IsUUID,
-  IsOptional,
-  IsNotEmpty,
-  IsObject,
-  IsNumber,
-  Min,
-  Max,
-} from 'class-validator';
+import { IsString, IsOptional, IsNotEmpty, IsObject } from 'class-validator';
 
 /**
  * WorkflowNodeDto - Validates individual nodes in a workflow graph
