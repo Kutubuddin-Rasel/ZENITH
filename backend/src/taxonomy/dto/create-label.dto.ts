@@ -1,6 +1,7 @@
 // src/taxonomy/dto/create-label.dto.ts
 import { IsString, IsNotEmpty, MaxLength } from 'class-validator';
-import { Transform } from 'class-transformer';
+
+import { TrimString } from '../../common/decorators/safe-transform.decorators';
 
 /**
  * CreateLabelDto - Label creation validation
@@ -13,6 +14,6 @@ export class CreateLabelDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @TrimString()
   name: string;
 }

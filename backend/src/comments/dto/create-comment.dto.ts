@@ -1,7 +1,9 @@
 // src/comments/dto/create-comment.dto.ts
 import { IsString, IsNotEmpty, MinLength, MaxLength } from 'class-validator';
-import { Transform } from 'class-transformer';
-import { SanitizeHtml } from '../../common/decorators/safe-transform.decorators';
+import {
+  SanitizeHtml,
+  TrimString,
+} from '../../common/decorators/safe-transform.decorators';
 
 /**
  * SECURITY: Content is sanitized and length-limited
@@ -11,7 +13,7 @@ import { SanitizeHtml } from '../../common/decorators/safe-transform.decorators'
  */
 export class CreateCommentDto {
   // TRANSFORM ORDER: trim → sanitize → validate
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @TrimString()
   @SanitizeHtml({
     allowedTags: [
       'b',

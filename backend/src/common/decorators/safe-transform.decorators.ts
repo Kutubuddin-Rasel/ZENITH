@@ -1,5 +1,5 @@
 import { Transform, TransformFnParams } from 'class-transformer';
-import sanitizeHtml from 'sanitize-html';
+import * as sanitizeHtml from 'sanitize-html';
 
 /**
  * =============================================================================

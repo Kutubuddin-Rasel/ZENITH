@@ -7,7 +7,9 @@ import {
   Max,
   MaxLength,
 } from 'class-validator';
-import { Type, Transform } from 'class-transformer';
+import { Type } from 'class-transformer';
+
+import { TrimString } from '../../common/decorators/safe-transform.decorators';
 
 /**
  * PaginationQueryDto - Standard pagination and search parameters
@@ -34,7 +36,7 @@ export class PaginationQueryDto {
   @IsOptional()
   @IsString()
   @MaxLength(100)
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @TrimString()
   search?: string;
 }
 
