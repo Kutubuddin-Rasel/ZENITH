@@ -9,7 +9,12 @@ import { Organization } from './entities/organization.entity';
 // the abstract `OrganizationRepository` (DIP token) — these specs cover only that.
 describe('OrganizationsService', () => {
   let service: OrganizationsService;
-  let orgRepo: jest.Mocked<OrganizationRepository>;
+  let orgRepo: {
+    findOne: jest.Mock;
+    findBySlug: jest.Mock;
+    create: jest.Mock;
+    save: jest.Mock;
+  };
 
   const mockOrg = {
     id: 'org-1',
