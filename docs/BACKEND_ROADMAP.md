@@ -18,6 +18,33 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### Adopted completion program — P0-B1 containment record (2026-09-30)
+
+The owner authorized **P0-B1 only** after the independent P0-A1 verdict **SAFE TO MERGE AS P0-A1 DONE/BLOCKED** and its local merge. At startup, local `main` was clean at `530938f76076afeace790334817943d5da342a68`; that reviewed revision was incorporated with no drift. B1 implementation uses `astra/p0-b1-saml-containment`.
+
+**P0-B1: DONE/BLOCKED.** Code candidate: `8958f451b38fdc1ac77e1cfc9d9e03f4fd46cb9e`. This is security containment, not working federation or production readiness. Independent Astra Max security review remains pending before merge.
+
+| Unit | Commit | Behavior / bounded evidence |
+|---|---|---|
+| B1.1 | `b439794` | Public login/callback return explicit 503; authenticators, provisioning and strategy construction also reject. Removed JSON identity defaults, user/admin/tenant writes and credential issuance from SAML. Twelve negative/composition cases pass at this commit. |
+| B1.2 | `8958f45` | Deny all configuration capabilities, including metadata, diagnostics, activation and exported service calls. Existing contracts have no actor/tenant scope; no privilege or linking policy invented. Anonymous configuration calls retain JWT rejection; authenticated callers, including own-org administrators, receive 503 with no configuration data. Remove SAML persistence/core/audit imports and repository registration; retain unavailable public tokens. Final suite: 29 passing cases, including standalone real-module boot and real JWT guard/strategy HTTP cases. |
+
+The intentional compatibility correction disables all SAML login/provisioning/configuration management, even administrative reads, while trust and scoped configuration policy remain unsettled. Existing entities/storage remain unchanged. Re-enablement needs D-02 / P6-13 trusted federation and protected tenant/admin configuration access; private-material storage protection remains P0-D2 after P0-E1. Never restore the unsafe JSON path as rollback.
+
+Fresh verification used Node **22.23.2**, npm **10.9.8**, disposable source copies excluding `.env*`, a cleared synthetic environment and loopback HTTP fixtures. Repository dependencies were preserved. [Evidence](/Users/kutubuddin/.codex/visualizations/2026/09/27/01a0e2a1-ba6a-7421-a56a-05ac9ced615f/zenith-p0-b1/EVIDENCE.md) and [exact command ledger](/Users/kutubuddin/.codex/visualizations/2026/09/27/01a0e2a1-ba6a-7421-a56a-05ac9ced615f/zenith-p0-b1/COMMANDS.md) retain red, failed intermediate and final runs.
+
+- **PASS:** unchanged-lock isolated `npm ci`; build; both `tsc --noEmit --incremental false` checks; **109 unit suites / 626 executed tests**, zero failed/skipped/todo; targeted security **1 suite / 29 tests**, zero failed/skipped/todo; complete diff hygiene. Configured import-boundary checks have zero violations. All eight changed backend files have zero lint findings.
+- **PASS, bounded:** forged JSON/assertion input, cross-org existing email, wrong/missing config, privileged groups, direct service bypass attempts, ten config route variants across anonymous/non-member/member/own-org-admin/wrong-org-admin identities, and synthetic private-material absence in tested response/error bodies and captured path logs. No SAML guard/service is mocked. Users/blacklist I/O is synthetic. These are denial and no-write checks, not migrated DB isolation or whole-app certification.
+- **FAIL:** read-only lint exits 1, **363 errors / 29 warnings**, unchanged from this branch's fresh baseline; zero new findings. Owner **P0-A2**.
+- **FAIL / gate BLOCKED:** full E2E exits 1 with **2 suites / 10 setup failures / zero test bodies**. Nine require the missing isolated `TEST_DATABASE_URL` (**P0-A3.2/P0-E1**); one is the unchanged `AuthModule` export of `ACCOUNT_LOCKOUT_POLICY_TOKEN` (**P0-A3.1**). No repair absorbed into B1.
+- **SKIPPED/pending:** independent Astra Max security review before merge; migrated dependency-backed SAML/tenant certification is BLOCKED, not waived. Deployed-control evidence is unavailable; no deployment performed.
+
+Password, 2FA, ordinary JWT/refresh, API keys, sessions and OAuth production files are unchanged. Their full application journeys remain uncertified under the inherited A3.1 harness and P0-B2/C1 trust/tenant debt. No broader milestone is claimed fixed.
+
+Next in the adopted default dependency order: **P0-A2**, only after separate owner authorization; A3.1 and A3.2/E1 remain the prerequisites for whole-app/migrated verification. No next milestone, merge, push, deployment, provider call or production-data operation is authorized by this record.
+
+---
+
 ### Adopted completion program — P0-A1 execution record (2026-09-29)
 
 The owner adopted the [ZENITH Master Backend Completion Plan](/Users/kutubuddin/.codex/visualizations/2026/09/27/01a0e2a1-ba6a-7421-a56a-05ac9ced615f/zenith-master-plan/MASTER_BACKEND_COMPLETION_PLAN.md) and authorized **P0-A1 only** through its first-milestone handoff. Its milestone IDs and dependencies govern the active completion program; the older phase outline below remains historical context. No later milestone is authorized or started by this entry.
