@@ -5,12 +5,16 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { AuditLog, AuditEventType } from '../entities/audit-log.entity';
 import { User } from '../../users/entities/user.entity';
 import { SECURITY_ALERTS_QUEUE } from '../security-alerts/security-alerts.constants';
-import { LessThan } from 'typeorm';
 
 describe('AuditService', () => {
   let service: AuditService;
-  let auditRepo: any;
-  let userRepo: any;
+  let auditRepo: {
+    create: jest.Mock;
+    save: jest.Mock;
+    createQueryBuilder: jest.Mock;
+    delete: jest.Mock;
+    update: jest.Mock;
+  };
 
   const mockLog = {
     id: 'log-1',
@@ -51,7 +55,6 @@ describe('AuditService', () => {
 
     service = module.get<AuditService>(AuditService);
     auditRepo = module.get(getRepositoryToken(AuditLog));
-    userRepo = module.get(getRepositoryToken(User));
   });
 
   describe('log', () => {
@@ -65,10 +68,11 @@ describe('AuditService', () => {
         userEmail: 'test@example.com',
       });
 
+      const expiryMatcher: unknown = expect.any(Date);
       expect(auditRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({
           eventType: AuditEventType.LOGIN_SUCCESS,
-          expiresAt: expect.any(Date),
+          expiresAt: expiryMatcher,
         }),
       );
     });
@@ -92,8 +96,9 @@ describe('AuditService', () => {
       auditRepo.delete.mockResolvedValue({ affected: 5 });
       const count = await service.cleanupExpiredLogs();
       expect(count).toBe(5);
+      const expiryMatcher: unknown = expect.any(Object);
       expect(auditRepo.delete).toHaveBeenCalledWith({
-        expiresAt: expect.any(Object), // LessThan match
+        expiresAt: expiryMatcher, // LessThan match
       });
     });
   });
