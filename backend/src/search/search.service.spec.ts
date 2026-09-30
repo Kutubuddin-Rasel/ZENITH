@@ -12,10 +12,10 @@ import { SearchQueryDto } from './dto/search-query.dto';
 
 describe('SearchService', () => {
   let service: SearchService;
-  let issuesRepo: any;
-  let projectsRepo: any;
-  let usersRepo: any;
-  let tenantContext: any;
+  let issuesRepo: { createQueryBuilder: jest.Mock };
+  let projectsRepo: { createQueryBuilder: jest.Mock };
+  let usersRepo: { createQueryBuilder: jest.Mock };
+  let tenantContext: { getTenantId: jest.Mock };
 
   const mockIssue = {
     id: 'issue-1',
