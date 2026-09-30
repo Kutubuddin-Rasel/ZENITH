@@ -38,6 +38,7 @@ describe('AutomationRulesService', () => {
     },
     conditions: [
       {
+        id: 'condition-1',
         field: 'priority',
         operator: 'equals',
         value: 'High',
