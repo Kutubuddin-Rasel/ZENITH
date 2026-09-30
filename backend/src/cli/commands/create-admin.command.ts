@@ -1,6 +1,6 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
 import { Injectable } from '@nestjs/common';
-import { UsersService } from '../../users/users.service';
+import { UserRepository } from '../../database/repositories/user.repository';
 import * as argon2 from 'argon2';
 
 interface CreateAdminOptions {
@@ -17,7 +17,7 @@ interface CreateAdminOptions {
   options: { isDefault: false },
 })
 export class CreateAdminCommand extends CommandRunner {
-  constructor(private readonly usersService: UsersService) {
+  constructor(private readonly userRepository: UserRepository) {
     super();
   }
 
@@ -30,7 +30,9 @@ export class CreateAdminCommand extends CommandRunner {
       const name = inputs[2] || options?.name || 'Administrator';
 
       // Check if user already exists
-      const existing = await this.usersService.findOneByEmail(email);
+      const existing = await this.userRepository.findByEmail(
+        email.toLowerCase(),
+      );
       if (existing) {
         console.error('❌ Error: User with this email already exists');
         process.exit(1);
@@ -46,9 +48,7 @@ export class CreateAdminCommand extends CommandRunner {
 
       // Create admin user directly via repository (bypassing service validation)
 
-      const userRepository = (this.usersService as any)['userRepository'];
-
-      const admin = userRepository.create({
+      const admin = this.userRepository.create({
         email: email.toLowerCase(),
         passwordHash,
         name,
@@ -58,7 +58,7 @@ export class CreateAdminCommand extends CommandRunner {
         passwordVersion: 3, // Argon2id
       });
 
-      await userRepository.save(admin);
+      await this.userRepository.save(admin);
 
       console.log('\n========================================');
       console.log('✅ Superadmin Created Successfully!');
