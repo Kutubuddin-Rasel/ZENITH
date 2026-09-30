@@ -38,7 +38,7 @@ export class OptimisticLockingInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     return next.handle().pipe(
-      catchError((error) => {
+      catchError((error: unknown) => {
         if (isOptimisticLockError(error)) {
           this.logger.warn(`Optimistic lock conflict: ${error.message}`);
 
