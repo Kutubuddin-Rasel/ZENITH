@@ -568,7 +568,7 @@ export class ProjectWizardService {
         // Changed ProjectTemplate to Project
         templateId: template.id,
 
-        templateConfig: config as any,
+        templateConfig: config,
       });
 
       // 2. Get the project to find the creator (for board/sprint creation)

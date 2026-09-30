@@ -143,8 +143,12 @@ export class AIResponseValidator {
     // Remove control characters (0x00-0x1F and 0x7F) and excessive whitespace
 
     return value
-
-      .replace(/[\u0000-\u001F\u007F]/g, '')
+      .split('')
+      .filter((character) => {
+        const code = character.charCodeAt(0);
+        return code > 0x1f && code !== 0x7f;
+      })
+      .join('')
       .trim()
       .slice(0, 1000); // Max length
   }
