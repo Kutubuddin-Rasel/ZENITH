@@ -5,11 +5,26 @@ import { UserCapacity } from '../entities/user-capacity.entity';
 import { ResourceAllocation } from '../entities/resource-allocation.entity';
 import { ResourceConflict } from '../entities/resource-conflict.entity';
 
+const createCapacityRepo = () => ({
+  find: jest.fn(),
+  findOne: jest.fn(),
+  create: jest.fn(),
+  save: jest.fn(),
+});
+
+const createAllocationRepo = () => ({
+  find: jest.fn(),
+});
+
+const createConflictRepo = () => ({
+  find: jest.fn(),
+});
+
 describe('CapacityPlanningService', () => {
   let service: CapacityPlanningService;
-  let userCapacityRepo: any;
-  let allocationRepo: any;
-  let conflictRepo: any;
+  let userCapacityRepo: ReturnType<typeof createCapacityRepo>;
+  let allocationRepo: ReturnType<typeof createAllocationRepo>;
+  let conflictRepo: ReturnType<typeof createConflictRepo>;
 
   const mockCapacity = {
     id: 'cap-1',
@@ -22,20 +37,11 @@ describe('CapacityPlanningService', () => {
   };
 
   beforeEach(async () => {
-    const mockUserCapacityRepo = {
-      find: jest.fn(),
-      findOne: jest.fn(),
-      create: jest.fn(),
-      save: jest.fn(),
-    };
+    const mockUserCapacityRepo = createCapacityRepo();
 
-    const mockAllocationRepo = {
-      find: jest.fn(),
-    };
+    const mockAllocationRepo = createAllocationRepo();
 
-    const mockConflictRepo = {
-      find: jest.fn(),
-    };
+    const mockConflictRepo = createConflictRepo();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -56,9 +62,9 @@ describe('CapacityPlanningService', () => {
     }).compile();
 
     service = module.get<CapacityPlanningService>(CapacityPlanningService);
-    userCapacityRepo = module.get(getRepositoryToken(UserCapacity));
-    allocationRepo = module.get(getRepositoryToken(ResourceAllocation));
-    conflictRepo = module.get(getRepositoryToken(ResourceConflict));
+    userCapacityRepo = mockUserCapacityRepo;
+    allocationRepo = mockAllocationRepo;
+    conflictRepo = mockConflictRepo;
   });
 
   describe('getUserCapacity', () => {
