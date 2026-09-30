@@ -248,7 +248,7 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
    */
   private extractToken(client: Socket): string | undefined {
     // Primary: Check handshake auth object (standard socket.io pattern)
-    const authToken = client.handshake.auth?.token;
+    const authToken: unknown = client.handshake.auth?.token;
     if (authToken && typeof authToken === 'string') {
       return authToken;
     }

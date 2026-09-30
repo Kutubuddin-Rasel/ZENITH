@@ -7,7 +7,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { Socket } from 'socket.io';
+import { DefaultEventsMap, Socket } from 'socket.io';
 import { SKIP_WS_AUTH_KEY } from '../decorators/skip-ws-auth.decorator';
 
 /**
@@ -44,7 +44,16 @@ export class WsJwtGuard implements CanActivate {
       return true;
     }
 
-    const client = context.switchToWs().getClient<Socket>();
+    const client = context
+      .switchToWs()
+      .getClient<
+        Socket<
+          DefaultEventsMap,
+          DefaultEventsMap,
+          DefaultEventsMap,
+          { user?: unknown }
+        >
+      >();
     const token = this.extractToken(client);
 
     if (!token) {
@@ -55,7 +64,7 @@ export class WsJwtGuard implements CanActivate {
     try {
       const secret = this.configService.get<string>('JWT_SECRET');
 
-      const payload = this.jwtService.verify(token, { secret });
+      const payload: unknown = this.jwtService.verify(token, { secret });
 
       // Attach user to client object
       client.data.user = payload;
