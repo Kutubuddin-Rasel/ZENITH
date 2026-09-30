@@ -8,7 +8,7 @@
  * 2. Call 6+ should use FALLBACK instantly (circuit OPEN)
  */
 
-import CircuitBreaker = require('opossum');
+import * as CircuitBreaker from 'opossum';
 
 // Simulate the gateway configuration (same as integration.gateway.ts)
 const defaultOptions = {
@@ -22,8 +22,8 @@ const defaultOptions = {
 
 // Simulated AI call that ALWAYS fails (chaos mode)
 
-async function failingAICall(): Promise<string> {
-  throw new Error('Simulated network outage');
+function failingAICall(): Promise<string> {
+  return Promise.reject(new Error('Simulated network outage'));
 }
 
 // Fallback when circuit is open
