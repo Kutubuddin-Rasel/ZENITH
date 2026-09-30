@@ -14,7 +14,7 @@ describe('AppController', () => {
   };
 
   const mockConfigService = {
-    get: jest.fn((key: string, defaultValue?: any) => {
+    get: jest.fn((key: string, defaultValue?: unknown) => {
       if (key === 'REDIS_HOST') return 'localhost';
       if (key === 'REDIS_PORT') return 6379;
       return defaultValue;

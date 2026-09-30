@@ -145,7 +145,7 @@ export class BullMQHealthIndicator extends HealthIndicator {
     // Race the ping against a strict timeout
     const pingResult = await Promise.race([
       this.executeQueuePing(queue),
-      this.createTimeout(timeoutMs, queue.name),
+      this.createTimeout(timeoutMs),
     ]);
 
     return {
@@ -175,7 +175,7 @@ export class BullMQHealthIndicator extends HealthIndicator {
     // Lightweight O(1) Redis PING — confirms Redis is responsive
     const pong = await client.ping();
     if (pong !== 'PONG') {
-      throw new Error(`Unexpected PING response: ${pong}`);
+      throw new Error(`Unexpected PING response: ${String(pong)}`);
     }
 
     return 'ready';
@@ -188,7 +188,7 @@ export class BullMQHealthIndicator extends HealthIndicator {
    * in long-running NestJS processes (health checks fire every 10-15s,
    * leaked timers would accumulate and eventually OOM the pod).
    */
-  private createTimeout(ms: number, queueName: string): Promise<never> {
+  private createTimeout(ms: number): Promise<never> {
     return new Promise<never>((_, reject) => {
       const timer = setTimeout(() => {
         reject(new Error(`Health check timed out after ${ms}ms`));
