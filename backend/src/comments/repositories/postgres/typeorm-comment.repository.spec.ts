@@ -42,14 +42,15 @@ describe('TypeormCommentRepository', () => {
   });
 
   it('listKeyset applies the (createdAt,id) tuple seek predicate when a cursor is given', async () => {
-    await sut.listKeyset('issue-1', 20, {
+    const cursor = {
       createdAt: new Date('2026-06-04T10:00:00Z'),
       id: 'c-9',
-    });
+    };
+    await sut.listKeyset('issue-1', 20, cursor);
     expect(qb.andWhere).toHaveBeenCalledWith(
       '(c.createdAt, c.id) > (:cAt, :cId)',
       {
-        cAt: expect.any(Date),
+        cAt: cursor.createdAt,
         cId: 'c-9',
       },
     );
