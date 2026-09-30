@@ -18,7 +18,7 @@ import { CACHE_STORE_TOKEN } from '../cache/constants/cache.tokens';
 import { ICacheStore } from '../cache/interfaces/cache.interfaces';
 import { TelemetryMetricsService } from './telemetry-metrics.service';
 import { TelemetryAggregationService } from './telemetry-aggregation.service';
-import { HeartbeatJobPayload, TraceCarrier } from './telemetry.service';
+import { HeartbeatJobPayload } from './telemetry.service';
 
 // =============================================================================
 // SESSION TYPES

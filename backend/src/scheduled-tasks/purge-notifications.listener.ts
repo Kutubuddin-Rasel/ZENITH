@@ -39,16 +39,6 @@ import {
 } from './purge.constants';
 
 // =============================================================================
-// SYSTEM ACTOR CONSTANT
-// =============================================================================
-
-/**
- * Actor ID used for system-initiated purge operations.
- * Distinguishes automated cron purges from admin-triggered purges in audit logs.
- */
-const SYSTEM_PURGE_ACTOR = 'system:purge-scheduler' as const;
-
-// =============================================================================
 // LISTENER
 // =============================================================================
 

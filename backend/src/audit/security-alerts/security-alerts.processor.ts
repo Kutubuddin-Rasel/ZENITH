@@ -12,12 +12,6 @@ import { AuditSeverity } from '../entities/audit-log.entity';
 // OUTBOUND API RESPONSE TYPES (Strictly Typed)
 // =============================================================================
 
-/** Slack Incoming Webhook response */
-interface SlackWebhookResponse {
-  ok: boolean;
-  error?: string;
-}
-
 /** PagerDuty Events API v2 response */
 interface PagerDutyResponse {
   status: string;

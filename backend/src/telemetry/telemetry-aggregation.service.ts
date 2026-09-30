@@ -293,9 +293,7 @@ export class TelemetryAggregationService
       // =====================================================================
       // PHASE 1: Also pick up any orphaned frozen keys from crashed batches
       // =====================================================================
-      const existingFrozenKeys = await this.scanKeys(
-        REDIS_KEYS.frozenCounterPattern(batchId),
-      );
+      await this.scanKeys(REDIS_KEYS.frozenCounterPattern(batchId));
 
       // =====================================================================
       // PHASE 2: SCAN active keys and RENAME each to frozen namespace
