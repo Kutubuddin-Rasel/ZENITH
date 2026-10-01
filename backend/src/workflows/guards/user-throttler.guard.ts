@@ -72,37 +72,37 @@ export class UserThrottlerGuard extends ThrottlerGuard {
    * - One malicious user cannot affect others
    * - Shared IP addresses (VPNs, offices) don't cause false positives
    */
-  protected async getTracker(req: Record<string, unknown>): Promise<string> {
-    const user = req.user as { id?: string } | undefined;
-    const userId = user?.id || 'anonymous';
-    const url = (req.url as string) || 'unknown';
+  protected getTracker(req: Record<string, unknown>): Promise<string> {
+    return new Promise((resolve) => {
+      const user = req.user as { id?: string } | undefined;
+      const userId = user?.id || 'anonymous';
+      const url = (req.url as string) || 'unknown';
 
-    // Format: user:{userId}:{endpoint}
-    return await Promise.resolve(`user:${userId}:${url}`);
+      // Format: user:{userId}:{endpoint}
+      resolve(`user:${userId}:${url}`);
+    });
   }
 
   /**
    * Get rate limit for current request
    */
-  protected async getLimit(context: ExecutionContext): Promise<number> {
-    const config = this.getThrottleConfig(context);
-    if (config) {
-      return await Promise.resolve(config.limit);
-    }
-    // Default: 100 requests per minute
-    return await Promise.resolve(100);
+  protected getLimit(context: ExecutionContext): Promise<number> {
+    return new Promise((resolve) => {
+      const config = this.getThrottleConfig(context);
+      // Default: 100 requests per minute
+      resolve(config ? config.limit : 100);
+    });
   }
 
   /**
    * Get TTL for current request
    */
-  protected async getTtl(context: ExecutionContext): Promise<number> {
-    const config = this.getThrottleConfig(context);
-    if (config) {
-      return await Promise.resolve(config.ttl * 1000); // Convert seconds to milliseconds
-    }
-    // Default: 1 minute
-    return await Promise.resolve(60000);
+  protected getTtl(context: ExecutionContext): Promise<number> {
+    return new Promise((resolve) => {
+      const config = this.getThrottleConfig(context);
+      // Convert seconds to milliseconds; default: 1 minute
+      resolve(config ? config.ttl * 1000 : 60000);
+    });
   }
 
   /**

@@ -180,6 +180,19 @@ describe('Cloudinary storage promise/error contract (synthetic SDK)', () => {
     await expect(storage.getDownloadUrl('synthetic.txt')).rejects.toBe(error);
   });
 
+  it('Promise ordering: settles the signed URL before a queued checkpoint', async () => {
+    const trace: string[] = [];
+    const settled = provider()
+      .getDownloadUrl('synthetic.txt')
+      .then((value) => {
+        trace.push('fulfilled');
+        return value;
+      });
+    queueMicrotask(() => trace.push('checkpoint'));
+    await expect(settled).resolves.toBe('https://example.invalid/signed');
+    expect(trace).toEqual(['fulfilled', 'checkpoint']);
+  });
+
   it('returns false only for the existing nested 404 response', async () => {
     const storage = provider();
     await expect(storage.exists('synthetic.txt')).resolves.toBe(true);
@@ -197,6 +210,33 @@ describe('Cloudinary storage promise/error contract (synthetic SDK)', () => {
 });
 
 describe('Local storage promise/error contract (synthetic filesystem)', () => {
+  it.each(['upload', 'url', 'exists'])(
+    'Promise ordering: settles %s before a queued checkpoint',
+    async (kind) => {
+      const storage = new LocalDiskProvider();
+      const trace: string[] = [];
+      const result =
+        kind === 'upload'
+          ? storage.upload('/synthetic/input.txt', metadata)
+          : kind === 'url'
+            ? storage.getDownloadUrl('../../synthetic.txt')
+            : storage.exists('../../synthetic.txt');
+      const settled = result.then((value: string | boolean) => {
+        trace.push('fulfilled');
+        return value;
+      });
+      queueMicrotask(() => trace.push('checkpoint'));
+      await expect(settled).resolves.toBe(
+        kind === 'upload'
+          ? metadata.filename
+          : kind === 'url'
+            ? path.join(UPLOADS_ROOT, metadata.filename)
+            : true,
+      );
+      expect(trace).toEqual(['fulfilled', 'checkpoint']);
+    },
+  );
+
   it('retains keys, basename paths, and Promise results', async () => {
     const storage = new LocalDiskProvider();
     const upload = storage.upload('/synthetic/input.txt', metadata);
@@ -220,6 +260,35 @@ describe('Local storage promise/error contract (synthetic filesystem)', () => {
       throw error;
     });
     await expect(storage.exists('synthetic.txt')).rejects.toBe(error);
+  });
+
+  it('keeps synchronous metadata getter failures as Promise rejections', async () => {
+    const storage = new LocalDiskProvider();
+    const error = new Error('synthetic metadata failure');
+    const badMetadata = {
+      ...metadata,
+      get filename(): string {
+        throw error;
+      },
+    };
+    const upload = storage.upload('/synthetic/input.txt', badMetadata);
+    expect(upload).toBeInstanceOf(Promise);
+    await expect(upload).rejects.toBe(error);
+  });
+
+  it('keeps synchronous path failures as Promise rejections', async () => {
+    const storage = new LocalDiskProvider();
+    const error = new Error('synthetic path failure');
+    const basename = jest.spyOn(path, 'basename').mockImplementationOnce(() => {
+      throw error;
+    });
+    try {
+      const url = storage.getDownloadUrl('synthetic.txt');
+      expect(url).toBeInstanceOf(Promise);
+      await expect(url).rejects.toBe(error);
+    } finally {
+      basename.mockRestore();
+    }
   });
 
   it('ignores only ENOENT deletion failures', async () => {

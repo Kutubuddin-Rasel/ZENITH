@@ -29,19 +29,23 @@ export class LocalDiskProvider implements IFileStorageProvider {
    * Upload file (file is already on disk from Multer)
    * For local storage, we just return the filename as the key
    */
-  async upload(filePath: string, metadata: FileMetadata): Promise<string> {
-    // File is already at filePath from Multer, just return the filename as key
-    const key = metadata.filename;
-    this.logger.debug(`File stored locally: ${key}`);
-    return await Promise.resolve(key);
+  upload(filePath: string, metadata: FileMetadata): Promise<string> {
+    return new Promise((resolve) => {
+      // File is already at filePath from Multer, just return the filename as key
+      const key = metadata.filename;
+      this.logger.debug(`File stored locally: ${key}`);
+      resolve(key);
+    });
   }
 
   /**
    * Get download path (local filesystem path)
    */
-  async getDownloadUrl(key: string): Promise<string> {
-    const filePath = path.join(UPLOADS_ROOT, path.basename(key));
-    return await Promise.resolve(filePath);
+  getDownloadUrl(key: string): Promise<string> {
+    return new Promise((resolve) => {
+      const filePath = path.join(UPLOADS_ROOT, path.basename(key));
+      resolve(filePath);
+    });
   }
 
   /**
@@ -69,8 +73,10 @@ export class LocalDiskProvider implements IFileStorageProvider {
   /**
    * Check if file exists
    */
-  async exists(key: string): Promise<boolean> {
-    const filePath = path.join(UPLOADS_ROOT, path.basename(key));
-    return await Promise.resolve(fs.existsSync(filePath));
+  exists(key: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      const filePath = path.join(UPLOADS_ROOT, path.basename(key));
+      resolve(fs.existsSync(filePath));
+    });
   }
 }

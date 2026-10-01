@@ -123,19 +123,21 @@ export class CloudinaryStorageProvider implements IFileStorageProvider {
    * Get signed download URL (private/authenticated delivery)
    * URL expires after configured time to prevent sharing
    */
-  async getDownloadUrl(publicId: string): Promise<string> {
-    // Determine resource type from public_id (stored in context)
-    // Default to 'raw' for safety
-    const resourceType = this.inferResourceType(publicId);
+  getDownloadUrl(publicId: string): Promise<string> {
+    return new Promise((resolve) => {
+      // Determine resource type from public_id (stored in context)
+      // Default to 'raw' for safety
+      const resourceType = this.inferResourceType(publicId);
 
-    const url = cloudinary.url(publicId, {
-      resource_type: resourceType,
-      type: 'authenticated',
-      sign_url: true,
-      expires_at: Math.floor(Date.now() / 1000) + this.signedUrlExpiration,
+      const url = cloudinary.url(publicId, {
+        resource_type: resourceType,
+        type: 'authenticated',
+        sign_url: true,
+        expires_at: Math.floor(Date.now() / 1000) + this.signedUrlExpiration,
+      });
+
+      resolve(url);
     });
-
-    return await Promise.resolve(url);
   }
 
   /**
