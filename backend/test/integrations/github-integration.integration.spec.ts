@@ -1,3 +1,9 @@
+import { RateLimitService } from '../../src/integrations/services/rate-limit.service';
+import { TokenManagerService } from '../../src/integrations/services/token-manager.service';
+import { ENCRYPTION_SERVICE_TOKEN } from '../../src/common/constants/encryption.tokens';
+import { UsersService } from '../../src/users/users.service';
+import { ISSUE_COMMAND_TOKEN } from '../../src/issues';
+import { GitHubIssueLinkService } from '../../src/integrations/services/github-issue-link.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { GitHubIntegrationService } from '../../src/integrations/services/github-integration.service';
@@ -8,7 +14,7 @@ import {
 import { ExternalData } from '../../src/integrations/entities/external-data.entity';
 import { SearchIndex } from '../../src/integrations/entities/search-index.entity';
 
-describe('GitHubIntegrationService (Integration)', () => {
+describe('GitHubIntegrationService (bounded service composition; synthetic persistence/transport)', () => {
   let service: GitHubIntegrationService;
 
   const mockIntegrationRepo = {
@@ -36,9 +42,39 @@ describe('GitHubIntegrationService (Integration)', () => {
     save: jest.fn(),
   };
 
+  let module: TestingModule;
+  const originalFetch = global.fetch;
+
+  afterEach(async () => {
+    global.fetch = originalFetch;
+    await module?.close();
+  });
+
   beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
+    jest.clearAllMocks();
+    module = await Test.createTestingModule({
       providers: [
+        {
+          provide: RateLimitService,
+          useValue: { executeWithRetry: (fn: () => Promise<unknown>) => fn() },
+        },
+        {
+          provide: TokenManagerService,
+          useValue: {
+            executeWithTokenRefresh: (
+              _id: string,
+              fn: (token: string) => Promise<unknown>,
+            ) => fn('synthetic-token'),
+          },
+        },
+        {
+          provide: ENCRYPTION_SERVICE_TOKEN,
+          useValue: { decrypt: (token: string) => token },
+        },
+        { provide: UsersService, useValue: {} },
+        { provide: ISSUE_COMMAND_TOKEN, useValue: {} },
+        { provide: GitHubIssueLinkService, useValue: {} },
+
         GitHubIntegrationService,
         {
           provide: getRepositoryToken(Integration),
@@ -66,32 +102,46 @@ describe('GitHubIntegrationService (Integration)', () => {
   });
 
   describe('syncRepositories', () => {
-    it('should sync repositories with pagination', async () => {
+    it('should fetch and persist each explicitly configured repository', async () => {
       const integration = {
         id: '1',
         type: IntegrationType.GITHUB,
         authConfig: { accessToken: 'token' },
-        config: { repositories: [] },
+        config: { repositories: ['org/repo1', 'org/repo2'] },
       } as unknown as Integration;
 
       mockIntegrationRepo.findOne.mockResolvedValue(integration);
 
-      // Mock GitHub API response (2 pages)
+      // Controlled fetch responses; never contact GitHub.
       (global.fetch as jest.Mock)
         .mockResolvedValueOnce({
           ok: true,
           json: () =>
-            Promise.resolve([
-              { id: 1, full_name: 'org/repo1', owner: { login: 'org' } },
-              { id: 2, full_name: 'org/repo2', owner: { login: 'org' } },
-            ]),
+            Promise.resolve({
+              id: 1,
+              name: 'repo1',
+              full_name: 'org/repo1',
+              html_url: 'https://synthetic.invalid/repo1',
+              owner: { login: 'org' },
+            }),
         })
         .mockResolvedValueOnce({
           ok: true,
-          json: () => Promise.resolve([]), // End of pagination
+          json: () =>
+            Promise.resolve({
+              id: 2,
+              name: 'repo2',
+              full_name: 'org/repo2',
+              html_url: 'https://synthetic.invalid/repo2',
+              owner: { login: 'org' },
+            }),
         });
 
-      await service.syncRepositories('1');
+      const repos = await service.syncRepositories('1');
+      expect(repos.map((repo) => repo.full_name)).toEqual([
+        'org/repo1',
+        'org/repo2',
+      ]);
 
       expect(global.fetch).toHaveBeenCalledTimes(2);
       expect(mockExternalDataRepo.save).toHaveBeenCalledTimes(2);
@@ -102,6 +152,7 @@ describe('GitHubIntegrationService (Integration)', () => {
         id: '1',
         type: IntegrationType.GITHUB,
         authConfig: { accessToken: 'token' },
+        config: { repositories: ['org/repo1'] },
       } as unknown as Integration;
 
       mockIntegrationRepo.findOne.mockResolvedValue(integration);

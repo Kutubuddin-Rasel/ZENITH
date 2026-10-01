@@ -1,3 +1,9 @@
+import { RateLimitService } from '../../src/integrations/services/rate-limit.service';
+import { TokenManagerService } from '../../src/integrations/services/token-manager.service';
+import { ENCRYPTION_SERVICE_TOKEN } from '../../src/common/constants/encryption.tokens';
+import { UsersService } from '../../src/users/users.service';
+import { ISSUE_COMMAND_TOKEN } from '../../src/issues';
+import { PROJECT_QUERY_TOKEN } from '../../src/projects';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { SlackIntegrationService } from '../../src/integrations/services/slack-integration.service';
@@ -8,7 +14,7 @@ import {
 import { ExternalData } from '../../src/integrations/entities/external-data.entity';
 import { SearchIndex } from '../../src/integrations/entities/search-index.entity';
 
-describe('SlackIntegrationService (Integration)', () => {
+describe('SlackIntegrationService (bounded service composition; synthetic persistence/transport)', () => {
   let service: SlackIntegrationService;
 
   const mockIntegrationRepo = {
@@ -36,9 +42,39 @@ describe('SlackIntegrationService (Integration)', () => {
     save: jest.fn(),
   };
 
+  let module: TestingModule;
+  const originalFetch = global.fetch;
+
+  afterEach(async () => {
+    global.fetch = originalFetch;
+    await module?.close();
+  });
+
   beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
+    jest.clearAllMocks();
+    module = await Test.createTestingModule({
       providers: [
+        {
+          provide: RateLimitService,
+          useValue: { executeWithRetry: (fn: () => Promise<unknown>) => fn() },
+        },
+        {
+          provide: TokenManagerService,
+          useValue: {
+            executeWithTokenRefresh: (
+              _id: string,
+              fn: (token: string) => Promise<unknown>,
+            ) => fn('synthetic-token'),
+          },
+        },
+        {
+          provide: ENCRYPTION_SERVICE_TOKEN,
+          useValue: { decrypt: (token: string) => token },
+        },
+        { provide: UsersService, useValue: {} },
+        { provide: ISSUE_COMMAND_TOKEN, useValue: {} },
+        { provide: PROJECT_QUERY_TOKEN, useValue: {} },
+
         SlackIntegrationService,
         {
           provide: getRepositoryToken(Integration),

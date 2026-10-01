@@ -23,7 +23,7 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "node -r dotenv/config node_modules/.bin/jest --config ./test/jest-e2e.json",
+    "test:e2e": "node test/harness/run.cjs run e2e",
     "cli": "ts-node -r tsconfig-paths/register src/cli/cli.ts",
     "create-admin": "npm run cli create-admin",
     "typeorm": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli",
@@ -33,7 +33,10 @@
     "migration:revert": "npm run typeorm -- -d src/database/config/database.config.ts migration:revert",
     "lint:fix": "npm run lint -- --fix",
     "typecheck": "tsc --noEmit --incremental false -p tsconfig.build.json",
-    "typecheck:all": "tsc --noEmit --incremental false -p tsconfig.json"
+    "typecheck:all": "tsc --noEmit --incremental false -p tsconfig.json",
+    "test:integration": "node test/harness/run.cjs run integration",
+    "test:composition": "node test/harness/run.cjs run composition",
+    "test:discovery": "node test/harness/run.cjs discover all"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.978.0",

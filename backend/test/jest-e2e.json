@@ -1,16 +1,17 @@
 {
-  "moduleFileExtensions": [
-    "js",
-    "json",
-    "ts"
-  ],
-  "rootDir": ".",
-  "testEnvironment": "node",
-  "testRegex": ".e2e-spec.ts$",
+  "moduleFileExtensions": ["js", "json", "ts", "cjs"],
+  "rootDir": "..",
+  "testEnvironment": "<rootDir>/test/harness/environment.cjs",
   "transform": {
     "^.+\\.(t|j)s$": "ts-jest"
   },
   "moduleNameMapper": {
-    "^src/(.*)$": "<rootDir>/../src/$1"
-  }
+    "^src/(.*)$": "<rootDir>/src/$1"
+  },
+  "setupFilesAfterEnv": ["<rootDir>/test/harness/assertions.ts"],
+  "testMatch": [
+    "<rootDir>/test/app.e2e-spec.ts",
+    "<rootDir>/test/e2e/integration-creation.e2e.spec.ts",
+    "<rootDir>/test/e2e/oauth-flow.e2e.spec.ts"
+  ]
 }

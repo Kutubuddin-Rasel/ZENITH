@@ -1,20 +1,14 @@
 /**
  * Tenant Isolation E2E Test - "Red Team" Verification
  *
- * Characterizes TenantRepository against dedicated PostgreSQL test tables.
- * This synchronized fixture is not migrated-schema or RLS verification (P0-A3/E1).
+ * Characterizes TenantRepository with real entities in an officially migrated
+ * isolated PostgreSQL fixture. This is application scoping, not RLS certification.
  */
 
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { TypeOrmModule, getRepositoryToken } from '@nestjs/typeorm';
-import {
-  Repository,
-  DataSource,
-  Entity,
-  PrimaryGeneratedColumn,
-  Column,
-} from 'typeorm';
+import { Repository, DataSource } from 'typeorm';
 import { ClsModule, ClsService } from 'nestjs-cls';
 
 // Tenant infrastructure
@@ -28,39 +22,11 @@ import {
   TENANT_ID_KEY,
 } from 'src/core/tenant/tenant-context.service';
 
-// Unique test run ID to avoid table conflicts
-const TEST_RUN_ID = Date.now().toString().slice(-6);
-
-// ============================================================
-// SIMPLIFIED TEST ENTITIES with unique table names
-// ============================================================
-
-@Entity(`test_orgs_${TEST_RUN_ID}`)
-class TestOrganization {
-  @PrimaryGeneratedColumn('uuid')
-  id: string;
-
-  @Column()
-  name: string;
-}
-
-@Entity(`test_projects_${TEST_RUN_ID}`)
-class TestProject {
-  @PrimaryGeneratedColumn('uuid')
-  id: string;
-
-  @Column()
-  name: string;
-
-  @Column()
-  key: string;
-
-  @Column({ type: 'uuid', nullable: true })
-  organizationId?: string;
-
-  @Column({ default: false })
-  isArchived: boolean;
-}
+import { randomUUID } from 'crypto';
+import { Organization as TestOrganization } from '../src/organizations/entities/organization.entity';
+import { Project as TestProject } from '../src/projects/entities/project.entity';
+import { requirePostgres } from './harness/dependencies';
+const TEST_RUN_ID = randomUUID();
 
 /**
  * TEST SCENARIO:
@@ -83,19 +49,11 @@ describe('Tenant Isolation (Red Team Test)', () => {
   let tenantB: TestOrganization;
   let projectInTenantA: TestProject;
 
-  // Never fall back to the application's database: this suite creates/drops tables.
+  // Never fall back to the application's database; only owned fixture rows are written.
   const testDbUrl = process.env.TEST_DATABASE_URL;
 
   beforeAll(async () => {
-    if (!testDbUrl) {
-      throw new Error(
-        'TEST_DATABASE_URL is required and must point to an isolated PostgreSQL test database. Tenant isolation tests cannot pass without database infrastructure.',
-      );
-    }
-
-    console.log(
-      `Test tables: test_orgs_${TEST_RUN_ID}, test_projects_${TEST_RUN_ID}`,
-    );
+    await requirePostgres();
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [
@@ -104,12 +62,12 @@ describe('Tenant Isolation (Red Team Test)', () => {
           global: true,
           middleware: { mount: true },
         }),
-        // Use PostgreSQL - no schema, just unique table names
+        // Real production entities in the officially migrated isolated database.
         TypeOrmModule.forRoot({
           type: 'postgres',
           url: testDbUrl,
           entities: [TestProject, TestOrganization],
-          synchronize: true, // Auto-create tables for test entities
+          synchronize: false, // Schema must come from the official migration path.
           logging: false,
         }),
         TypeOrmModule.forFeature([TestProject, TestOrganization]),
@@ -138,23 +96,16 @@ describe('Tenant Isolation (Red Team Test)', () => {
   }, 60000);
 
   afterAll(async () => {
-    // Clean up test tables
     try {
-      if (dataSource?.isInitialized) {
-        // Drop our test tables explicitly
-        await dataSource.query(
-          `DROP TABLE IF EXISTS "test_projects_${TEST_RUN_ID}" CASCADE`,
-        );
-        await dataSource.query(
-          `DROP TABLE IF EXISTS "test_orgs_${TEST_RUN_ID}" CASCADE`,
-        );
-        await dataSource.destroy();
+      if (dataSource?.isInitialized && projectInTenantA) {
+        await projectRepo.delete(projectInTenantA.id);
       }
-    } catch (e) {
-      console.warn('Cleanup error:', e);
-    }
-    if (app) {
-      await app.close();
+      if (dataSource?.isInitialized && tenantA)
+        await orgRepo.delete(tenantA.id);
+      if (dataSource?.isInitialized && tenantB)
+        await orgRepo.delete(tenantB.id);
+    } finally {
+      await app?.close();
     }
   });
 
@@ -169,8 +120,8 @@ describe('Tenant Isolation (Red Team Test)', () => {
 
     // Create Project in Tenant A
     projectInTenantA = projectRepo.create({
-      name: 'Secret Acme Project',
-      key: 'ACME',
+      name: `Secret Acme Project ${TEST_RUN_ID}`,
+      key: `ACME-${TEST_RUN_ID}`,
       organizationId: tenantA.id,
       isArchived: false,
     });
@@ -207,7 +158,7 @@ describe('Tenant Isolation (Red Team Test)', () => {
       });
 
       expect(projectsAsA).toHaveLength(1);
-      expect(projectsAsA[0].name).toBe('Secret Acme Project');
+      expect(projectsAsA[0].name).toBe(`Secret Acme Project ${TEST_RUN_ID}`);
     });
 
     it('should return EMPTY array when querying as different tenant (RED TEAM)', async () => {
@@ -241,7 +192,7 @@ describe('Tenant Isolation (Red Team Test)', () => {
       });
 
       expect(projectAsA).not.toBeNull();
-      expect(projectAsA?.name).toBe('Secret Acme Project');
+      expect(projectAsA?.name).toBe(`Secret Acme Project ${TEST_RUN_ID}`);
     });
 
     it("should return NULL when accessing another tenant's data by ID (RED TEAM)", async () => {

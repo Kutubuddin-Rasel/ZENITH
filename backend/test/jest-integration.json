@@ -1,0 +1,13 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts", "cjs"],
+  "rootDir": "..",
+  "testEnvironment": "<rootDir>/test/harness/environment.cjs",
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  },
+  "moduleNameMapper": {
+    "^src/(.*)$": "<rootDir>/src/$1"
+  },
+  "setupFilesAfterEnv": ["<rootDir>/test/harness/assertions.ts"],
+  "testMatch": ["<rootDir>/test/tenant-isolation.e2e-spec.ts"]
+}
