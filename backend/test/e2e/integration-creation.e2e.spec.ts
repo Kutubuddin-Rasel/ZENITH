@@ -1,94 +1,70 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import * as request from 'supertest';
-import { AppModule } from '../../src/app.module';
-import { IntegrationType } from '../../src/integrations/entities/integration.entity';
 import { App } from 'supertest/types';
+import { IntegrationType } from '../../src/integrations/entities/integration.entity';
+import { createApplication, login, seedIdentity } from '../harness/application';
 
 interface IntegrationResponse {
   id: string;
   name: string;
   type: IntegrationType;
-  authConfig?: {
-    accessToken?: string;
-  };
+  authConfig?: { accessToken?: string };
 }
+const payload = (type: IntegrationType, name: string) => ({
+  type,
+  name,
+  config: {},
+  authConfig: { type: 'oauth', accessToken: 'synthetic-a3-provider-canary' },
+});
 
-describe('Integration Creation Flow (E2E)', () => {
-  let app: INestApplication;
+describe('Integration Creation Flow (actual application E2E; no provider calls)', () => {
+  let app: NestExpressApplication;
   let authToken: string;
-
   beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-    await app.init();
-
-    // Mock authentication if needed, or use a test user
-    // For now, we'll assume we can get a token or bypass auth for testing
-    authToken = 'mock-jwt-token';
+    app = await createApplication();
+    // Existing create route requires SuperAdmin. This does not certify member access.
+    authToken = await login(app, await seedIdentity(app, true));
   });
-
   afterAll(async () => {
-    await app.close();
+    await app?.close();
   });
 
-  it('/integrations (POST) should create a new integration', () => {
-    // This test assumes we have a valid organization ID and auth token
-    // In a real scenario, we'd create an org first
-    const organizationId = '123';
-
-    return request(app.getHttpServer() as App)
-      .post('/integrations')
+  it('creates a configured integration without returning its credential', async () => {
+    const response = await request(app.getHttpServer() as App)
+      .post('/api/integrations')
       .set('Authorization', `Bearer ${authToken}`)
-      .send({
-        name: 'Test GitHub Integration',
-        type: IntegrationType.GITHUB,
-        organizationId,
-        config: {
-          repositories: ['org/repo'],
-        },
-        authConfig: {
-          accessToken: 'gh_token_123',
-        },
-      })
-      .expect(201)
-      .expect((res: request.Response) => {
-        const body = res.body as IntegrationResponse;
-        expect(body).toHaveProperty('id');
-        expect(body.name).toBe('Test GitHub Integration');
-        expect(body.type).toBe(IntegrationType.GITHUB);
-        // Ensure sensitive data is not returned or is encrypted
-        expect(body.authConfig?.accessToken).toBeUndefined();
-      });
+      .send(payload(IntegrationType.GITHUB, 'Synthetic GitHub Integration'))
+      .expect(201);
+    const body = (response.body as { data: IntegrationResponse }).data;
+    expect(body.id).toEqual(expect.any(String));
+    expect(body.name).toBe('Synthetic GitHub Integration');
+    expect(body.type).toBe(IntegrationType.GITHUB);
+    // Retain the existing redaction assertion; do not relax it to make green.
+    expect(body.authConfig?.accessToken).toBeUndefined();
+    expect(response.text).not.toContain('synthetic-a3-provider-canary');
   });
-
-  it('/integrations/:id (GET) should return the created integration', async () => {
-    // First create one
-    const organizationId = '123';
-    const createRes = await request(app.getHttpServer() as App)
-      .post('/integrations')
+  it('reads the created integration through authenticated tenant context', async () => {
+    const created = await request(app.getHttpServer() as App)
+      .post('/api/integrations')
       .set('Authorization', `Bearer ${authToken}`)
-      .send({
-        name: 'Test Slack Integration',
-        type: IntegrationType.SLACK,
-        organizationId,
-        config: {},
-        authConfig: { accessToken: 'slack_token' },
-      });
-
-    const integrationId = (createRes.body as IntegrationResponse).id;
-
-    return request(app.getHttpServer() as App)
-      .get(`/integrations/${integrationId}?organizationId=${organizationId}`)
+      .send(payload(IntegrationType.SLACK, 'Synthetic Slack Integration'))
+      .expect(201);
+    const id = (created.body as { data: IntegrationResponse }).data.id;
+    const response = await request(app.getHttpServer() as App)
+      .get(`/api/integrations/${id}`)
       .set('Authorization', `Bearer ${authToken}`)
-      .expect(200)
-      .expect((res: request.Response) => {
-        const body = res.body as IntegrationResponse;
-        expect(body.id).toBe(integrationId);
-        expect(body.name).toBe('Test Slack Integration');
-      });
+      .expect(200);
+    expect(response.body).toMatchObject({
+      data: { id, name: 'Synthetic Slack Integration' },
+    });
+  });
+  it('denies ordinary authenticated members the administrative create operation', async () => {
+    const token = await login(app, await seedIdentity(app));
+    const response = await request(app.getHttpServer() as App)
+      .post('/api/integrations')
+      .set('Authorization', `Bearer ${token}`)
+      .send(payload(IntegrationType.GITHUB, 'Must not create'))
+      .expect(403);
+    expect(response.body).toHaveProperty('statusCode', 403);
   });
 });

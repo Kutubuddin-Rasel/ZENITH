@@ -1,44 +1,39 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import * as request from 'supertest';
-import { AppModule } from '../../src/app.module';
-import { IntegrationType } from '../../src/integrations/entities/integration.entity';
 import { App } from 'supertest/types';
+import { createApplication, login, seedIdentity } from '../harness/application';
 
-describe('OAuth Flow (E2E)', () => {
-  let app: INestApplication;
-
+describe('OAuth admission (actual application E2E; no token exchange)', () => {
+  let app: NestExpressApplication;
+  let token: string;
   beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-    await app.init();
+    app = await createApplication();
+    token = await login(app, await seedIdentity(app));
   });
-
   afterAll(async () => {
-    await app.close();
+    await app?.close();
   });
 
-  it('/oauth/authorize (GET) should redirect to provider', () => {
-    return request(app.getHttpServer() as App)
-      .get(`/oauth/authorize?type=${IntegrationType.GITHUB}&organizationId=123`)
-      .expect(302)
-      .expect((res: request.Response) => {
-        expect(res.header.location).toContain(
-          'github.com/login/oauth/authorize',
-        );
-        expect(res.header.location).toContain('client_id=');
-      });
+  it('preserves the authenticated authorization redirect contract', async () => {
+    // Supertest does not follow the redirect or contact the provider.
+    const response = await request(app.getHttpServer() as App)
+      .get('/api/integrations/oauth/github/authorize')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(302);
+    expect(response.header.location).toContain(
+      'github.com/login/oauth/authorize',
+    );
+    expect(response.header.location).toContain('client_id=synthetic-a3-github');
+    expect(response.header.location).toContain('state=');
   });
-
-  it('/oauth/callback (GET) should handle callback and create integration', async () => {
-    // Mock the OAuth service exchangeCode method to avoid real API calls
-    // In a real E2E test, we might mock the external API using nock
-    // For this test, we assume the callback handler works if it receives valid params
-    // Note: This test will likely fail without mocking the OAuthService or external APIs
-    // because it tries to exchange a fake code.
-    // Ideally, we'd use a mock OAuthService in the testing module.
+  it('rejects an incomplete callback before any provider exchange', async () => {
+    const response = await request(app.getHttpServer() as App)
+      .get('/api/integrations/oauth/github/callback')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(400);
+    expect(response.body).toMatchObject({
+      statusCode: 400,
+      message: 'Missing code or state parameter',
+    });
   });
 });
