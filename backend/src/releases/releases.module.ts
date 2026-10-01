@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 // src/releases/releases.module.ts
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -27,6 +28,7 @@ import { WatchersService } from '../watchers/watchers.service';
 
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([
       Release,
       IssueRelease,

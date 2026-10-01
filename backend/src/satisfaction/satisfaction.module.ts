@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { SatisfactionMetric } from './entities/satisfaction-metric.entity';
@@ -8,6 +9,7 @@ import { MembershipModule } from '../membership/membership.module';
 
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([SatisfactionMetric, SatisfactionSurvey]),
     MembershipModule,
   ],

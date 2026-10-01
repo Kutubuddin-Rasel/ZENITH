@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule } from '@nestjs/config';
@@ -32,6 +33,7 @@ import { SessionSecurityService } from './services/session-security.service';
 
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([Session, User]),
     ConfigModule,
     AuditModule,

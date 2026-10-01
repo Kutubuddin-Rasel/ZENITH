@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 // src/watchers/watchers.module.ts
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -14,6 +15,7 @@ import { WatchersListener } from './watchers.listener';
 
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([Watcher]),
     // REFACTORED: All forwardRefs eliminated - using global core modules and events
     EventEmitterModule.forRoot(),

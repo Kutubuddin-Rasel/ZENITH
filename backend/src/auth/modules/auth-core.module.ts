@@ -23,7 +23,7 @@ import { LoginCoordinator } from '../services/core/login-coordinator.service';
 import { RegistrationService } from '../services/core/registration.service';
 import { TokenService } from '../services/tokens/token.service';
 import { TokenBlacklistService } from '../services/token-blacklist.service';
-import { CookieService } from '../services/cookie.service';
+import { AuthCookieModule } from './auth-cookie.module';
 import { PasswordService } from '../services/password.service';
 import { PasswordPolicyService } from '../services/password-policy.service';
 import { PasswordBreachService } from '../services/password-breach.service';
@@ -67,6 +67,7 @@ import {
  */
 @Module({
   imports: [
+    AuthCookieModule,
     TypeOrmModule.forFeature([User]),
     EventEmitterModule.forRoot(),
     PassportModule.register({ defaultStrategy: 'jwt' }),
@@ -100,7 +101,6 @@ import {
     TokenBlacklistService,
     RegistrationService,
     LoginCoordinator,
-    CookieService,
     PasswordService,
     PasswordPolicyService,
     PasswordBreachService,
@@ -114,6 +114,7 @@ import {
   ],
   controllers: [UserPasswordController, UserSecurityController],
   exports: [
+    AuthCookieModule,
     // ── Tokens (the canonical public surface).
     ACCOUNT_LOCKOUT_POLICY_TOKEN,
     TOKEN_ISSUER_TOKEN,
@@ -125,7 +126,6 @@ import {
     LoginCoordinator,
     RegistrationService,
     TokenService,
-    CookieService,
     PasswordPolicyService,
     PasswordBreachService,
     AuthUserRepository,

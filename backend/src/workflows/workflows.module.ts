@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -55,6 +56,7 @@ import { WorkflowTransitionPolicyAdapter } from './adapters/workflow-transition-
 
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([
       Workflow,
       AutomationRule,

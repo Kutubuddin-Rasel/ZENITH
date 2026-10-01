@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { EventEmitterModule } from '@nestjs/event-emitter';
@@ -48,6 +49,7 @@ import {
  */
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([
       Organization,
       OrganizationInvitation,

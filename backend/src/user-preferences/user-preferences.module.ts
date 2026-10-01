@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserPreferences } from './entities/user-preferences.entity';
@@ -10,6 +11,7 @@ import { ProjectTemplatesModule } from '../project-templates/project-templates.m
 
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([
       UserPreferences,
       PreferenceHistory,

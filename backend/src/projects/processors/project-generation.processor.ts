@@ -48,7 +48,7 @@ import {
   GeneratedProject,
 } from '../schemas/generated-project.schema';
 import { ProjectGenerationJobData } from '../dto/generate-project-from-text.dto';
-import { PROJECT_GENERATION_QUEUE } from '../projects.module';
+import { PROJECT_GENERATION_QUEUE } from '../constants/projects.tokens';
 
 /**
  * Result emitted to the frontend via WebSocket after successful generation.

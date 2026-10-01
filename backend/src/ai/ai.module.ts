@@ -1,3 +1,5 @@
+import { AuthCookieModule } from '../auth/modules/auth-cookie.module';
+import { AuditModule } from '../audit/audit.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { BullModule } from '@nestjs/bullmq';
@@ -57,6 +59,8 @@ import { Organization } from '../organizations/entities/organization.entity';
 
 @Module({
   imports: [
+    AuthCookieModule,
+    AuditModule,
     ConfigModule,
     TenantModule,
     TypeOrmModule.forFeature([
@@ -125,6 +129,7 @@ import { Organization } from '../organizations/entities/organization.entity';
     AIConsentGuard,
   ],
   exports: [
+    AIProviderService,
     OpenAiService,
     EmbeddingsService,
     SemanticSearchService,

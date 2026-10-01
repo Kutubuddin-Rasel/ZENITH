@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 // src/attachments/attachments.module.ts
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -22,6 +23,7 @@ import { ReleasesModule } from '../releases/releases.module';
 
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([Attachment, AttachmentHistory]),
     // Live storage seam: was 100% orphaned — now the FILE_STORAGE_PROVIDER port
     // actually resolves (Local / S3 / Cloudinary per STORAGE_PROVIDER env).

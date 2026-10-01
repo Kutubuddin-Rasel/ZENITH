@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 // src/comments/comments.module.ts
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -18,6 +19,7 @@ import { CommentNotificationPort } from './ports/comment-notification.port';
 
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([Comment]),
     // REFACTORED: Direct imports since cycles are broken
     IssuesModule,

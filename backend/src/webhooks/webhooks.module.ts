@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { WebhooksService } from './webhooks.service';
@@ -11,6 +12,7 @@ import { CommonSecurityModule } from '../common/submodules/security.module';
 
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([Webhook, WebhookLog]),
     MembershipModule, // Provides PROJECT_MEMBER_QUERY_TOKEN for authorization (also @Global())
     CsrfModule, // Provides StatefulCsrfGuard for CSRF protection

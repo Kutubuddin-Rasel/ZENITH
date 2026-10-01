@@ -1,5 +1,7 @@
+import { CacheModule as RedisCacheModule } from '../cache/cache.module';
 // src/backlog/backlog.module.ts
 import { Module } from '@nestjs/common';
+import { CacheModule } from '@nestjs/cache-manager';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { IssuesModule } from '../issues/issues.module';
 import { BacklogController } from './backlog.controller';
@@ -34,6 +36,8 @@ import { BacklogCacheService } from './services/backlog-cache.service';
  */
 @Module({
   imports: [
+    RedisCacheModule,
+    CacheModule.register(),
     TypeOrmModule.forFeature([Issue, SprintIssue]),
     // REFACTORED: Direct import since cycles are broken. Supplies
     // `ISSUE_RANKING_TOKEN` (the single writer of `Issue.backlogOrder`).

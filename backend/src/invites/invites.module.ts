@@ -1,6 +1,8 @@
+import { InvitesQueryModule } from './invites-query.module';
+import { CacheModule } from '../cache/cache.module';
+import { AuthCookieModule } from '../auth/modules/auth-cookie.module';
+import { AuditModule } from '../audit/audit.module';
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { Invite } from './entities/invite.entity';
 import {
   InvitesController,
   ProjectInvitesController,
@@ -9,26 +11,15 @@ import { UsersModule } from '../users/users.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ProjectsModule } from '../projects/projects.module';
 
-// Step 2 — Repository inversion (DIP).
-import { AbstractInviteRepository } from './repositories/abstract/invite.repository.abstract';
-import { PostgresInviteRepository } from './repositories/postgres/postgres-invite.repository';
-
 // Step 3 — Decomposed services bound behind ISP tokens.
-import { InviteQueryService } from './services/invite-query.service';
 import { InviteCommandService } from './services/invite-command.service';
 import { InvitePolicyService } from './services/invite-policy.service';
 import { InviteTokenGeneratorService } from './services/invite-token-generator.service';
 import {
   INVITE_COMMAND_TOKEN,
   INVITE_POLICY_TOKEN,
-  INVITE_QUERY_TOKEN,
   INVITE_TOKEN_GENERATOR_TOKEN,
 } from './constants/invites.tokens';
-
-// Step 4 — Outbound port re-exported so external aggregates (today
-// only `ProjectsModule`) can bind a concrete adapter without
-// importing any module-internal symbol.
-import { ProjectLookupPort } from './ports/project-lookup.port';
 
 /**
  * Invites Module — SEALED PUBLIC SURFACE (Step 4)
@@ -86,8 +77,8 @@ import { ProjectLookupPort } from './ports/project-lookup.port';
  * `ProjectsService`. The replacement is the outbound `ProjectLookupPort`
  * consumed by `InviteCommandService`; its concrete adapter
  * (`ProjectLookupAdapter`) is bound INSIDE `ProjectsModule` and
- * re-exported, so `imports: [ProjectsModule]` is now a one-way edge
- * with no cycle.
+ * re-exported. The read provider lives in InvitesQueryModule so Projects
+ * can consume it without importing the command module back.
  *
  * @Global() rationale
  * ------------------
@@ -114,7 +105,10 @@ import { ProjectLookupPort } from './ports/project-lookup.port';
  */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Invite]),
+    CacheModule,
+    AuthCookieModule,
+    AuditModule,
+    InvitesQueryModule,
     UsersModule,
     NotificationsModule,
     // One-way edge: invites depends on projects for the outbound
@@ -123,14 +117,7 @@ import { ProjectLookupPort } from './ports/project-lookup.port';
     ProjectsModule,
   ],
   providers: [
-    // DIP — abstract repository bound to the Postgres implementation.
-    {
-      provide: AbstractInviteRepository,
-      useClass: PostgresInviteRepository,
-    },
-
     // ISP — decomposed services bound behind their own tokens.
-    { provide: INVITE_QUERY_TOKEN, useClass: InviteQueryService },
     { provide: INVITE_COMMAND_TOKEN, useClass: InviteCommandService },
     { provide: INVITE_POLICY_TOKEN, useClass: InvitePolicyService },
     {
@@ -143,14 +130,13 @@ import { ProjectLookupPort } from './ports/project-lookup.port';
     // ISP token surface — abstract bindings only. The concrete
     // `InvitesService` god-class was deleted in Step 3 and must never
     // appear here again.
-    INVITE_QUERY_TOKEN,
+    InvitesQueryModule,
     INVITE_COMMAND_TOKEN,
     INVITE_POLICY_TOKEN,
     INVITE_TOKEN_GENERATOR_TOKEN,
-    // Outbound port consumed by `InviteCommandService`; bound to
-    // `ProjectLookupAdapter` inside `ProjectsModule`. Re-exported so
-    // any future external binding sees the same abstract token.
-    ProjectLookupPort,
+    // ProjectLookupPort is imported from ProjectsModule for the local
+    // command. Its TypeScript contract remains public in the barrel;
+    // it is not a provider owned/exportable by this Nest module.
     // TypeOrmModule is intentionally NOT re-exported — `Invite`
     // persistence is sealed inside this module.
   ],

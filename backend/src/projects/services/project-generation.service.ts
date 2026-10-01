@@ -38,7 +38,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue, JobState } from 'bullmq';
 
 import { GenerateProjectFromTextDto } from '../dto/generate-project-from-text.dto';
-import { PROJECT_GENERATION_QUEUE } from '../projects.module';
+import { PROJECT_GENERATION_QUEUE } from '../constants/projects.tokens';
 
 /**
  * Response from the POST endpoint (job enqueued).

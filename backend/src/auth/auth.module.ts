@@ -1,3 +1,5 @@
+import { CacheModule } from '../cache/cache.module';
+import { AuditModule } from '../audit/audit.module';
 import { Module } from '@nestjs/common';
 
 import { AuthController } from './auth.controller';
@@ -9,28 +11,6 @@ import { LocalAuthModule } from './modules/local-auth.module';
 import { SamlAuthModule } from './modules/saml-auth.module';
 import { TwoFactorAuthModule } from './modules/two-factor-auth.module';
 import { SessionsModule } from './modules/sessions.module';
-
-// Guards re-exported as part of the auth public surface.
-import { ProjectRoleGuard } from './guards/project-role.guard';
-import { StatelessCsrfGuard } from './guards/csrf.guard';
-
-// Token re-exports — the canonical contract the rest of the app depends on.
-import {
-  ACCOUNT_LOCKOUT_POLICY_TOKEN,
-  AUTHENTICATOR_TOKEN,
-  SAML_CONFIG_READER_TOKEN,
-  SAML_CONFIG_WRITER_TOKEN,
-  SAML_IDENTITY_PROVISIONER_TOKEN,
-  SAML_STRATEGY_FACTORY_TOKEN,
-  TOKEN_ISSUER_TOKEN,
-  TOKEN_REVOKER_TOKEN,
-  TOKEN_VERIFIER_TOKEN,
-  TWO_FACTOR_ADMIN_SERVICE_TOKEN,
-  TWO_FACTOR_BACKUP_CODE_SERVICE_TOKEN,
-  TWO_FACTOR_RECOVERY_SERVICE_TOKEN,
-  TWO_FACTOR_SECRET_STORE_TOKEN,
-  TWO_FACTOR_VERIFIER_TOKEN,
-} from './constants/auth.tokens';
 
 /**
  * Step 5 — Aggregator `AuthModule`.
@@ -47,6 +27,8 @@ import {
  */
 @Module({
   imports: [
+    CacheModule,
+    AuditModule,
     AuthCoreModule,
     LocalAuthModule,
     SamlAuthModule,
@@ -54,28 +36,12 @@ import {
     SessionsModule,
   ],
   controllers: [AuthController],
+  // Nest re-exports imported modules; their tokens are not local providers.
   exports: [
-    // ── Core ────────────────────────────────────────────────────────
-    ACCOUNT_LOCKOUT_POLICY_TOKEN,
-    TOKEN_ISSUER_TOKEN,
-    TOKEN_VERIFIER_TOKEN,
-    TOKEN_REVOKER_TOKEN,
-    // ── Local strategy ──────────────────────────────────────────────
-    AUTHENTICATOR_TOKEN,
-    // ── SAML ────────────────────────────────────────────────────────
-    SAML_CONFIG_READER_TOKEN,
-    SAML_CONFIG_WRITER_TOKEN,
-    SAML_IDENTITY_PROVISIONER_TOKEN,
-    SAML_STRATEGY_FACTORY_TOKEN,
-    // ── Two-Factor ──────────────────────────────────────────────────
-    TWO_FACTOR_SECRET_STORE_TOKEN,
-    TWO_FACTOR_VERIFIER_TOKEN,
-    TWO_FACTOR_BACKUP_CODE_SERVICE_TOKEN,
-    TWO_FACTOR_RECOVERY_SERVICE_TOKEN,
-    TWO_FACTOR_ADMIN_SERVICE_TOKEN,
-    // ── Guards (re-usable auth surface). ────────────────────────────
-    ProjectRoleGuard,
-    StatelessCsrfGuard,
+    AuthCoreModule,
+    LocalAuthModule,
+    SamlAuthModule,
+    TwoFactorAuthModule,
   ],
 })
 export class AuthModule {}

@@ -100,6 +100,12 @@ import { ExpressCsrfRequestContext } from './services/express-csrf-request-conte
     // is the index.ts barrel (Step 3). Only tokens + abstractions are
     // exported — never concrete classes.
     StatefulCsrfGuard,
+    // Decorator-instantiated guards resolve these public ports in the
+    // controller's module context, rather than the owner's provider context.
+    CSRF_REQUEST_CONTEXT_TOKEN,
+    CSRF_RATE_LIMITER_TOKEN,
+    CSRF_AUDITOR_TOKEN,
+    CSRF_CONFIG_TOKEN,
     CSRF_TOKEN_COMMAND_TOKEN,
     ICsrfTokenCommand,
     CSRF_TOKEN_QUERY_TOKEN,

@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { EventEmitterModule } from '@nestjs/event-emitter';
@@ -93,6 +94,7 @@ import {
 @Global()
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([ProjectMember]),
     EventEmitterModule.forRoot(), // EventEmitter2 DI
     AuditLogsModule, // AuditLogsService DI

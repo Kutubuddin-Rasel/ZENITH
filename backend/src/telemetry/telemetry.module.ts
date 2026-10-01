@@ -11,6 +11,7 @@ import { TelemetryFlushProcessor } from './telemetry-flush.processor';
 import { TelemetryAnalyticsService } from './telemetry-analytics.service';
 import { TelemetryDailyMetric } from './entities/telemetry-daily-metric.entity';
 import { ApiKeysModule } from '../api-keys/api-keys.module';
+import { AccessControlModule } from '../access-control';
 import { IssuesModule } from '../issues/issues.module';
 
 import { CacheModule } from '../cache/cache.module';
@@ -42,6 +43,7 @@ import { CacheModule } from '../cache/cache.module';
 @Module({
   imports: [
     ApiKeysModule,
+    AccessControlModule,
     IssuesModule,
     TypeOrmModule.forFeature([TelemetryDailyMetric]),
     BullModule.registerQueue(

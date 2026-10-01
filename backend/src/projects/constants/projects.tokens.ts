@@ -64,3 +64,6 @@ export type ProjectAccessQueryToken = typeof PROJECT_ACCESS_QUERY_TOKEN;
 export type ProjectAccessCommandToken = typeof PROJECT_ACCESS_COMMAND_TOKEN;
 export type ProjectSecurityPolicyToken = typeof PROJECT_SECURITY_POLICY_TOKEN;
 export type AuditLogWriterToken = typeof AUDIT_LOG_WRITER_TOKEN;
+
+// Queue decorators must not import their owning module (circular initialization).
+export const PROJECT_GENERATION_QUEUE = 'project-generation';

@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 // src/revisions/revisions.module.ts
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -12,7 +13,11 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 import { MembershipModule } from '../membership/membership.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Revision]), MembershipModule],
+  imports: [
+    CacheModule,
+    TypeOrmModule.forFeature([Revision]),
+    MembershipModule,
+  ],
   providers: [
     RevisionSubscriber,
     RevisionsService,

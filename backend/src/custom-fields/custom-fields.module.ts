@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CustomFieldsService } from './custom-fields.service';
@@ -7,6 +8,7 @@ import { CustomFieldValue } from './entities/custom-field-value.entity';
 
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([CustomFieldDefinition, CustomFieldValue]),
   ],
   controllers: [CustomFieldsController],

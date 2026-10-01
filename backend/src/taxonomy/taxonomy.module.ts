@@ -1,3 +1,4 @@
+import { CacheModule } from '../cache/cache.module';
 // src/taxonomy/taxonomy.module.ts
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -12,6 +13,7 @@ import { IssuesModule } from '../issues/issues.module';
 
 @Module({
   imports: [
+    CacheModule,
     TypeOrmModule.forFeature([Label, Component, IssueLabel, IssueComponent]),
     // REFACTORED: Direct imports since cycles are broken
     ProjectsModule,

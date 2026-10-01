@@ -1,3 +1,5 @@
+import { InvitesQueryModule } from '../invites/invites-query.module';
+import { AiModule } from '../ai/ai.module';
 import { forwardRef, Module, Provider } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -35,17 +37,13 @@ import {
   PROJECT_ACCESS_COMMAND_TOKEN,
   PROJECT_ACCESS_QUERY_TOKEN,
   PROJECT_COMMAND_TOKEN,
+  PROJECT_GENERATION_QUEUE,
   PROJECT_METRICS_TOKEN,
   PROJECT_QUERY_TOKEN,
   PROJECT_SECURITY_POLICY_TOKEN,
 } from './constants/projects.tokens';
 
-/**
- * BullMQ queue name for async project generation from text.
- * Exported as constant for type-safe @InjectQueue() and @Processor()
- * decorators.
- */
-export const PROJECT_GENERATION_QUEUE = 'project-generation';
+export { PROJECT_GENERATION_QUEUE } from './constants/projects.tokens';
 
 /**
  * ProjectsModule
@@ -128,6 +126,8 @@ const ADAPTER_PROVIDERS: Provider[] = [
 
 @Module({
   imports: [
+    InvitesQueryModule,
+    AiModule,
     // Concrete `Repository<Project>` is still needed by
     // `TenantRepositoryFactory.create(...)` inside `ProjectQueryService`.
     TypeOrmModule.forFeature([
