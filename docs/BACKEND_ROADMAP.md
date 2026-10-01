@@ -18,11 +18,31 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
-### Adopted completion program — P0-A2 quality-gate record (2026-09-30)
+### Adopted completion program — P0-A2 quality-gate record (2026-09-30; corrected 2026-10-01)
 
 The owner authorized **P0-A2 only**. Implementation uses `astra/p0-a2-quality-gates`, starting from the supplied P0-B1 candidate `7b88cad02d52caf1de28e13b11389cbdc42990d8`, which incorporates reviewed P0-A1 `530938f`. Local `main` remains at P0-A1; it was not used as an assumed green/current implementation base. Startup tree was clean, with no unrelated drift or concurrent A2 owner.
 
-**P0-A2: DONE/BLOCKED.** Frozen executable candidate: `ee7a8639a2021d0008b2d20f49e958aca8873b76`. Local Q/INSTALL/UNIT pass. The adopted A2 card also requires build/types/unit green **locally and in CI**; this unpublished candidate has no remotely executed CI evidence. Independent review remains pending before merge. Green local quality tools do not certify whole-application, tenant, provider or production behavior.
+**P0-A2: DONE/BLOCKED.** Current corrective executable candidate: `a09350e33dea87a400bd9bd10be2ca85cb9cc65f`. Independent review of delivery `aebeed9d8218cd95f18121c52ca85da23f3ca702` returned **FIX REQUIRED BEFORE MERGE**: artificial awaits changed Promise/effect ordering in seven synchronous implementations. Status temporarily returned to **IN PROGRESS — bounded Promise-ordering correction required**. The correction and local checks below are complete; fresh independent read-only review remains pending before merge. The adopted A2 card requires build/types/unit green **locally and in CI**; remote CI and applicable real STORE certification remain unavailable. This is not VERIFIED or production readiness.
+
+The corrective commit changes only `UserThrottlerGuard.getTracker/getLimit/getTtl`, `LocalDiskProvider.upload/getDownloadUrl/exists`, `CloudinaryStorageProvider.getDownloadUrl` and their two existing test files. Non-async methods use synchronous native Promise executors, which settle scalar success immediately and preserve synchronous failures as rejections with the original reason. This avoids the extra await without new casts, suppressions or weakening the existing `prefer-promise-reject-errors`/`require-await` rules. Limits, TTL conversion, storage policy, scanner behavior and module wiring are unchanged.
+
+Ordering evidence uses the installed `ThrottlerGuard.handleRequest`, initialized through its real lifecycle. Pre-A2 methods: **counter increment → queued checkpoint**; reviewed artificial-await methods: **queued checkpoint → counter increment**; corrected methods: **counter increment → queued checkpoint**. All seven direct settlement checks likewise restore **fulfilled → checkpoint**. The new tests first fail on the reviewed production source: **2 suites / 25 passed / 8 failed / 0 skipped**, exit 1. An isolated fixture with the three production files from pre-A2 `7b88cad` passes all eight selected ordering tests (25 deliberately unselected cases); this is method-level baseline evidence, not whole-base certification.
+
+Fresh correction checks use Node **22.23.2**, npm **10.9.8**, unchanged-lock dependencies from the prior isolated clean install, disposable source snapshots excluding `.env*`, and synthetic configuration. No dependency installation or external certification is newly claimed.
+
+| Correction gate | Result |
+|---|---|
+| Targeted throttler | PASS, exit 0: 1 suite / 12 passed / 0 failed/skipped/todo. |
+| Targeted storage | PASS, exit 0: 1 suite / 21 passed (10 LocalDisk, 11 Cloudinary) / 0 failed/skipped/todo; synthetic I/O only. |
+| Full read-only ESLint and `npm run lint` | PASS, both exit 0: 1187 checked files / 0 errors / the same 5 inherited warnings; no new warning identity or lost checked path. |
+| Build; production/full-source typechecks | PASS, each exit 0; `--noEmit --incremental false` for both TypeScript checks. |
+| Complete serial unit suite | PASS, exit 0: 118 suites / 735 passed / 0 failed/skipped/todo/setup errors. All 725 previous case identities retained; 10 new regressions. |
+| Diff/scope | PASS: complete correction diff reviewed; `git diff --check` exits 0; verified snapshot matches checkout source; only seven authorized production methods changed; no new production `any`, cast, suppression, checked-path exclusion or quality-rule weakening. |
+| Remote CI / real STORE | BLOCKED; execution SKIPPED. Existing owning prerequisites and debt below remain unchanged. |
+
+The first correction lint run found two test callback inference errors (2 errors / 5 warnings); explicit union parameter types fixed them. Failed intermediate runs are retained. [Current correction evidence and exact commands](/Users/kutubuddin/.codex/visualizations/2026/09/27/01a0e2a1-ba6a-7421-a56a-05ac9ced615f/zenith-p0-a2/CORRECTION.md) record reviewed/corrective/delivery SHAs, source hashes, counts and clean-tree evidence. No merge, push, deployment or next milestone was started.
+
+The original frozen executable candidate was `ee7a8639a2021d0008b2d20f49e958aca8873b76`; its historical implementation/verification record follows. Those results do not replace the fresh correction checks above.
 
 | Unit | Implementation / evidence |
 |---|---|
