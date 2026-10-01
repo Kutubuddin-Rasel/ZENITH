@@ -18,6 +18,58 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### Adopted completion program — P0-A3 honest harness record (2026-10-02)
+
+**P0-A3: DONE/BLOCKED. A3.1: DONE/BLOCKED. A3.2: DONE/BLOCKED.** Bounded implementation is complete; migrated INT/E2E and full application lifecycle certification remain blocked on **P0-E1**. Remote CI and independent read-only review are unexecuted. No VERIFIED or production-readiness claim.
+
+The owner authorized P0-A3 only. Branch: `astra/p0-a3-honest-e2e-harness`. Clean starting base: reviewed A2 `aac40e4fbd086f6df20b206999036fae6fcebc7d`, already containing A1/B1; no merge was performed. Local `main` remains at A1. No unrelated drift or overlapping active implementation owner was found. D-24 remains unresolved; only disposable local fixtures and synthetic secrets were used.
+
+Executable candidate: **`55da6ade312c9e811d3e50cff57234062e039db4`**. The documentation-only delivery commit follows; its exact review HEAD is pinned in the external A3 evidence record. Review all four implementation commits, separately bounded:
+
+- `cab1ee6` — A3.1 registered application provider ownership/visibility repairs.
+- `14c53ca` — A3.1 named discovery, body/assertion counting and missing-dependency failure.
+- `3e7b796` — A3.2 unchanged HTTP-stack extraction and actual credential/global-admission E2E construction.
+- `55da6ad` — A3.2 isolated dependency fixture, teardown and required CI job.
+
+A3.1 preserves actual guards/policy. Auth re-exports its imported capability-owner modules, removing the reproduced invalid `ACCOUNT_LOCKOUT_POLICY_TOKEN` export. Additional registered graph failures required existing Cache/JWT/AI/access-control/CSRF capability visibility. CookieService and invite-query registrations were moved once into two non-global leaf owner modules to avoid reciprocal imports. The project-generation queue constant moved unchanged out of its importing module to remove circular initialization. No new forwardRef, global module, fake security provider or duplicate policy binding. Both invite/project controllers remain identical to the reviewed base; their existing duplicate-route authorization ambiguity is C1/B2 debt.
+
+Discovery explicitly partitions source UNIT, synthetic service composition, real tenant-repository INT and whole-app E2E. Both E2E suffixes and `test/integrations` retain named owners. Required-job wrappers reject missing/extra/unowned/duplicate discovery, zero/assertionless/skipped/partial runs and configuration/exit bypass flags. A Circus counter records runnable bodies separately from registered setup failures. Tests preserve tenant assertions and integration redaction assertions. Real login replaces placeholder JWT; the empty OAuth skeleton becomes an incomplete-callback denial without provider exchange.
+
+HTTP middleware/pipes/filters/interceptors were extracted unchanged to `configureApplication`; a TypeScript token comparison confirms all **622 executable tokens** of the original HTTP-control block are preserved. Six bounded HTTP tests exercise validation, serialization, error shape, headers/CORS, cookies and raw webhook bytes. Whole-app E2E keeps actual AppModule/global guards, repositories and interceptors; its real PostgreSQL DataSource explicitly forbids synchronization, automatic migration and schema dropping. Process TLS/listening, Swagger/Pino and WS Redis remain in main and are not certified here.
+
+Current local evidence (Node **22.23.2**, npm **10.9.8**; source-only snapshots use the unchanged-lock A2 clean dependency artifact, not an A3 clean-install claim):
+
+| Gate | Actual result |
+|---|---|
+| Q: read-only full ESLint | exit 0; **0 errors / 5 inherited warnings**, no new findings |
+| Q: build / production types / all-source types | all exit 0 |
+| UNIT | exit 0; **122 suites / 748 passed / 0 failed, skipped or todo** |
+| A2 throttler/storage regressions | exit 0; **2 suites / 33 passed** |
+| DISC | **122 source + 2 composition + 1 INT + 3 E2E**, no duplicate ownership or required exclusion |
+| Registered DI + real cookie-owner checks | **2 suites / 2 passed**; whole-App preview checks graph only, not resource boot |
+| Bounded HTTP controls | **1 suite / 6 passed** |
+| Synthetic integration-service composition | exit 0; **2 suites / 7 passed / 7 bodies**, no DB/provider certification |
+| Required INT with failed official schema | exit 1; **1 started suite / 9 setup failures / 0 bodies**, BLOCKED on E1 |
+| Required E2E with failed official schema | exit 1; **3 started suites / 7 setup failures / 0 bodies**, BLOCKED on E1 |
+| Dependency/discovery negatives | PG/Redis missing/unreachable, zero/excluded/missing discovery, empty body, partial selection and assertion-override all exit 1 as intended |
+| Fixture lifecycle | successful availability and failing migration runs terminate; handled SIGTERM exits 1 and removes owned containers/network/workspace/test scratch |
+| CI | YAML and unchanged-existing-job comparison pass; exact new shell command locally exits 1 at E1, including pipefail through tee; **remote run unavailable/unexecuted** |
+| Diff hygiene | `git diff --check` exit 0; complete implementation diff reviewed |
+
+Actual dependency availability: **PostgreSQL 17.11**, **pgvector 0.8.7 available, not installed**, **Redis 7.4.11**. Dynamic loopback ports, unique compose project, database `zenith_test_a3`, role `zenith_fixture` (same disposable role for CLI/app, not non-owner/RLS certification), Redis DB 0, tmpfs-only data. No shared development service, backend/worker container or live provider was used.
+
+**E1 blocker reproduced:** unchanged `npm run migration:run` finds 14 migrations / 0 previously applied and fails in `AddSearchVector1735235000000`: `relation "issues" does not exist` (`42P01`), then rolls back. Post-failure reads confirm `issues` and `projects` absent and 0 executed migrations. The official CLI creates its normal migration ledger only; A3 did not modify migration/config/history, fabricate schema, synchronize, mark migrations or repair E1. The fixture launcher stops dependent execution on this failure. Separate required-job schema negatives prove nonzero refusal before application boot/writes. All owned fixture resources were removed.
+
+The initial Redis-unavailable probe emitted a 2-second disconnect timeout warning. This A3-owned probe cleanup was corrected by not disconnecting an already closed ioredis client; normal and detectOpenHandles reruns exit 1 without that warning or forced exit. Earlier failed implementation runs remain preserved and are explicitly classified as corrected editing errors, not inherited blockers.
+
+Residual debt: **E1** schema lifecycle blocks real tenant bodies, actual whole-App resource boot/admission and queue/app teardown proof. **B2/C1**, **D1** OAuth state/session, **D2** integration credential redaction remain source-level concerns; no new executed product assertion failure was reproduced past the schema boundary. Full CLI root is outside the selected application bootstrap and remains unverified. D-24 constrains evidence to local synthetic topology; remote CI/branch-protection and independent review remain unavailable. The five inherited warnings stay with their A2-recorded owners.
+
+Evidence: `/Users/kutubuddin/.codex/visualizations/2026/09/27/01a0e2a1-ba6a-7421-a56a-05ac9ced615f/zenith-p0-a3/` contains `EVIDENCE.md`, append-only `COMMANDS.md`, frozen/final inventories, source/artifact hashes, DI/discovery/body counts, unit/INT/E2E JSON, dependency losses, fixture topology and teardown, failed runs and CI local evidence.
+
+Next dependency: **P0-E1 preparation/implementation, only after separate owner authorization**. B2 still requires A1/A3/E1/B1; C1 still requires A1/A3/E1. No next milestone, merge, push, deployment, provider call or production-data operation was started.
+
+---
+
 ### Adopted completion program — P0-A2 quality-gate record (2026-09-30; corrected 2026-10-01)
 
 The owner authorized **P0-A2 only**. Implementation uses `astra/p0-a2-quality-gates`, starting from the supplied P0-B1 candidate `7b88cad02d52caf1de28e13b11389cbdc42990d8`, which incorporates reviewed P0-A1 `530938f`. Local `main` remains at P0-A1; it was not used as an assumed green/current implementation base. Startup tree was clean, with no unrelated drift or concurrent A2 owner.
