@@ -36,7 +36,8 @@
     "typecheck:all": "tsc --noEmit --incremental false -p tsconfig.json",
     "test:integration": "node test/harness/run.cjs run integration",
     "test:composition": "node test/harness/run.cjs run composition",
-    "test:discovery": "node test/harness/run.cjs discover all"
+    "test:discovery": "node test/harness/run.cjs discover all",
+    "test:fixtures": "node test/harness/fixtures.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.978.0",

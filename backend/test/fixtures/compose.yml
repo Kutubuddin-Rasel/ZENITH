@@ -1,0 +1,34 @@
+# Dependency fixtures only. Never loads backend/.env or starts the API/worker.
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: zenith_fixture
+      POSTGRES_PASSWORD: synthetic-a3-postgres
+      POSTGRES_DB: zenith_test_a3
+    ports: ['127.0.0.1::5432']
+    tmpfs: ['/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U zenith_fixture -d zenith_test_a3']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  redis:
+    image: redis:7.4-alpine
+    command:
+      [
+        'redis-server',
+        '--save',
+        '',
+        '--appendonly',
+        'no',
+        '--requirepass',
+        'synthetic-a3-redis',
+      ]
+    ports: ['127.0.0.1::6379']
+    tmpfs: ['/data']
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', 'synthetic-a3-redis', 'ping']
+      interval: 2s
+      timeout: 2s
+      retries: 30

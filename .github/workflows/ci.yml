@@ -104,6 +104,46 @@ jobs:
         env:
           NODE_ENV: test
 
+  test-backend-integration:
+    name: 🧪 Required Backend Integration and E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ./backend
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Supported Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: backend/.nvmrc
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci --engine-strict
+
+      - name: Validate Required Suite Discovery
+        run: npm run test:discovery
+
+      - name: Execute Isolated Required Gates
+        env:
+          ZENITH_EVIDENCE_DIR: ${{ runner.temp }}/zenith-a3-evidence
+        run: |
+          set -o pipefail
+          mkdir -p "$ZENITH_EVIDENCE_DIR"
+          npm run test:fixtures -- all 2>&1 | tee "$ZENITH_EVIDENCE_DIR/fixture.log"
+
+      - name: Preserve Gate Evidence Including Failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-integration-evidence
+          path: ${{ runner.temp }}/zenith-a3-evidence
+          if-no-files-found: warn
+
   test-frontend:
     name: 🧪 Test Frontend
     runs-on: ubuntu-latest

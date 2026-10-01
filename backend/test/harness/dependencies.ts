@@ -80,6 +80,7 @@ export async function requireRedis(): Promise<void> {
       'Isolated Redis fixture/setup unavailable; required tests cannot pass without Redis.',
     );
   } finally {
-    redis.disconnect();
+    // ioredis schedules a disconnect timeout even for an already closed stream.
+    if (redis.status !== 'end') redis.disconnect();
   }
 }

@@ -4,6 +4,7 @@ const {
   mkdtempSync,
   readFileSync,
   writeFileSync,
+  rmSync,
 } = require('node:fs');
 const { join, relative, resolve } = require('node:path');
 const { tmpdir } = require('node:os');
@@ -55,10 +56,14 @@ function main() {
   )
     throw new Error('Use discover all|<group> or run <group> [Jest arguments]');
   if (
-    args.some((a) =>
-      /passWithNoTests|forceExit|testPathIgnorePatterns|testMatch|testRegex/.test(
-        a,
-      ),
+    args.some(
+      (a) =>
+        /passWithNoTests|forceExit|testPathIgnorePatterns|testMatch|testRegex/.test(
+          a,
+        ) ||
+        /^--(?:config|projects|selectProjects|testEnvironment|setupFiles(?:AfterEnv)?|globalSetup|globalTeardown|injectGlobals)(?:=|$)/.test(
+          a,
+        ),
     )
   )
     throw new Error('Required jobs do not accept discovery/exit bypasses');
@@ -79,6 +84,12 @@ function main() {
   }
   const { config, actual } = discover(group);
   const executionDir = mkdtempSync(join(tmpdir(), 'zenith-test-execution-'));
+  const cleanup = () => rmSync(executionDir, { recursive: true, force: true });
+  for (const signal of ['SIGINT', 'SIGTERM'])
+    process.once(signal, () => {
+      cleanup();
+      process.exitCode = 1;
+    });
   console.log(
     JSON.stringify({ group, discovered: actual.length, executionDir }),
   );
@@ -95,46 +106,61 @@ function main() {
       a !== '--outputFile' &&
       (outputIndex < 0 || i !== outputIndex + 1),
   );
-  const result = spawnSync(
-    process.execPath,
-    [jest, ...config, ...executionArgs, '--json', `--outputFile=${outputFile}`],
-    {
-      cwd: root,
-      stdio: 'inherit',
-      env: { ...process.env, ZENITH_TEST_EXECUTION_DIR: executionDir },
-    },
-  );
-  if (result.error) throw result.error;
-  process.exitCode = result.status ?? 1;
-  if (group !== 'unit') {
-    const bodies = readdirSync(executionDir)
-      .filter((p) => p !== 'jest.json')
-      .map((p) => JSON.parse(readFileSync(join(executionDir, p), 'utf8')));
-    const summary = {
-      group,
-      discovered: actual.length,
-      started: bodies.length,
-      executedBodies: bodies.reduce((n, suite) => n + suite.bodies.length, 0),
-      suites: bodies,
-    };
-    writeFileSync(
-      `${outputFile}.execution.json`,
-      JSON.stringify(summary, null, 2),
+  try {
+    const result = spawnSync(
+      process.execPath,
+      [
+        jest,
+        ...config,
+        ...executionArgs,
+        '--json',
+        `--outputFile=${outputFile}`,
+      ],
+      {
+        cwd: root,
+        stdio: 'inherit',
+        env: { ...process.env, ZENITH_TEST_EXECUTION_DIR: executionDir },
+      },
     );
-    console.log(JSON.stringify(summary));
-    if (result.status === 0) {
-      const results = JSON.parse(readFileSync(outputFile, 'utf8'));
-      if (
-        !summary.executedBodies ||
-        bodies.some((suite) => !suite.bodies.length) ||
-        !results.numTotalTests ||
-        results.numPendingTests ||
-        results.numTodoTests
-      )
-        throw new Error(
-          'Required job executed zero bodies or skipped required assertions',
-        );
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+    if (group !== 'unit') {
+      const bodies = readdirSync(executionDir)
+        .filter((p) => p !== 'jest.json')
+        .map((p) => JSON.parse(readFileSync(join(executionDir, p), 'utf8')));
+      const summary = {
+        group,
+        discovered: actual.length,
+        started: bodies.length,
+        executedBodies: bodies.reduce((n, suite) => n + suite.bodies.length, 0),
+        suites: bodies,
+      };
+      writeFileSync(
+        `${outputFile}.execution.json`,
+        JSON.stringify(summary, null, 2),
+      );
+      console.log(JSON.stringify(summary));
+      if (result.status === 0) {
+        const results = JSON.parse(readFileSync(outputFile, 'utf8'));
+        if (
+          !summary.executedBodies ||
+          summary.started !== actual.length ||
+          bodies.some(
+            (suite) => !actual.includes(relative(root, suite.path)),
+          ) ||
+          bodies.some((suite) => !suite.bodies.length) ||
+          !results.numTotalTests ||
+          results.numPendingTests ||
+          results.numTodoTests
+        )
+          throw new Error(
+            'Required job did not execute every owned suite/assertion (zero, excluded, or skipped)',
+          );
+      }
     }
+  } finally {
+    // Explicit output files survive; per-run counters and default output are owned scratch.
+    cleanup();
   }
 }
 try {
