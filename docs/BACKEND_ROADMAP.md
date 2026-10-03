@@ -18,6 +18,76 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### Adopted completion program — P0-E1 preparation and stop record (2026-10-03)
+
+**P0-E1: BLOCKED. E1.1: DONE/BLOCKED. E1.2 and E1.3: BLOCKED, not implemented.**
+The fresh-baseline defect remains unrepaired; it has not been relabeled an
+external success. Migration editing is stopped at the owner's schema-intent
+stop condition: `document_segments.embedding` is a float-array entity, retrieval
+uses pgvector operators, and the historical conversion is commented out. The
+owner decision between preserving the array with explicit RAG debt and a narrow
+approved vector alignment is pending. Docker's local socket is also unavailable,
+so no current MIG/INT/E2E or preservation/recovery certification is claimed.
+
+Branch: `p0-e1-schema-lifecycle`. Base: exact reviewed A3
+`d883faa8b18b787ebb18830c59d43285fb49761b`; local main remains at A1 and was not
+merged. Starting tree was clean. E1.1 implementation:
+`4665a392c93d3a24a00669849bdbe168a89d6e07`. A documentation-only delivery follows;
+the external evidence pins its exact HEAD. New commits use the configured human
+identity and neutral subjects.
+
+**D-18 disposition:** owner confirms development only/no past or current users.
+Repository migration history, tracked dump/ledger paths, tags, deployment
+examples, Compose persistent-volume conventions, audit and A3 evidence identify
+no authoritative applied schema or supported deployed estate. Unknown/shared
+databases and owner credentials were not accessed. The unapplied development
+chain may be corrected before deployment; reopen D-18 if an authoritative ledger
+is supplied. No fictional legacy upgrade matrix was created. All 14 migration
+up/down bodies and 83 entity classes were inventoried before migration editing;
+all 14 migration files remain byte-identical to A3.
+
+E1.1 makes the database factory pure, gives the CLI an explicit environment/target
+entry, corrects application-wide source/dist discovery, parses DB booleans and
+integers explicitly, and disables synchronization/automatic migration in every
+runtime mode. True schema-mutation flags are rejected. The existing nullable
+invite email gets an explicit varchar metadata type, resolving its reflected
+Object validation failure without changing the email contract. CLI scripts use
+the same factory and include `migration:show`. No DI ownership, authorization,
+RLS policy, RAG entity or migration implementation was changed.
+
+| Current E1.1 check | Actual result |
+|---|---|
+| Supported runtime | Node 22.23.2 / npm 10.9.8 |
+| Disposable clean install | exit 0; 1569 packages; lock SHA-256 unchanged |
+| Read-only lint | exit 0; 1200 checked files; 0 errors / same 5 inherited warnings |
+| Build / production typecheck / full-source typecheck | each exit 0 |
+| UNIT | exit 0; 123 suites / 772 passed / 0 failed, skipped, todo or setup errors |
+| New config regressions | 1 suite / 24 passed; original code reproduced 20 failures / 4 passes |
+| Offline metadata parity | CLI / production factory / A3 fixture glob: 83 classes, 1 junction, 83 physical tables; source/compiled metadata identical; 14 distinct migrations |
+| CLI missing explicit database target | exit 1 before connection, as required |
+| A3 discovery | exit 0; 123 UNIT + 2 composition + 1 INT + 3 E2E owners |
+| Fixture attempt / Docker socket | nonzero; daemon unavailable; migration and DB-backed bodies not executed |
+| MIG, no-op, preservation, recovery, INT/E2E and remote CI | BLOCKED; execution SKIPPED, never PASS |
+
+Failed intermediate runs are retained: an initial test compile error, the genuine
+configuration characterization failures, offline install cache miss, a disposable
+lint snapshot missing `.prettierrc`, sandbox HTTP socket denials, and Docker
+plugin/socket failures. Corrected runs preserve all source tests and rules.
+
+Historical A3 evidence still establishes 14 migrations / zero applied, first
+`ALTER TABLE issues` failing with 42P01 and rollback. That is artifact evidence,
+not a fresh E1 reproduction. Current offline source confirms no core-schema
+baseline. [Database lifecycle decision/run contract](DATABASE_LIFECYCLE.md) and
+the append-only external `zenith-p0-e1/` evidence contain D-18, the 14-migration
+dependency table, complete entity metadata, drift matrix, commands, failures,
+counts and hashes.
+
+Next prerequisite remains **E1.2 within P0-E1**: settle only the RAG schema intent
+and start disposable Docker, then implement/review the fresh baseline and E1.3
+preservation/recovery. B2/C1 remain gated on E1; A3 migrated certification remains
+blocked. No merge, push, deployment, live provider/data operation or other
+milestone was performed.
+
 ### Adopted completion program — P0-A3 honest harness record (2026-10-02)
 
 **P0-A3: DONE/BLOCKED. A3.1: DONE/BLOCKED. A3.2: DONE/BLOCKED.** Bounded implementation is complete; migrated INT/E2E and full application lifecycle certification remain blocked on **P0-E1**. Remote CI and independent read-only review are unexecuted. No VERIFIED or production-readiness claim.
