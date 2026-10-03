@@ -27,17 +27,18 @@
     "cli": "ts-node -r tsconfig-paths/register src/cli/cli.ts",
     "create-admin": "npm run cli create-admin",
     "typeorm": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli",
-    "migration:run": "npm run typeorm migration:run -- -d src/database/config/database.config.ts",
-    "migration:generate": "npm run typeorm -- -d src/database/config/database.config.ts migration:generate",
+    "migration:run": "npm run typeorm migration:run -- -d src/database/config/migration-data-source.ts",
+    "migration:generate": "npm run typeorm -- -d src/database/config/migration-data-source.ts migration:generate",
     "migration:create": "npm run typeorm -- migration:create",
-    "migration:revert": "npm run typeorm -- -d src/database/config/database.config.ts migration:revert",
+    "migration:revert": "npm run typeorm -- -d src/database/config/migration-data-source.ts migration:revert",
     "lint:fix": "npm run lint -- --fix",
     "typecheck": "tsc --noEmit --incremental false -p tsconfig.build.json",
     "typecheck:all": "tsc --noEmit --incremental false -p tsconfig.json",
     "test:integration": "node test/harness/run.cjs run integration",
     "test:composition": "node test/harness/run.cjs run composition",
     "test:discovery": "node test/harness/run.cjs discover all",
-    "test:fixtures": "node test/harness/fixtures.cjs"
+    "test:fixtures": "node test/harness/fixtures.cjs",
+    "migration:show": "npm run typeorm migration:show -- -d src/database/config/migration-data-source.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.978.0",

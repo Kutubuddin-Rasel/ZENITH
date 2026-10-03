@@ -1,9 +1,42 @@
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, DataSourceOptions } from 'typeorm';
-import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 import { join } from 'path';
+
+function booleanConfig(
+  config: ConfigService,
+  key: string,
+  fallback: boolean,
+): boolean {
+  const value = config.get<unknown>(key);
+  if (value === undefined) return fallback;
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false') return false;
+  throw new Error(`[Database] ${key} must be true or false.`);
+}
+
+function integerConfig(
+  config: ConfigService,
+  key: string,
+  fallback: number,
+  minimum = 0,
+  maximum = Number.MAX_SAFE_INTEGER,
+): number {
+  const value = config.get<unknown>(key);
+  if (value === undefined) return fallback;
+  const number =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && /^\d+$/.test(value)
+        ? Number(value)
+        : NaN;
+  if (!Number.isSafeInteger(number) || number < minimum || number > maximum)
+    throw new Error(
+      `[Database] ${key} must be an integer between ${minimum} and ${maximum}.`,
+    );
+  return number;
+}
 
 /**
  * Build SSL configuration for PostgreSQL connection.
@@ -22,7 +55,8 @@ function buildSslConfig(
   isProduction: boolean,
 ): false | { rejectUnauthorized: boolean; ca?: Buffer | string } {
   // Check if SSL is explicitly enabled/disabled
-  const sslEnabled = configService.get<boolean>(
+  const sslEnabled = booleanConfig(
+    configService,
     'DATABASE_SSL_ENABLED',
     isProduction,
   );
@@ -135,6 +169,18 @@ export const createDatabaseConfig = (
 ): TypeOrmModuleOptions => {
   const isProduction = configService.get('NODE_ENV') === 'production';
 
+  // Schema mutation belongs to the explicit migration command, never replicas.
+  for (const key of [
+    'DB_SYNCHRONIZE',
+    'DATABASE_SYNCHRONIZE',
+    'DATABASE_MIGRATIONS_RUN',
+  ]) {
+    if (booleanConfig(configService, key, false))
+      throw new Error(
+        `[Database] ${key} cannot be enabled; run migrations explicitly.`,
+      );
+  }
+
   // ==========================================================================
   // CREDENTIAL VALIDATION (Phase 2 - Fail-Fast in Production)
   // Production: Throws if missing. Development: Uses defaults.
@@ -145,7 +191,7 @@ export const createDatabaseConfig = (
     'localhost',
     isProduction,
   );
-  const dbPort = configService.get<number>('DATABASE_PORT', 5432); // Port can safely default
+  const dbPort = integerConfig(configService, 'DATABASE_PORT', 5432, 1, 65535);
   const dbUser = getRequiredConfig(
     configService,
     'DATABASE_USER',
@@ -173,8 +219,9 @@ export const createDatabaseConfig = (
   const baseDatabase = dbName;
 
   // Configure pg-pool logging function
+  const queryLog = booleanConfig(configService, 'DATABASE_QUERY_LOG', false);
   const pgLogFunction = (msg: string) => {
-    if (configService.get('DATABASE_QUERY_LOG', false)) {
+    if (queryLog) {
       console.log(`[pg-pool] ${msg}`);
     }
   };
@@ -189,10 +236,20 @@ export const createDatabaseConfig = (
     username: dbUser,
     password: dbPass,
     database: dbName,
-    entities: [__dirname + '/../**/*.entity{.ts,.js}'],
-    migrations: [__dirname + '/../migrations/*{.ts,.js}'],
-    synchronize: !isProduction, // CRITICAL: Always false in production to prevent data loss
-    logging: configService.get<boolean>('DATABASE_LOGGING', false),
+    entities: [
+      join(
+        __dirname,
+        `../../**/*.entity.${__filename.endsWith('.ts') ? 'ts' : 'js'}`,
+      ),
+    ],
+    migrations: [
+      join(
+        __dirname,
+        `../migrations/*.${__filename.endsWith('.ts') ? 'ts' : 'js'}`,
+      ),
+    ],
+    synchronize: false,
+    logging: booleanConfig(configService, 'DATABASE_LOGGING', false),
     ssl: sslConfig,
 
     // Direct fix for pg-pool
@@ -203,24 +260,31 @@ export const createDatabaseConfig = (
     // Connection Pool Configuration
     extra: {
       // Connection pool settings
-      max: configService.get<number>('DATABASE_POOL_MAX', 20), // Maximum number of connections
-      min: configService.get<number>('DATABASE_POOL_MIN', 5), // Minimum number of connections
-      acquire: configService.get<number>('DATABASE_POOL_ACQUIRE', 30000), // Maximum time to acquire connection
-      idle: configService.get<number>('DATABASE_POOL_IDLE', 10000), // Maximum idle time
+      max: integerConfig(configService, 'DATABASE_POOL_MAX', 20, 1), // Maximum number of connections
+      min: integerConfig(configService, 'DATABASE_POOL_MIN', 5), // Minimum number of connections
+      acquire: integerConfig(configService, 'DATABASE_POOL_ACQUIRE', 30000), // Maximum time to acquire connection
+      idle: integerConfig(configService, 'DATABASE_POOL_IDLE', 10000), // Maximum idle time
 
       // Connection timeout settings
-      connectionTimeoutMillis: configService.get<number>(
+      connectionTimeoutMillis: integerConfig(
+        configService,
         'DATABASE_CONNECTION_TIMEOUT',
         2000,
       ),
-      idleTimeoutMillis: configService.get<number>(
+      idleTimeoutMillis: integerConfig(
+        configService,
         'DATABASE_IDLE_TIMEOUT',
         30000,
       ),
-      query_timeout: configService.get<number>('DATABASE_QUERY_TIMEOUT', 60000),
+      query_timeout: integerConfig(
+        configService,
+        'DATABASE_QUERY_TIMEOUT',
+        60000,
+      ),
 
       // Performance settings
-      statement_timeout: configService.get<number>(
+      statement_timeout: integerConfig(
+        configService,
         'DATABASE_STATEMENT_TIMEOUT',
         30000,
       ),
@@ -244,7 +308,7 @@ export const createDatabaseConfig = (
     },
 
     // Migration settings
-    migrationsRun: isProduction,
+    migrationsRun: false,
     migrationsTableName: 'migrations',
 
     // Cache settings - disabled for development
@@ -263,19 +327,26 @@ export const createDatabaseConfig = (
     // },
 
     // Query optimization
-    maxQueryExecutionTime: configService.get<number>(
+    maxQueryExecutionTime: integerConfig(
+      configService,
       'DATABASE_MAX_QUERY_TIME',
       5000,
     ), // 5 seconds
     dropSchema: false,
-    autoLoadEntities: true,
+    autoLoadEntities: false,
 
     // Replication settings for read/write splitting
     replication: isProduction
       ? {
           master: {
             host: configService.get<string>('DATABASE_MASTER_HOST', baseHost),
-            port: configService.get<number>('DATABASE_MASTER_PORT', basePort),
+            port: integerConfig(
+              configService,
+              'DATABASE_MASTER_PORT',
+              basePort,
+              1,
+              65535,
+            ),
             username: configService.get<string>(
               'DATABASE_MASTER_USER',
               baseUsername,
@@ -292,7 +363,13 @@ export const createDatabaseConfig = (
           slaves: [
             {
               host: configService.get<string>('DATABASE_SLAVE_HOST', baseHost),
-              port: configService.get<number>('DATABASE_SLAVE_PORT', basePort),
+              port: integerConfig(
+                configService,
+                'DATABASE_SLAVE_PORT',
+                basePort,
+                1,
+                65535,
+              ),
               username: configService.get<string>(
                 'DATABASE_SLAVE_USER',
                 baseUsername,
@@ -312,23 +389,6 @@ export const createDatabaseConfig = (
   };
 };
 
-// Redis configuration moved to `backend/src/cache/config/cache.config.ts`
-// (SOLID/SRP: this module is responsible for PostgreSQL/TypeORM only).
-
-// =============================================================================
-// CLI DataSource (Step 5 — Bootstrap Consolidation)
-//
-// Single source of truth: the TypeORM CLI (migration:run/generate/revert) and
-// the running application both derive their connection options from
-// `createDatabaseConfig`. Previously a sibling `database-source.ts` duplicated
-// this logic with hard-coded process.env reads — that file has been deleted.
-// =============================================================================
-
-// `dotenv.config` is idempotent and safe to call multiple times — it does not
-// override values already present in process.env, so the running app (which
-// loads .env in main.ts) is unaffected.
-dotenv.config({ path: join(__dirname, '../../../.env') });
-
 /**
  * Strip NestJS-only fields from `TypeOrmModuleOptions` so the result is a
  * pure `DataSourceOptions` accepted by `new DataSource(...)`.
@@ -339,13 +399,6 @@ function toDataSourceOptions(options: TypeOrmModuleOptions): DataSourceOptions {
   return rest as DataSourceOptions;
 }
 
-/**
- * `AppDataSource` — used exclusively by the TypeORM CLI for migrations.
- *
- * Construction is cheap: `new DataSource(...)` does NOT open a connection;
- * the CLI calls `.initialize()` itself. Using the same factory as the
- * NestJS app guarantees CLI/runtime parity (SSL, replication, pool sizing).
- */
-export const AppDataSource = new DataSource(
-  toDataSourceOptions(createDatabaseConfig(new ConfigService())),
-);
+export function createDatabaseDataSource(config: ConfigService): DataSource {
+  return new DataSource(toDataSourceOptions(createDatabaseConfig(config)));
+}

@@ -31,7 +31,7 @@ export class Invite {
   @JoinColumn({ name: 'inviteeId' })
   invitee: User | null;
 
-  @Column({ nullable: true })
+  @Column({ type: 'varchar', nullable: true })
   inviteeEmail: string | null;
 
   @Column()
