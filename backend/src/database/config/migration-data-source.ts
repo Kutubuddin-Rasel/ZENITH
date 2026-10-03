@@ -1,7 +1,8 @@
 import { ConfigService } from '@nestjs/config';
 import * as dotenv from 'dotenv';
 import { join } from 'path';
-import { createDatabaseDataSource } from './database.config';
+import { DataSource, DataSourceOptions } from 'typeorm';
+import { createDatabaseConfig } from './database.config';
 
 // CLI-only environment loading; importing the runtime factory has no side effects.
 // A3 certification copies exclude .env and supply only owned fixture settings.
@@ -15,8 +16,16 @@ for (const key of [
   'DATABASE_NAME',
 ]) {
   const value = config.get<unknown>(key);
-  if (typeof value !== 'string' || value.length === 0)
+  if (typeof value !== 'string' || value.trim().length === 0)
     throw new Error(`[Database] ${key} is required for the migration CLI.`);
 }
 
-export const AppDataSource = createDatabaseDataSource(config);
+// Reuse runtime metadata/options, but migrations contact only DATABASE_*.
+// Remove replication before constructing the driver, so no replica pool or
+// replication override can supersede the validated migration target.
+const { autoLoadEntities: _autoLoadEntities, ...options } =
+  createDatabaseConfig(config);
+export const AppDataSource = new DataSource({
+  ...options,
+  replication: undefined,
+} as DataSourceOptions);

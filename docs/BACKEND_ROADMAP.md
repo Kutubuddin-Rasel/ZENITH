@@ -18,75 +18,91 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
-### Adopted completion program — P0-E1 preparation and stop record (2026-10-03)
+### Adopted completion program — P0-E1 preparation and correction record (2026-10-04)
 
-**P0-E1: BLOCKED. E1.1: DONE/BLOCKED. E1.2 and E1.3: BLOCKED, not implemented.**
-The fresh-baseline defect remains unrepaired; it has not been relabeled an
-external success. Migration editing is stopped at the owner's schema-intent
-stop condition: `document_segments.embedding` is a float-array entity, retrieval
-uses pgvector operators, and the historical conversion is commented out. The
-owner decision between preserving the array with explicit RAG debt and a narrow
-approved vector alignment is pending. Docker's local socket is also unavailable,
-so no current MIG/INT/E2E or preservation/recovery certification is claimed.
+**P0-E1: BLOCKED. E1.1: DONE/BLOCKED — implementation complete; independent
+corrective review pending. E1.2: NOT STARTED / BLOCKED pending acceptance of
+corrected E1.1 and a disposable PostgreSQL fixture. E1.3: NOT STARTED / depends
+on E1.2.** The fresh-baseline defect remains unrepaired. No current migration,
+DB-backed INT/E2E, preservation/recovery or remote CI certification is claimed.
 
-Branch: `p0-e1-schema-lifecycle`. Base: exact reviewed A3
-`d883faa8b18b787ebb18830c59d43285fb49761b`; local main remains at A1 and was not
-merged. Starting tree was clean. E1.1 implementation:
-`4665a392c93d3a24a00669849bdbe168a89d6e07`. A documentation-only delivery follows;
-the external evidence pins its exact HEAD. New commits use the configured human
-identity and neutral subjects.
+Branch: `p0-e1-schema-lifecycle`. Base: reviewed A3
+`d883faa8b18b787ebb18830c59d43285fb49761b`. Original E1.1 implementation:
+`4665a392c93d3a24a00669849bdbe168a89d6e07`; reviewed delivery:
+`f44b44d19bd077f2a805a4c68c1ab65a7b623f89`. The correction started at that exact
+HEAD with a clean tree and the configured human Git identity. Its exact delivery
+HEAD is pinned in external `zenith-p0-e1/correction-20261004/FINAL_STATE.json`.
+No prior commit was rewritten, and no merge or push was performed.
 
 **D-18 disposition:** owner confirms development only/no past or current users.
 Repository migration history, tracked dump/ledger paths, tags, deployment
 examples, Compose persistent-volume conventions, audit and A3 evidence identify
 no authoritative applied schema or supported deployed estate. Unknown/shared
 databases and owner credentials were not accessed. The unapplied development
-chain may be corrected before deployment; reopen D-18 if an authoritative ledger
-is supplied. No fictional legacy upgrade matrix was created. All 14 migration
-up/down bodies and 83 entity classes were inventoried before migration editing;
-all 14 migration files remain byte-identical to A3.
+chain may be corrected before deployment; reopen D-18 if contradictory
+authoritative applied-history evidence is supplied. No fictional legacy upgrade
+matrix was created. All 14 migrations remain unchanged by this correction.
 
-E1.1 makes the database factory pure, gives the CLI an explicit environment/target
-entry, corrects application-wide source/dist discovery, parses DB booleans and
-integers explicitly, and disables synchronization/automatic migration in every
-runtime mode. True schema-mutation flags are rejected. The existing nullable
-invite email gets an explicit varchar metadata type, resolving its reflected
-Object validation failure without changing the email contract. CLI scripts use
-the same factory and include `migration:show`. No DI ownership, authorization,
-RLS policy, RAG entity or migration implementation was changed.
+Original E1.1 makes the database factory pure, corrects application-wide
+source/dist discovery, parses booleans/integers explicitly, and disables
+synchronization/automatic migration/schema dropping in every runtime mode. True
+schema-mutation flags are rejected. Invite's existing nullable email has explicit
+varchar metadata. Those accepted changes remain unchanged.
 
-| Current E1.1 check | Actual result |
+**Independent review blocker and correction:** the original CLI checked five
+base `DATABASE_*` fields, then reused production replication. Blank master
+host/database overrides resolved through installed pg to ambient `PGHOST` /
+`PGDATABASE`, superseding the validated target. The offline before probe exits
+1 with `ambient-host.invalid / ambient_database`; no network connection occurs.
+The correction constructs one explicit migration DataSource using the shared
+factory's metadata/options with replication removed **before driver
+construction**. Runtime production replication is unchanged. The CLI rejects
+missing/whitespace-only required fields without echoing their contents. Existing
+backend `.env` loading and process-environment precedence are unchanged; ambient
+`PG*` variables are preserved but cannot redirect a complete explicit target.
+All four DataSource-using migration scripts retain the shared corrected entry.
+
+| Corrected E1.1 check | Actual result |
 |---|---|
-| Supported runtime | Node 22.23.2 / npm 10.9.8 |
-| Disposable clean install | exit 0; 1569 packages; lock SHA-256 unchanged |
+| Supported runtime | Node 22.23.2 / npm 10.9.8; each exit 0 |
+| Dependency provenance | Reused original E1 clean installed artifact with unchanged lock; no new install claimed |
 | Read-only lint | exit 0; 1200 checked files; 0 errors / same 5 inherited warnings |
 | Build / production typecheck / full-source typecheck | each exit 0 |
-| UNIT | exit 0; 123 suites / 772 passed / 0 failed, skipped, todo or setup errors |
-| New config regressions | 1 suite / 24 passed; original code reproduced 20 failures / 4 passes |
-| Offline metadata parity | CLI / production factory / A3 fixture glob: 83 classes, 1 junction, 83 physical tables; source/compiled metadata identical; 14 distinct migrations |
-| CLI missing explicit database target | exit 1 before connection, as required |
-| A3 discovery | exit 0; 123 UNIT + 2 composition + 1 INT + 3 E2E owners |
-| Fixture attempt / Docker socket | nonzero; daemon unavailable; migration and DB-backed bodies not executed |
-| MIG, no-op, preservation, recovery, INT/E2E and remote CI | BLOCKED; execution SKIPPED, never PASS |
+| UNIT | exit 0; 123 suites / 788 passed / 0 failed, skipped, todo or setup errors; all previous 772 identities retained |
+| Config suite before / after | 40 tests: before exit 1, 31 passed / 9 failed; after exit 0, 40 passed; 16 new target cases, zero skipped/todo/setup errors |
+| Effective driver target | Actual TypeORM pool options + installed pg resolution: one explicit pool, no replication/default/ambient redirect; original reproduction now exit 0 |
+| Offline metadata parity | All source/CLI/production/A3-fixture/compiled paths: 83 classes, 84 metadata entries including 1 junction, 83 physical tables; exact identity/metadata parity and 14 migrations |
+| Migration-script missing-target negatives | run/show/revert/generate each exit 1 naming DATABASE_NAME before connection; snapshot ts-node project explicitly selected because dependencies are symlinked |
+| A3 discovery | exit 0; 123 UNIT + 2 composition + 1 INT + 3 E2E owners; no required path removed |
+| Migration file integrity | All 14 files byte-identical to f44b44d; runtime factory, Invite, package/lock, CI and harness unchanged |
+| MIG, no-op, preservation, recovery, DB-backed INT/E2E and remote CI | BLOCKED; execution SKIPPED, never PASS |
 
-Failed intermediate runs are retained: an initial test compile error, the genuine
-configuration characterization failures, offline install cache miss, a disposable
-lint snapshot missing `.prettierrc`, sandbox HTTP socket denials, and Docker
-plugin/socket failures. Corrected runs preserve all source tests and rules.
+Failed-before probes/tests, intermediate formatting failure (6 errors / 5
+inherited warnings), and snapshot CLI project-resolution failures are retained.
+The latter used ts-node's install-artifact defaults; selecting the unchanged
+snapshot tsconfig reaches the required-target guard. No package/configuration
+fix or network call was needed. Prior E1 failed evidence and original 24-test /
+772-unit results remain historical artifacts, preserved separately from current
+correction checks.
 
-Historical A3 evidence still establishes 14 migrations / zero applied, first
+Historical A3 evidence establishes 14 migrations / zero applied, first
 `ALTER TABLE issues` failing with 42P01 and rollback. That is artifact evidence,
 not a fresh E1 reproduction. Current offline source confirms no core-schema
-baseline. [Database lifecycle decision/run contract](DATABASE_LIFECYCLE.md) and
-the append-only external `zenith-p0-e1/` evidence contain D-18, the 14-migration
-dependency table, complete entity metadata, drift matrix, commands, failures,
-counts and hashes.
+baseline. [Database lifecycle contract](DATABASE_LIFECYCLE.md) and external
+`zenith-p0-e1/` evidence retain D-18, migration/entity inventories, commands,
+failed/passing runs, metadata and artifact hashes.
 
-Next prerequisite remains **E1.2 within P0-E1**: settle only the RAG schema intent
-and start disposable Docker, then implement/review the fresh baseline and E1.3
-preservation/recovery. B2/C1 remain gated on E1; A3 migrated certification remains
-blocked. No merge, push, deployment, live provider/data operation or other
-milestone was performed.
+**No additional RAG owner decision blocks E1.2.** The accepted review permits a
+later baseline of the current authoritative segment `double precision[]`
+representation. Final vector type/dimensions/indexes/retrieval and ingestion /
+publication alignment remain P5-03; no RAG completion is claimed.
+
+Next prerequisite is the **narrow corrective E1.1 independent review**. Only
+following acceptance may separately authorized E1.2 establish its fresh baseline
+using disposable PostgreSQL 17 with required pgvector capability; E1.3 follows.
+Redis is an A3/E2E dependency, not this correction's prerequisite. B2/C1 and A3
+migrated certification remain gated on E1. No baseline, migration/extension,
+preservation/recovery, deployment or other milestone work was performed.
 
 ### Adopted completion program — P0-A3 honest harness record (2026-10-02)
 

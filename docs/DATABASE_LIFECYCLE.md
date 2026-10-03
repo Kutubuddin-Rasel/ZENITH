@@ -31,15 +31,24 @@ accept non-negative integers; ports must be 1–65535 and pool maximum positive.
 Existing defaults remain unchanged.
 
 The runtime factory is pure. Only the explicit migration CLI entry loads `.env`.
-That CLI requires all five `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_USER`,
-`DATABASE_PASS`, `DATABASE_NAME` values, with no implicit local target. Always
-review the selected database before running it outside disposable fixtures.
+The CLI loads `backend/.env` with existing process environment taking precedence.
+It requires all five `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_USER`,
+`DATABASE_PASS`, `DATABASE_NAME` values, rejecting missing or whitespace-only
+fields before connection without echoing their contents. It composes the shared
+factory's options with replication removed before DataSource construction:
+migrations use one explicit target, never master/slave overrides or ambient
+`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` fallback. Those ambient
+variables are not deleted. Runtime production replication is unchanged. Shared
+numeric/boolean validation remains active, including rejection of malformed
+replication port settings even though the CLI never opens replica pools.
+Run/show/revert/generate all use this entry; migration:create is file-only.
+Always review the explicit database before running outside disposable fixtures.
 
 Source execution loads only source entities/migrations; compiled execution loads
 only compiled entities/migrations. Both use the same factory and full application
 entity discovery. Discovery does not depend on AppModule initialization.
 
-## Baseline design and pending boundary
+## Baseline design and deferred RAG alignment
 
 After the full inventory, the proposed strategy is an explicit reviewed baseline
 plus meaningful additive/seed steps, replacing only unapplied development SQL.
@@ -47,11 +56,14 @@ Create extensions/types, then all tables, then foreign keys, indexes and other
 database-only objects. Preserve compatible projections onto the shared
 `user_security_settings` table. Never manufacture a ledger or use synchronization.
 
-Migration editing remains stopped pending the RAG representation decision:
-`document_segments.embedding` is a float array in the entity, while retrieval
-uses pgvector operators and the historical conversion is commented out. E1 does
-not choose a new vector product contract. Historical RAG `TRUNCATE CASCADE` is
-unsafe and must not enter a corrected baseline.
+No additional RAG owner decision blocks E1.2. The accepted review allows a later
+baseline of the current authoritative `document_segments.embedding` persisted
+`double precision[]` representation. Retrieval currently uses pgvector operators
+and historical conversion is commented out; final vector type/dimension/index,
+retrieval and ingestion/publication alignment belong to P5-03. E1 does not choose
+a new vector product contract or certify RAG. Historical `TRUNCATE CASCADE` must
+not enter a corrected baseline. E1.2 remains unimplemented pending acceptance of
+the corrected E1.1 target safety and a disposable PostgreSQL fixture.
 
 Other drift requiring explicit treatment: retain the existing protective project
 RESTRICT intent (the public contract forbids hard deletion); retain both issue
@@ -60,6 +72,8 @@ without inventing organization columns or join policies for API keys/webhooks.
 Final RLS and missing-tenant behavior belong to C2. No schema-equivalence or
 RAG/runtime certification is claimed at this preparation stage.
 
-Fresh migration, show, no-op, schema inventory, data preservation and injected
-failure/retry must execute on the A3 disposable PostgreSQL 17/Redis topology.
+Later fresh migration, show, no-op, schema inventory, data preservation and
+injected failure/retry require disposable PostgreSQL 17 with the required
+pgvector capability. Redis remains an A3/E2E dependency unless an actual selected
+E1 test requires it; neither service is needed for the offline E1.1 correction.
 No down migration is credited as lossless recovery without demonstration.

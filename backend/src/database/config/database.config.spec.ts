@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { DataSource, DataSourceOptions } from 'typeorm';
+import type { Pool } from 'pg';
 import { createDatabaseConfig } from './database.config';
 
 class MetadataDataSource extends DataSource {
@@ -140,5 +141,160 @@ describe('Database lifecycle configuration', () => {
         .map((m) => m.name)
         .sort(),
     ).toEqual(['NotificationPreference', 'SessionPolicy']);
+  });
+});
+
+describe('Migration CLI effective target', () => {
+  const originalEnvironment = process.env;
+  const explicit = {
+    host: '127.0.0.1',
+    port: 5433,
+    user: 'synthetic',
+    password: 'synthetic-migration-password',
+    database: 'zenith_test_migration',
+  };
+  const required = [
+    'DATABASE_HOST',
+    'DATABASE_PORT',
+    'DATABASE_USER',
+    'DATABASE_PASS',
+    'DATABASE_NAME',
+  ];
+
+  beforeEach(() => {
+    process.env = {
+      NODE_ENV: 'production',
+      DATABASE_SSL_ENABLED: 'false',
+      DATABASE_HOST: explicit.host,
+      DATABASE_PORT: String(explicit.port),
+      DATABASE_USER: explicit.user,
+      DATABASE_PASS: explicit.password,
+      DATABASE_NAME: explicit.database,
+    };
+    // Fixture inputs only: never load an owner's .env during a unit test.
+    jest.doMock('dotenv', () => ({ config: () => ({ parsed: {} }) }));
+  });
+
+  afterEach(() => {
+    process.env = originalEnvironment;
+    jest.dontMock('dotenv');
+  });
+
+  async function effectiveTarget() {
+    const targets: Array<typeof explicit> = [];
+    await jest.isolateModulesAsync(async () => {
+      const { AppDataSource } = await import('./migration-data-source');
+      if (AppDataSource.options.type !== 'postgres') {
+        throw new Error('Expected PostgreSQL migration target');
+      }
+      const { Pool, Client } = await import('pg');
+      const pools: Pool[] = [];
+      const offline = new Error('Offline connection boundary');
+      const connect = jest
+        .spyOn(Pool.prototype, 'connect')
+        .mockImplementation(function (this: Pool) {
+          pools.push(this);
+          // Real TypeORM pool options and installed pg resolution, no socket.
+          const client = new Client(this.options);
+          targets.push({
+            host: client.host,
+            port: client.port,
+            user: client.user ?? '',
+            password: client.password ?? '',
+            database: client.database ?? '',
+          });
+          throw offline;
+        });
+      try {
+        await expect(AppDataSource.initialize()).rejects.toBe(offline);
+        expect(AppDataSource.isInitialized).toBe(false);
+        expect(AppDataSource.options.replication).toBeUndefined();
+        expect(targets).toHaveLength(1);
+      } finally {
+        connect.mockRestore();
+        await Promise.all(pools.map((pool) => pool.end()));
+      }
+    });
+    return targets[0];
+  }
+
+  function blankReplication(value = '') {
+    for (const endpoint of ['MASTER', 'SLAVE']) {
+      for (const field of ['HOST', 'USER', 'PASS', 'NAME']) {
+        process.env[`DATABASE_${endpoint}_${field}`] = value;
+      }
+    }
+  }
+
+  async function loadEntry() {
+    await jest.isolateModulesAsync(async () => {
+      await import('./migration-data-source');
+    });
+  }
+
+  it('constructs one pool using the complete explicit target', async () => {
+    expect(await effectiveTarget()).toEqual(explicit);
+  });
+
+  it('ignores blank replication and ambient PostgreSQL targets', async () => {
+    blankReplication();
+    const ambient = {
+      PGHOST: 'ambient-host.invalid',
+      PGPORT: '65432',
+      PGUSER: 'ambient-user',
+      PGPASSWORD: 'ambient-password',
+      PGDATABASE: 'ambient_database',
+    };
+    Object.assign(process.env, ambient);
+    expect(await effectiveTarget()).toEqual(explicit);
+    for (const [key, value] of Object.entries(ambient)) {
+      expect(process.env[key]).toBe(value);
+    }
+  });
+
+  it('does not fall back to pg defaults when replicas are blank', async () => {
+    blankReplication();
+    expect(await effectiveTarget()).toEqual(explicit);
+  });
+
+  it('ignores divergent production primary and replica targets', async () => {
+    for (const endpoint of ['MASTER', 'SLAVE']) {
+      Object.assign(process.env, {
+        [`DATABASE_${endpoint}_HOST`]: `${endpoint.toLowerCase()}.invalid`,
+        [`DATABASE_${endpoint}_PORT`]: '65431',
+        [`DATABASE_${endpoint}_USER`]: 'other-user',
+        [`DATABASE_${endpoint}_PASS`]: 'other-password',
+        [`DATABASE_${endpoint}_NAME`]: 'other_database',
+      });
+    }
+    expect(await effectiveTarget()).toEqual(explicit);
+  });
+
+  it('cannot redirect through whitespace replication values', async () => {
+    blankReplication(' \t ');
+    expect(await effectiveTarget()).toEqual(explicit);
+  });
+
+  it.each(required)(
+    'rejects missing explicit %s before connection',
+    async (key) => {
+      delete process.env[key];
+      process.env.PGHOST = 'ambient-host.invalid';
+      process.env.PGDATABASE = 'ambient_database';
+      await expect(loadEntry()).rejects.toThrow(key);
+    },
+  );
+
+  it.each(required)('rejects whitespace-only explicit %s', async (key) => {
+    process.env[key] = ' \t ';
+    await expect(loadEntry()).rejects.toThrow(key);
+  });
+
+  it('does not echo malformed secrets or connection URLs', async () => {
+    const malformed = 'postgresql://synthetic:secret-canary@invalid/db';
+    process.env.DATABASE_PORT = malformed;
+    await expect(loadEntry()).rejects.toThrow('DATABASE_PORT');
+    await expect(loadEntry()).rejects.not.toThrow(malformed);
+    await expect(loadEntry()).rejects.not.toThrow(explicit.password);
   });
 });
