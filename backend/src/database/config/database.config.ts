@@ -309,6 +309,8 @@ export const createDatabaseConfig = (
 
     // Migration settings
     migrationsRun: false,
+    migrationsTransactionMode: 'all',
+    installExtensions: false,
     migrationsTableName: 'migrations',
 
     // Cache settings - disabled for development

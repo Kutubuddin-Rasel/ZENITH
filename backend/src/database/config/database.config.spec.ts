@@ -31,6 +31,9 @@ describe('Database lifecycle configuration', () => {
       expect(options.synchronize).toBe(false);
       expect(options.migrationsRun).toBe(false);
       expect(options.dropSchema).toBe(false);
+      expect(options.migrationsTransactionMode).toBe('all');
+      if (options.type !== 'postgres') throw new Error('Expected PostgreSQL');
+      expect(options.installExtensions).toBe(false);
     },
   );
 
@@ -129,8 +132,10 @@ describe('Database lifecycle configuration', () => {
     expect(new Set(source.entityMetadatas.map((m) => m.tablePath)).size).toBe(
       83,
     );
-    expect(source.migrations).toHaveLength(14);
-    expect(new Set(source.migrations.map((m) => m.name)).size).toBe(14);
+    expect(source.migrations.map((migration) => migration.name)).toEqual([
+      'PreDeploymentBaseline1791072000000',
+    ]);
+    expect(new Set(source.migrations.map((m) => m.name)).size).toBe(1);
     expect(
       source.getMetadata('Invite').findColumnWithPropertyName('inviteeEmail')
         ?.type,

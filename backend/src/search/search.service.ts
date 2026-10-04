@@ -119,11 +119,14 @@ export class SearchService {
         .createQueryBuilder('issue')
         .innerJoin('issue.project', 'project')
         .where('project.organizationId = :organizationId', { organizationId })
-        .andWhere("issue.search_vector @@ plainto_tsquery('english', :query)", {
-          query: sanitizedQuery,
-        })
+        .andWhere(
+          'issue."searchVector" @@ plainto_tsquery(\'english\', :query)',
+          {
+            query: sanitizedQuery,
+          },
+        )
         .orderBy(
-          "ts_rank(issue.search_vector, plainto_tsquery('english', :query))",
+          'ts_rank(issue."searchVector", plainto_tsquery(\'english\', :query))',
           'DESC',
         )
         .select(['issue.id', 'issue.title', 'issue.projectId', 'issue.number'])
