@@ -18,7 +18,102 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
-### Adopted completion program — P0-E1 preparation and correction record (2026-10-04)
+### Adopted completion program — P0-E1.2/E1.3 local completion record (2026-10-04)
+
+**P0-E1 DONE/BLOCKED — independent final review pending.** E1.1 corrective
+independent review returned **SAFE TO CONTINUE TO E1.2** before any implementation
+or evidence update. E1.2 and E1.3 implementation and local E1 gates are complete;
+this is not VERIFIED, remote CI certification, full AppModule certification or
+the separate final independent review.
+
+Branch `p0-e1-schema-lifecycle`, clean accepted E1.1 base
+`115e38aeb43078434bad4581d35b4ada675c1c4f`. Phase A reviewed only
+`f44b44d19bd077f2a805a4c68c1ab65a7b623f89..115e38aeb43078434bad4581d35b4ada675c1c4f`.
+It independently confirmed removal of replication before driver construction,
+actual installed TypeORM/pg single-target resolution without a socket, all
+run/show/revert/generate entry points, preserved non-replication options and prior
+tests. Corrected tests: 40/40; copied onto old source: 31/40 passed, 9 failed.
+All 14 historical migrations, packages/lock and Invite correction were unchanged
+during Phase A. Six metadata paths had exact 83-class / 84-entry / 83-table parity
+and 14 migration identities. Phase-A Q and UNIT passed (123 suites / 788 tests).
+Its initial stale-dependency/sandbox failures and all subsequent outputs remain.
+
+After that verdict, an owned Docker PostgreSQL **17.11**, pgvector **0.8.7** fixture
+was established before schema editing: tmpfs, loopback dynamic port 53595,
+synthetic role `zenith_e1_fixture`, only `zenith_test_e1*` disposable databases.
+Redis 7.4 was added at loopback port 53746 solely for A3 E2E. No unknown/shared
+database, owner credential, deployed estate or provider account was accessed.
+D-18 remains development-only/no past or current users.
+
+E1.2 code commit: **`4da4e9fc08b75c0003fca7f555411e184cabbe0f`**. The bounded
+certification/runbook/roadmap delivery commit follows; its exact candidate HEAD
+and source/evidence hashes are recorded in external `FINAL_STATE.json`.
+No accepted history was rewritten; no merge, push or deployment was performed.
+
+The [14-row disposition/design record](plans/2026-10-04-e1-schema-lifecycle.md)
+was written before migration editing. All 14 unapplied development files are
+replaced by one frozen `PreDeploymentBaseline1791072000000`, with no meaningful
+data-transforming forward migration. It creates the full entity union and
+justified DB-only objects. Compatible `user_security_settings` projections share
+one physical table; duplicated identical unique keys are folded once. Search SQL
+uses the canonical `"searchVector"` maintained by an insert/update FTS trigger.
+Current executable issue vector/HNSW objects remain; document segments stay
+`double precision[]`. Exactly 14 characterized project FKs use RESTRICT, others
+retain entity semantics; the membership role FK uses SET NULL. No invalid RLS
+policy or fabricated tenant field is installed. C2/P5-03 remain separate owners.
+Shared config explicitly sets `migrationsTransactionMode:'all'` and
+`installExtensions:false`, alongside all three false mutation flags. CLI owns
+extensions/migrations; runtime replication, TLS, timeout and discovery contracts
+remain intact. Baseline down refuses destructive reversal.
+
+| Final local check | Actual evidence/result |
+|---|---|
+| Node / npm / clean INSTALL | 22.23.2 / 10.9.8; clean disposable cached-offline npm ci exit 0, 1569 packages; unchanged lock SHA-256 `1034dd42e9a0adff9dff6a82f6add6fbf6efc62f1e29ab5904752cb40c9eab14` |
+| Non-mutating lint, including configured import boundaries | exit 0; 1187 TS files, 0 errors / 5 inherited warnings (14 removed migrations, one added) |
+| Build / production tsc / full-source tsc | each exit 0 on committed E1.2 source |
+| UNIT | exit 0; 123 suites / 788 passed; 0 failed, skipped, todo or setup errors |
+| Offline target / runtime metadata | exit 0; installed-driver explicit target; six exact 83-class / 84-entry / 83-table paths, one exact migration; synchronize/migrationsRun/dropSchema/installExtensions false, transaction all |
+| Fresh MIG / show | official CLI exit 0; one pending then one applied baseline; exact ledger timestamp 1791072000000/name; no manual schema/sync/fake ledger |
+| E1 real-PG certification | 2/2 tests PASS; 83 application tables + ledger, 939 columns, 84 PKs, 114 FKs, 22 unique constraints, 6 checks, 297 indexes, 43 enums; exact identity/type/default/key checks, explicit DB-only differences |
+| Project protection / shared projections | All 14 isolated deletes reject 23503 with their own constraint, parent/child preserved; both shared repositories preserve each other's fields; role delete SET NULL preserves membership |
+| Populated no-op | official CLI exit 0, zero pending; exact ledger/catalog/all rows unchanged |
+| Failure / corrected rerun | controlled missing-function error 42883, exit 1; rollback leaves only empty CLI ledger, no app objects/extensions or failure marker; corrected official rerun exit 0, schema equals clean |
+| Revert / restore | official revert exit 1 before DDL, all rows/schema/ledger preserved; pg_dump/pg_restore exits 0, 48 linked synthetic app rows across 16 tables, IDs/relationships/ledger/sequence state preserved |
+| Canonical schema fingerprint | clean/no-op/recovered/restored all `e28e86721da9efc203128d5ced4fcd54b945eb0ae521455f41bde5ff4f23decb` |
+| A3 tenant INT | exit 0; 1 suite / 9 passed / 9 executed bodies; no skipped/todo; includes existing fail-open characterization, not C1/C2 certification |
+| A3 whole-App E2E | exit 1; schema admission and owned PG/Redis checks passed; 3 suites / 7 bootstrap failures / 0 bodies; eager S3StorageProvider requires AWS_S3_BUCKET even with local storage; open-handle descendants stopped, failure outputs preserved |
+
+The reusable `backend/test/harness/schema-lifecycle.cjs` and
+[lifecycle runbook](DATABASE_LIFECYCLE.md) document safe fresh installation,
+snapshots, explicit transaction mode, refused down and tested new-database restore.
+Fingerprint normalization uses PostgreSQL itself to reparse CHECK definitions in
+session-local temporary tables; dump/restore distributes casts in two checks.
+Raw definitions, initial unequal inventories and corrected equal inventories are
+retained. No structural drift is discarded by regex. SQL review enumerates all
+74 CASCADE actions in 72 FKs as exact entity/junction semantics, certified by
+real catalog parity. Baseline has no TRUNCATE, DROP TABLE/COLUMN, permissive
+existence checks, broad catches, ignored extension failures or ledger manipulation.
+
+Evidence root:
+`/Users/kutubuddin/.codex/visualizations/2026/10/04/01a107a9-48cf-7db1-93e8-1d95f876efff/zenith-p0-e1/`.
+`COMMANDS.jsonl`, phase-a artifacts, final Q/UNIT logs, SQL_REVIEW.json, complete
+catalog/data snapshots, LIFECYCLE_ASSERTIONS.json, INSTALL_FINAL.json, dump/restore,
+fixture details, runner, source hashes and final candidate report retain successes
+and failures. No earlier failed artifact is overwritten. Both label/ID-verified
+tmpfs containers were removed, and absence is confirmed in TEARDOWN.json. That
+record also corrects a case-sensitive post-removal assertion and its mistaken
+intermediate explanation; the failed artifacts remain.
+
+Residual blockers: **independent final reviewer** owns candidate acceptance;
+**A3/D3/I3** own storage provider/bootstrap fixture composition and resulting
+open handles; **Projects/P2.1** own command hard removal versus soft-delete contract;
+**Search/P3.1** owns rank-pagination alias failure characterized by real repositories
+(schema FTS insert/update SQL passes); **C1/C2** retain tenant/fail-open/RLS work;
+**P5-03** retains vector/retrieval/publication alignment. Remote CI remains unexecuted.
+None was implemented in E1. Next step is the separate independent final review
+of the exact recorded candidate. B2/C1 or any other milestone was not started.
+
+### Historical P0-E1 preparation and correction record (superseded above, 2026-10-04)
 
 **P0-E1: BLOCKED. E1.1: DONE/BLOCKED — implementation complete; independent
 corrective review pending. E1.2: NOT STARTED / BLOCKED pending acceptance of
