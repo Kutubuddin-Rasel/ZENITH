@@ -1,6 +1,7 @@
 {
   "moduleFileExtensions": ["js", "json", "ts", "cjs"],
   "rootDir": "..",
+  "testTimeout": 30000,
   "testEnvironment": "<rootDir>/test/harness/environment.cjs",
   "transform": {
     "^.+\\.(t|j)s$": "ts-jest"

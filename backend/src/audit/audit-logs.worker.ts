@@ -1,11 +1,11 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
-import { Logger } from '@nestjs/common';
+import { Logger, OnModuleDestroy } from '@nestjs/common';
 import { ClickHouseClient } from './clickhouse.client';
 import { AuditLogEvent } from './interfaces/audit-log-event.interface';
 
 @Processor('audit-queue')
-export class AuditLogsWorker extends WorkerHost {
+export class AuditLogsWorker extends WorkerHost implements OnModuleDestroy {
   private readonly logger = new Logger(AuditLogsWorker.name);
   private buffer: any[] = [];
   private readonly BATCH_SIZE = 100;
@@ -16,6 +16,10 @@ export class AuditLogsWorker extends WorkerHost {
     super();
     // Flush periodically
     this.timer = setInterval(() => void this.flush(), this.FLUSH_INTERVAL);
+  }
+
+  onModuleDestroy(): void {
+    clearInterval(this.timer);
   }
 
   async process(job: Job<AuditLogEvent>): Promise<any> {

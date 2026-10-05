@@ -12,8 +12,7 @@ import { EmailModule } from 'src/email/email.module';
 import { Issue } from 'src/issues/entities/issue.entity';
 import { SprintIssue } from 'src/sprints/entities/sprint-issue.entity';
 import { Project } from 'src/projects/entities/project.entity';
-// S3 provider for scheduled report uploads
-import { S3StorageProvider } from 'src/attachments/storage/providers/s3-storage.provider';
+import { reportS3Provider } from 'src/attachments/storage/report-s3.provider';
 
 import { CacheModule } from '../cache/cache.module';
 
@@ -67,7 +66,7 @@ import { ReportExportService } from './services/report-export.service';
     // Scheduled reports pipeline
     ScheduledReportsCronService,
     ScheduledReportsProcessor,
-    S3StorageProvider,
+    reportS3Provider,
     // --- Step 2 external ports ---
     // OLTP read seam (ClickHouse-swappable behind the token).
     {

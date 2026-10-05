@@ -1,6 +1,9 @@
 // src/email/adapters/s3-download-link.adapter.ts
-import { Injectable } from '@nestjs/common';
-import { S3StorageProvider } from '../../attachments/storage/providers/s3-storage.provider';
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  REPORT_S3_FACTORY,
+  ReportS3Factory,
+} from '../../attachments/storage/report-s3.provider';
 import { DownloadLinkPort } from '../ports/download-link.port';
 
 /**
@@ -14,19 +17,22 @@ import { DownloadLinkPort } from '../ports/download-link.port';
  * read side must resolve against the same backend. Pairing them is correct, not
  * a shortcut.
  *
- * The concrete coupling is now contained to this one file, behind a port —
- * previously `EmailProcessor` injected `S3StorageProvider` directly.
+ * Construction is deferred until a report link is requested, so non-report
+ * email and local attachment bootstrap need no S3-only configuration.
  *
  * ponytail: hardcoded to S3 because report upload is hardcoded to S3. If
  * reports ever writes through `FILE_STORAGE_PROVIDER`, change both together.
  */
 @Injectable()
 export class S3DownloadLinkAdapter extends DownloadLinkPort {
-  constructor(private readonly s3: S3StorageProvider) {
+  constructor(
+    @Inject(REPORT_S3_FACTORY)
+    private readonly reportS3: ReportS3Factory,
+  ) {
     super();
   }
 
-  createDownloadUrl(key: string, ttlSeconds: number): Promise<string> {
-    return this.s3.getDownloadUrl(key, ttlSeconds);
+  async createDownloadUrl(key: string, ttlSeconds: number): Promise<string> {
+    return this.reportS3().getDownloadUrl(key, ttlSeconds);
   }
 }

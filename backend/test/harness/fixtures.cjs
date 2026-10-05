@@ -123,6 +123,7 @@ async function main() {
       JWT_SECRET: 'synthetic-a3-access-secret',
       JWT_REFRESH_SECRET: 'synthetic-a3-refresh-secret',
       ENCRYPTION_MASTER_KEY: 'ab'.repeat(32),
+      ENCRYPTION_KEY: 'cd'.repeat(32),
       COHERE_API_KEY: 'synthetic-a3-cohere',
       GITHUB_CLIENT_ID: 'synthetic-a3-github',
       GITHUB_CLIENT_SECRET: 'synthetic-a3-oauth-secret',

@@ -33,8 +33,9 @@ export class StorageModule {
           case 'cloudinary':
             return new CloudinaryStorageProvider(configService);
           case 'local':
-          default:
             return new LocalDiskProvider();
+          default:
+            throw new Error('Unsupported storage provider');
         }
       },
       inject: [ConfigService],
@@ -43,12 +44,7 @@ export class StorageModule {
     return {
       module: StorageModule,
       imports: [ConfigModule],
-      providers: [
-        storageProvider,
-        LocalDiskProvider,
-        S3StorageProvider,
-        CloudinaryStorageProvider,
-      ],
+      providers: [storageProvider],
       exports: [FILE_STORAGE_PROVIDER],
       global: true,
     };

@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
 import { CacheModule } from '../cache/cache.module';
-import { S3StorageProvider } from '../attachments/storage/providers/s3-storage.provider';
+import { reportS3Provider } from '../attachments/storage/report-s3.provider';
 
 import {
   EMAIL_COMPOSER_REGISTRY_TOKEN,
@@ -101,11 +101,9 @@ import { TokenLinkListener } from './listeners/token-link.listener';
     // ---- Outbound ports --------------------------------------------------
     { provide: EMAIL_TRANSPORT_TOKEN, useClass: ResendEmailTransport },
     { provide: DownloadLinkPort, useClass: S3DownloadLinkAdapter },
-    // Concrete backend for the adapter above. Declared here rather than taken
-    // from the global FILE_STORAGE_PROVIDER because report artifacts are
-    // uploaded S3-only (`uploadStream`), so the read side must resolve to S3
-    // even when STORAGE_PROVIDER=local.
-    S3StorageProvider,
+    // Report artifacts remain S3-only, but ordinary/local application boot
+    // must not construct S3 or require its configuration before a report runs.
+    reportS3Provider,
 
     // ---- Inbound event listeners ----------------------------------------
     InvitationCreatedListener,

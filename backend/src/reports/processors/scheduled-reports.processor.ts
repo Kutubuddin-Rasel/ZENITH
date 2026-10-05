@@ -6,10 +6,11 @@ import type { IEmailDispatch } from '../../email';
 import { ProjectRole } from '../../membership/enums/project-role.enum';
 import { PROJECT_MEMBER_QUERY_TOKEN } from '../../membership/constants/membership.tokens';
 import type { IProjectMemberQuery } from '../../membership/interfaces/membership.interfaces';
+import type { StreamUploadOptions } from '../../attachments/storage/providers/s3-storage.provider';
 import {
-  S3StorageProvider,
-  StreamUploadOptions,
-} from '../../attachments/storage/providers/s3-storage.provider';
+  REPORT_S3_FACTORY,
+  ReportS3Factory,
+} from '../../attachments/storage/report-s3.provider';
 import { REPORT_EXPORTER_TOKEN } from '../constants/reports.tokens';
 import { ReportType, ReportFormat } from '../interfaces/reports.interfaces';
 import type { IReportExporter } from '../interfaces/reports.interfaces';
@@ -79,7 +80,8 @@ export class ScheduledReportsProcessor extends WorkerHost {
   constructor(
     @Inject(REPORT_EXPORTER_TOKEN)
     private readonly exporter: IReportExporter,
-    private readonly s3StorageProvider: S3StorageProvider,
+    @Inject(REPORT_S3_FACTORY)
+    private readonly reportS3: ReportS3Factory,
     @Inject(EMAIL_DISPATCH_TOKEN)
     private readonly emailDispatch: IEmailDispatch,
     @Inject(PROJECT_MEMBER_QUERY_TOKEN)
@@ -112,6 +114,8 @@ export class ScheduledReportsProcessor extends WorkerHost {
     );
 
     try {
+      // Validate report storage before starting the export stream.
+      const s3StorageProvider = this.reportS3();
       // Step 1: Export stream — tenant resolved explicitly from the job payload
       // (no request/CLS scope inside the worker thread).
       const stream = await this.exporter.export(reportType, format, {
@@ -137,7 +141,7 @@ export class ScheduledReportsProcessor extends WorkerHost {
         },
       };
 
-      const resultKey = await this.s3StorageProvider.uploadStream(
+      const resultKey = await s3StorageProvider.uploadStream(
         stream,
         uploadOptions,
       );

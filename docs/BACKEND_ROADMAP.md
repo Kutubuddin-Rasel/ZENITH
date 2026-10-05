@@ -18,6 +18,63 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### Adopted completion program — E1 integration / A3 bootstrap correction (2026-10-05)
+
+**P0-E1 DONE/BLOCKED.** Final independent acceptance returned
+**SAFE TO MERGE AS P0-E1 DONE/BLOCKED**, with no critical findings, for exact
+`45475988877a63c2fca50ed81e62f329bfc8d7b7`. Local `main` fast-forwarded from
+`530938f76076afeace790334817943d5da342a68` to that exact candidate, with clean
+working tree and identical reviewed tree. E1 implementation/history is unchanged;
+no push or deployment. Remote CI and later-owner product defects remain blockers.
+
+**P0-A3 bounded bootstrap correction DONE/BLOCKED — fresh independent review
+pending.** Branch `codex/a3-storage-bootstrap` starts at accepted E1. The
+[bounded design](plans/2026-10-05-a3-storage-bootstrap.md) records all three
+eager S3 paths, the frozen manifest and evidence-driven prerequisite additions.
+Attachments now register only their selected storage adapter; default local
+mode remains, unsupported selections reject explicitly. Report streaming and
+emailed links retain S3 and their signed-link TTL, through an injected memoized
+factory that constructs S3 only when a report needs it. S3 validation and provider
+implementations are unchanged. No dummy AWS values, storage/security provider
+overrides, new global module or service locator.
+
+Actual startup exposed the harness's missing synthetic OAuth `ENCRYPTION_KEY`
+and cold-start hook timeout. The disposable fixture supplies that key, and the
+existing E2E config has a bounded 30-second timeout; no assertions or discovery
+were removed. An external resource trace found six existing audit-worker flush
+intervals after three apps closed, with no TCP sockets. A module-destroy hook
+clears each worker's own timer; audit buffering/delivery policy is unchanged.
+
+| Local correction gate | Actual result |
+|---|---|
+| Runtime / dependencies | Node 22.23.2 / npm 10.9.8; reused accepted E1 clean installed artifact, unchanged lock SHA-256 `1034dd42e9a0adff9dff6a82f6add6fbf6efc62f1e29ab5904752cb40c9eab14`; no new installation claimed |
+| Selection before / after | old source: 4 passed / 4 failed; corrected selection/report factory: 10 passed; timer lifecycle first fails on old worker, passes after cleanup |
+| Non-mutating lint / boundaries | exit 0; 1190 TS files; 0 errors / same 5 inherited warnings |
+| Build / production and all-source types | each exit 0 |
+| Complete UNIT | exit 0; 125 suites / 799 passed; all accepted 788 case identities retained, 11 additions; no skipped/todo/setup failures |
+| DISC | 125 UNIT + 2 composition + 1 INT + same 3 whole-App E2E owners; no required path excluded |
+| Schema / dependencies | official E1 migration CLI exit 0; owned tmpfs loopback PG 17.11 / pgvector 0.8.7 and Redis 7.4; no synchronize, ad hoc schema or shared database |
+| Tenant INT | exit 0; 1 suite / 9 executed, passing bodies |
+| Whole-App E2E | exit 1; same 3 suites / 0 setup failures / all 7 actual bodies execute, 7 fail with `Unknown authentication strategy "jwt-cookie"`; B2-owned registered-path failures, unchanged assertions |
+| Teardown | final E2E exits naturally; apps/DB/Redis/queues close, worker intervals cleared; no forceExit. Existing bounded cache ping timers can produce Jest's one-second warning before natural exit |
+
+Append-only evidence:
+`/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/`.
+Command ledger, frozen manifests, source hashes, before/after JSON, actual body
+counters, resource allocation stacks, failed attempts and owned cleanup remain.
+Exact commit candidate and fixture absence will be pinned externally after
+delivery. No failed attempt is overwritten or relabeled green.
+
+Residual owners: **B2** registered `jwt-cookie` strategy/admission/invalidation;
+**A3/I3** retain unexecuted remote CI and broader lifecycle certification;
+**Projects/P2.1** hard-remove versus soft-delete; **Search/P3.1** rank pagination
+alias; **C1/C2** tenant/fail-open/RLS; **P5-03** document-vector alignment;
+**release integrity** uploader NOT NULL versus SET NULL FK inconsistency.
+Audit duplicate registration/buffering/delivery and existing cache/circuit
+failure behavior remain their owning milestones. B2, D-25 and later work have
+not started. Only a fresh **SAFE — GLOBAL BOOTSTRAP READY FOR B2** independent
+verdict permits the next phase.
+
 ### Adopted completion program — P0-E1.2/E1.3 local completion record (2026-10-04)
 
 **P0-E1 DONE/BLOCKED — independent final review pending.** E1.1 corrective
