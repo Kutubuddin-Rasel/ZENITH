@@ -1,7 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
 import { EventEmitterModule } from '@nestjs/event-emitter';
-import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -15,14 +13,12 @@ import { AuditModule } from '../../audit/audit.module';
 import { CacheModule } from '../../cache/cache.module';
 import { InvitesModule } from '../../invites/invites.module';
 
+import { AuthTokensModule } from './auth-tokens.module';
 import { SessionsModule } from './sessions.module';
 
 // Core dismantled-AuthService replacements.
-import { AccountLockoutService } from '../services/core/account-lockout.service';
 import { LoginCoordinator } from '../services/core/login-coordinator.service';
 import { RegistrationService } from '../services/core/registration.service';
-import { TokenService } from '../services/tokens/token.service';
-import { TokenBlacklistService } from '../services/token-blacklist.service';
 import { AuthCookieModule } from './auth-cookie.module';
 import { PasswordService } from '../services/password.service';
 import { PasswordPolicyService } from '../services/password-policy.service';
@@ -46,13 +42,6 @@ import { StatelessCsrfGuard } from '../guards/csrf.guard';
 import { AuthUserRepository } from '../repositories/abstract/auth-user.repository.abstract';
 import { PostgresAuthUserRepository } from '../repositories/concrete/postgres-auth-user.repository';
 
-import {
-  ACCOUNT_LOCKOUT_POLICY_TOKEN,
-  TOKEN_ISSUER_TOKEN,
-  TOKEN_REVOKER_TOKEN,
-  TOKEN_VERIFIER_TOKEN,
-} from '../constants/auth.tokens';
-
 /**
  * Step 5 — Auth-core sub-module.
  *
@@ -71,14 +60,7 @@ import {
     TypeOrmModule.forFeature([User]),
     EventEmitterModule.forRoot(),
     PassportModule.register({ defaultStrategy: 'jwt' }),
-    JwtModule.registerAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: (cfg: ConfigService) => ({
-        secret: cfg.get<string>('JWT_SECRET')!,
-        signOptions: { expiresIn: '1h' },
-      }),
-    }),
+    AuthTokensModule,
     UsersModule,
     NotificationPreferencesModule,
     OrganizationsModule,
@@ -89,16 +71,6 @@ import {
     SessionsModule,
   ],
   providers: [
-    AccountLockoutService,
-    {
-      provide: ACCOUNT_LOCKOUT_POLICY_TOKEN,
-      useExisting: AccountLockoutService,
-    },
-    TokenService,
-    { provide: TOKEN_ISSUER_TOKEN, useExisting: TokenService },
-    { provide: TOKEN_VERIFIER_TOKEN, useExisting: TokenService },
-    { provide: TOKEN_REVOKER_TOKEN, useExisting: TokenService },
-    TokenBlacklistService,
     RegistrationService,
     LoginCoordinator,
     PasswordService,
@@ -115,17 +87,11 @@ import {
   controllers: [UserPasswordController, UserSecurityController],
   exports: [
     AuthCookieModule,
-    // ── Tokens (the canonical public surface).
-    ACCOUNT_LOCKOUT_POLICY_TOKEN,
-    TOKEN_ISSUER_TOKEN,
-    TOKEN_VERIFIER_TOKEN,
-    TOKEN_REVOKER_TOKEN,
+    AuthTokensModule,
     // ── Concrete services consumed by the aggregator AuthController
     //     and the strategy sub-modules (intra-auth wiring only).
-    AccountLockoutService,
     LoginCoordinator,
     RegistrationService,
-    TokenService,
     PasswordPolicyService,
     PasswordBreachService,
     AuthUserRepository,
@@ -134,7 +100,6 @@ import {
     StatelessCsrfGuard,
     // ── Re-exports so sub-modules and the aggregator don't reimport.
     PassportModule,
-    JwtModule,
   ],
 })
 export class AuthCoreModule {}

@@ -169,3 +169,11 @@ export interface ICacheService
     ICacheCounter,
     ICacheSortedSet,
     IEntityCache {}
+
+/** Security admission/invalidation only. Missing keys are null; I/O failures throw. */
+export interface ISecurityStore {
+  get<T>(key: string, options?: CacheOptions): Promise<T | null>;
+  set<T>(key: string, value: T, options: CacheOptions): Promise<boolean>;
+  del(key: string, options?: CacheOptions): Promise<void>;
+  incr(key: string, options: CacheOptions): Promise<number>;
+}

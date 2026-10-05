@@ -57,6 +57,7 @@ export class SessionsService {
     userAgent: string | null,
     ipAddress: string | null,
     expiresAt: Date,
+    id?: string,
   ): Promise<UserSession> {
     const { browser, os, deviceType } = parseUserAgent(userAgent);
 
@@ -67,6 +68,7 @@ export class SessionsService {
       .digest('hex');
 
     const session = this.sessionRepo.create({
+      id,
       userId,
       tokenHash,
       userAgent,
@@ -79,6 +81,26 @@ export class SessionsService {
     });
 
     return this.sessionRepo.save(session);
+  }
+
+  findById(id: string): Promise<UserSession | null> {
+    return this.sessionRepo.findById(id);
+  }
+
+  rotateToken(
+    id: string,
+    userId: string,
+    previousToken: string,
+    nextToken: string,
+    expiresAt: Date,
+  ): Promise<boolean> {
+    return this.sessionRepo.rotateTokenHash(
+      id,
+      userId,
+      this.hashToken(previousToken),
+      this.hashToken(nextToken),
+      expiresAt,
+    );
   }
 
   /**
@@ -124,7 +146,7 @@ export class SessionsService {
     // Remove expired sessions
     const now = new Date();
     const activeSessions = sessions.filter(
-      (s) => !s.expiresAt || new Date(s.expiresAt) > now,
+      (s) => !!s.expiresAt && new Date(s.expiresAt) > now,
     );
 
     return activeSessions.map((s) => ({

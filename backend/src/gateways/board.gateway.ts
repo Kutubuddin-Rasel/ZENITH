@@ -6,12 +6,11 @@ import {
   WebSocketServer,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   WsException,
 } from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { Inject, Logger, UseFilters } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
+import { Server, Socket, DefaultEventsMap } from 'socket.io';
+import { Inject, Logger, UseFilters, UseGuards } from '@nestjs/common';
 import { BOARD_ACCESS_TOKEN, type IBoardAccess } from '../boards';
 import { WsExceptionFilter } from './filters/ws-exception.filter';
 import { SkipWsAuth } from './decorators/skip-ws-auth.decorator';
@@ -27,35 +26,13 @@ import {
 import { JoinBoardDto, LeaveBoardDto } from './dto/join-board.dto';
 import { WsTokenRefreshDto } from './dto/ws-token-refresh.dto';
 
-/**
- * JWT Payload structure from auth service
- */
-interface JwtPayload {
-  sub: string;
-  email: string;
-  roles?: string[];
-  iat?: number;
-  exp?: number;
-}
-
-/**
- * Strictly typed user data attached to socket after authentication
- */
-interface SocketUser {
-  id: string;
-  email: string;
-  roles: string[];
-}
-
-/**
- * Authenticated Socket - extends Socket with strictly typed user data
- * PROHIBITION: Do not use `any` for socket clients. Use this interface.
- */
-export interface AuthenticatedSocket extends Socket {
-  data: {
-    user: SocketUser;
-  };
-}
+import {
+  AuthenticatedSocket,
+  SocketUser,
+} from './interfaces/gateways.interfaces';
+export { AuthenticatedSocket } from './interfaces/gateways.interfaces';
+import { WsAuthenticator } from './services/ws-authenticator.service';
+import { WsJwtGuard } from './guards/ws-jwt.guard';
 
 /**
  * CORS Configuration: Parse comma-separated origins from environment.
@@ -70,6 +47,14 @@ const ALLOWED_ORIGINS: string[] = process.env.CORS_ORIGIN
       .filter(Boolean)
   : [];
 
+type BoardServer = Server<
+  DefaultEventsMap,
+  DefaultEventsMap,
+  DefaultEventsMap,
+  { user?: SocketUser }
+>;
+
+@UseGuards(WsJwtGuard)
 @UseFilters(WsExceptionFilter)
 @WebSocketGateway({
   namespace: 'boards',
@@ -78,19 +63,32 @@ const ALLOWED_ORIGINS: string[] = process.env.CORS_ORIGIN
     credentials: true,
   },
 })
-export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class BoardGateway
+  implements OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit
+{
   @WebSocketServer()
-  server: Server;
+  server: BoardServer;
 
   private readonly logger = new Logger(BoardGateway.name);
 
   constructor(
-    private readonly jwtService: JwtService,
-    private readonly configService: ConfigService,
+    private readonly auth: WsAuthenticator,
     @Inject(BOARD_ACCESS_TOKEN)
     private readonly boardAccessService: IBoardAccess,
     private readonly wsSessionStore: WsSessionStore,
   ) {}
+
+  afterInit(server: BoardServer): void {
+    server.use((socket, next) => {
+      void this.auth
+        .verify(this.auth.extractToken(socket) || '')
+        .then((user) => {
+          socket.data.user = user;
+          next();
+        })
+        .catch(() => next(new Error('Authentication required')));
+    });
+  }
 
   /**
    * Handshake-level JWT authentication.
@@ -103,57 +101,14 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const clientId = client.id;
 
     try {
-      // 1. Extract token from handshake
-      const token = this.extractToken(client);
-
-      if (!token) {
-        this.logger.warn(`Connection rejected [${clientId}]: NoTokenProvided`);
-        client.disconnect(true);
-        return;
-      }
-
-      // 2. Verify JWT signature and expiration
-      const secret = this.configService.get<string>('JWT_SECRET');
-      if (!secret) {
-        this.logger.error(
-          `Connection rejected [${clientId}]: JwtSecretNotConfigured`,
-        );
-        client.disconnect(true);
-        return;
-      }
-
-      const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
-        secret,
-      });
-
-      // 3. Validate payload structure
-      if (!payload.sub || !payload.email) {
-        this.logger.warn(
-          `Connection rejected [${clientId}]: InvalidPayloadStructure`,
-        );
-        client.disconnect(true);
-        return;
-      }
-
-      // 4. Attach strictly typed user to socket
+      const user = await this.auth.verify(this.auth.extractToken(client) || '');
       const authenticatedClient = client as AuthenticatedSocket;
-      authenticatedClient.data = {
-        user: {
-          id: payload.sub,
-          email: payload.email,
-          roles: payload.roles || [],
-        },
-      };
-
-      this.logger.log(
-        `Client authenticated [${clientId}]: user=${payload.sub}`,
-      );
-
+      authenticatedClient.data.user = user;
       // 5. Auto-rejoin previous rooms (Phase 6: Connection State Recovery)
       await this.restoreRooms(authenticatedClient);
-    } catch (err: unknown) {
+    } catch {
       // Categorize error for structured logging (NEVER log the token)
-      const errorType = this.categorizeJwtError(err);
+      const errorType = 'InvalidCredential';
       this.logger.warn(`Connection rejected [${clientId}]: ${errorType}`);
 
       // Forceful disconnect - closes transport immediately
@@ -234,68 +189,11 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
             `for user ${userId} (socket: ${client.id})`,
         );
       }
-    } catch (err: unknown) {
+    } catch (error: unknown) {
       // Graceful degradation — don't block connection on restore failure
-      const message = err instanceof Error ? err.message : 'Unknown error';
+      const message = error instanceof Error ? error.message : 'Unknown error';
       this.logger.warn(`Room restore failed for user ${userId}: ${message}`);
     }
-  }
-
-  /**
-   * Extract JWT token from handshake.
-   * Priority: auth.token > headers.authorization
-   * Sanitizes "Bearer " prefix from authorization header.
-   */
-  private extractToken(client: Socket): string | undefined {
-    // Primary: Check handshake auth object (standard socket.io pattern)
-    const authToken: unknown = client.handshake.auth?.token;
-    if (authToken && typeof authToken === 'string') {
-      return authToken;
-    }
-
-    // Fallback: Check Authorization header with Bearer prefix
-    const authHeader = client.handshake.headers.authorization;
-    if (authHeader && typeof authHeader === 'string') {
-      // Robust handling: trim and case-insensitive prefix check
-      const trimmed = authHeader.trim();
-      if (trimmed.toLowerCase().startsWith('bearer ')) {
-        return trimmed.slice(7).trim();
-      }
-      // If no Bearer prefix, assume raw token
-      return trimmed;
-    }
-
-    return undefined;
-  }
-
-  /**
-   * Categorize JWT error for structured logging.
-   * SECURITY: Never includes the actual token in error messages.
-   */
-  private categorizeJwtError(err: unknown): string {
-    if (!(err instanceof Error)) {
-      return 'UnknownError';
-    }
-
-    const message = err.message.toLowerCase();
-
-    if (message.includes('expired')) {
-      return 'TokenExpired';
-    }
-    if (
-      message.includes('invalid signature') ||
-      message.includes('signature')
-    ) {
-      return 'InvalidSignature';
-    }
-    if (message.includes('malformed') || message.includes('jwt malformed')) {
-      return 'MalformedToken';
-    }
-    if (message.includes('invalid token')) {
-      return 'InvalidToken';
-    }
-
-    return 'JwtVerificationFailed';
   }
 
   // ============================================================
@@ -385,9 +283,8 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
    *
    * SECURITY:
    * - @SkipWsAuth: Bypasses per-message guard (token may be expired)
-   * - Anti-hijacking: newPayload.sub MUST match client.data.user.id
-   * - Sub mismatch = immediate disconnect (potential session hijacking)
-   * - Atomic mutation: single-threaded Node.js guarantees no race conditions
+   * - New access identity must match the connected user and Auth session.
+   * - Identity mismatch disconnects the socket.
    */
   @SkipWsAuth()
   @SubscribeMessage('auth:refresh')
@@ -395,82 +292,25 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: AuthenticatedSocket,
     @MessageBody() data: WsTokenRefreshDto,
   ): Promise<void> {
-    const currentUserId = client.data.user.id;
+    const currentUserId = client.data.user?.id;
 
     try {
-      // Step 1: Verify the new JWT
-      const secret = this.configService.get<string>('JWT_SECRET');
-      if (!secret) {
-        this.logger.error(
-          `[AUTH] Token refresh failed [${client.id}]: JWT_SECRET not configured`,
-        );
-        client.emit('auth:refresh:error', {
-          status: 'error',
-          message: 'Server configuration error',
-          timestamp: new Date().toISOString(),
-        });
-        client.disconnect(true);
-        return;
-      }
-
-      const newPayload = await this.jwtService.verifyAsync<JwtPayload>(
-        data.token,
-        { secret },
-      );
-
-      // Step 2: Validate payload structure
-      if (!newPayload.sub || !newPayload.email) {
-        this.logger.warn(
-          `[AUTH] Token refresh rejected [${client.id}]: InvalidPayloadStructure`,
-        );
-        client.emit('auth:refresh:error', {
-          status: 'error',
-          message: 'Invalid token payload',
-          timestamp: new Date().toISOString(),
-        });
-        client.disconnect(true);
-        return;
-      }
-
-      // Step 3: ANTI-HIJACKING — Assert identity continuity
-      // If the new token belongs to a different user, this is a
-      // session hijacking attempt. Disconnect IMMEDIATELY.
-      if (newPayload.sub !== currentUserId) {
-        this.logger.warn(
-          `[SECURITY] Session hijacking attempt detected! ` +
-            `Socket ${client.id}: current user=${currentUserId}, ` +
-            `new token user=${newPayload.sub}. Disconnecting.`,
-        );
-        client.emit('auth:refresh:error', {
-          status: 'error',
-          message: 'Identity mismatch — connection terminated',
-          timestamp: new Date().toISOString(),
-        });
-        client.disconnect(true);
-        return;
-      }
-
-      // Step 4: Atomic state mutation
-      // Node.js is single-threaded — this assignment cannot be
-      // interleaved with other event handlers mid-execution.
-      client.data.user = {
-        id: newPayload.sub,
-        email: newPayload.email,
-        roles: newPayload.roles || [],
-      };
-
-      // Step 5: Update handshake token for guard compatibility
-      // If WsJwtGuard is applied in the future, it reads from
-      // client.handshake.auth.token — keep it current.
+      const user = await this.auth.verify(data.token);
+      if (
+        !currentUserId ||
+        user.id !== currentUserId ||
+        user.sessionId !== client.data.user.sessionId
+      )
+        throw new WsException('Identity mismatch');
+      client.data.user = user;
+      // The mounted per-message guard reads the current handshake credential.
       client.handshake.auth = {
         ...client.handshake.auth,
         token: data.token,
       };
 
       // Step 6: Acknowledgment handshake
-      const expiresAt = newPayload.exp
-        ? new Date(newPayload.exp * 1000).toISOString()
-        : undefined;
+      const expiresAt = new Date(user.exp * 1000).toISOString();
 
       client.emit('auth:refresh:success', {
         status: 'ok',
@@ -481,9 +321,9 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.logger.log(
         `[AUTH] Token refreshed for user ${currentUserId} (socket: ${client.id})`,
       );
-    } catch (err: unknown) {
+    } catch {
       // JWT verification failed (expired, malformed, invalid signature)
-      const errorType = this.categorizeJwtError(err);
+      const errorType = 'InvalidCredential';
 
       this.logger.warn(
         `[AUTH] Token refresh failed [${client.id}]: ${errorType} (user: ${currentUserId})`,
@@ -505,13 +345,50 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
   // These enable "delta updates" instead of full refetch
   // ============================================================
 
+  async emitAuthorized(
+    room: string,
+    event: string,
+    payload: unknown,
+  ): Promise<void> {
+    try {
+      for (const socket of await this.server.in(room).fetchSockets()) {
+        try {
+          const token: unknown = socket.handshake.auth?.token;
+          const header = socket.handshake.headers.authorization;
+          const user = await this.auth.verify(
+            typeof token === 'string'
+              ? token
+              : typeof header === 'string'
+                ? header.replace(/^Bearer\s+/i, '')
+                : '',
+          );
+          if (
+            user.id !== socket.data.user?.id ||
+            !(
+              await this.boardAccessService.validateAccess(
+                user.id,
+                room.replace('board:', ''),
+              )
+            ).granted
+          )
+            throw new Error('Access denied');
+          socket.emit(event, payload);
+        } catch {
+          socket.disconnect(true);
+        }
+      }
+    } catch {
+      this.logger.warn('Realtime delivery unavailable');
+    }
+  }
+
   /**
    * Emit issue moved event to all clients in the board room
    * Clients update their React Query cache directly (no refetch)
    */
   emitIssueMoved(boardId: string, payload: IssueMovedPayload): void {
     const roomName = `board:${boardId}`;
-    this.server.to(roomName).emit('issue-moved', payload);
+    void this.emitAuthorized(roomName, 'issue-moved', payload);
     this.logger.debug(`Emitted issue-moved to ${roomName}: ${payload.issueId}`);
   }
 
@@ -520,7 +397,7 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
    */
   emitIssueCreated(boardId: string, payload: IssueCreatedPayload): void {
     const roomName = `board:${boardId}`;
-    this.server.to(roomName).emit('issue-created', payload);
+    void this.emitAuthorized(roomName, 'issue-created', payload);
     this.logger.debug(
       `Emitted issue-created to ${roomName}: ${payload.issue.id}`,
     );
@@ -531,7 +408,7 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
    */
   emitIssueUpdated(boardId: string, payload: IssueUpdatedPayload): void {
     const roomName = `board:${boardId}`;
-    this.server.to(roomName).emit('issue-updated', payload);
+    void this.emitAuthorized(roomName, 'issue-updated', payload);
     this.logger.debug(
       `Emitted issue-updated to ${roomName}: ${payload.issueId}`,
     );
@@ -542,7 +419,7 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
    */
   emitIssueDeleted(boardId: string, payload: IssueDeletedPayload): void {
     const roomName = `board:${boardId}`;
-    this.server.to(roomName).emit('issue-deleted', payload);
+    void this.emitAuthorized(roomName, 'issue-deleted', payload);
     this.logger.debug(
       `Emitted issue-deleted to ${roomName}: ${payload.issueId}`,
     );
@@ -554,7 +431,7 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
    */
   emitIssueReordered(boardId: string, payload: IssueReorderedPayload): void {
     const roomName = `board:${boardId}`;
-    this.server.to(roomName).emit('issue-reordered', payload);
+    void this.emitAuthorized(roomName, 'issue-reordered', payload);
     this.logger.debug(
       `Emitted issue-reordered to ${roomName}: column=${payload.columnId}`,
     );
@@ -569,7 +446,7 @@ export class BoardGateway implements OnGatewayConnection, OnGatewayDisconnect {
     payload: ColumnsReorderedPayload,
   ): void {
     const roomName = `board:${boardId}`;
-    this.server.to(roomName).emit('columns-reordered', payload);
+    void this.emitAuthorized(roomName, 'columns-reordered', payload);
     this.logger.debug(
       `Emitted columns-reordered to ${roomName}: ${payload.orderedColumnIds.length} columns`,
     );

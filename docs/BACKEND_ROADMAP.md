@@ -18,6 +18,78 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### P0-B2 local completion / independent review handoff (2026-10-05)
+
+**P0-B2 DONE/BLOCKED — fresh independent security review pending.** Fresh
+independent A3 review returned **SAFE — GLOBAL
+BOOTSTRAP READY FOR B2** for exact `71a6565cb74a43e636b28cbafc88b2bb6207f50e`.
+A3 bootstrap blocker is closed; its separate remote CI/product/lifecycle debt
+and E1 DONE/BLOCKED status remain. Owner **D-25** is accepted: no deployed user
+estate or legacy token/session compatibility; obsolete development credentials
+must reauthenticate. [B2 Ready inventory and bounded design](plans/2026-10-05-b2-access-invalidation.md)
+records actual token issuers/guards/all gateways, both session models, Redis
+outcome collapse, exact pre-edit manifest and relevant callers. No B2 production
+edit preceded this inventory. No B3/C1 work, push or deployment.
+
+Current access and refresh JWTs now require explicit purpose, Auth UserSession
+ID, password generation, JTI and issuance/expiry plus existing identity claims.
+The registered bearer `jwt` strategy, board namespace/mounted message guard,
+notification authentication/messages/private delivery and reconnect share the
+existing TokenService current-state validator. The non-global AuthTokensModule
+owns the existing token/lock providers once; no new authentication framework or
+forwardRef cycle. Pending 2FA never creates final tokens/session/cookies before
+verification. Login and refresh response/cookie contracts remain.
+
+The security store reuses the existing Redis client, distinguishes genuine
+absence from unavailable/corrupt state, requires successful writes and atomically
+increments lock counters with TTL. General fail-soft caching remains unchanged.
+Auth session ownership/expiry/deletion, current DB organization/password generation
+and account lock gate admission. Exact SHA256 refresh hashes rotate through a
+repository compare-and-set; detected reuse/concurrent loss revokes Auth sessions
+and requires reauthentication. Both session models remain; optional enterprise
+Session IDs are bound to the current authenticated owner, active/unlocked/unexpired
+state. Logout succeeds only after access revocation and linked Auth row deletion;
+password change keeps its existing generation bump and synchronous deletion policy.
+Stats expose real repository values or explicit unavailable, with failure tests.
+
+| Local B2 gate | Actual result |
+|---|---|
+| Runtime / dependencies | Node 22.23.2 / npm 10.9.8; accepted E1 clean installed artifact reused, unchanged package/lock; no fresh install claimed |
+| Failing-before / passing-after | Corrected baseline fixture on exact A3: 22 credential assertions fail, 0 setup errors; current shared-validator suite: 22/22 pass; earlier malformed test fixture preserved separately |
+| Non-mutating lint / boundaries | 1200 TS files; 0 errors / same 5 inherited warnings; no suppression or new production any/forwardRef |
+| Build / production types / all-source types | All exit 0 |
+| UNIT | 130 suites / 845 passed bodies / 0 failed / 0 skipped; all 799 accepted A3 identities retained, 46 added |
+| DISC | 130 UNIT + unchanged 2 composition + 2 INT + 4 E2E; original tenant and all 3 original whole-app suites retained |
+| INT | 2 suites / 13 passed / 0 setup errors; 4 real Redis absence/durable deny/ACL denial/disconnect/recovery/timeout/atomic-counter cases plus unchanged 9 tenant characterization bodies |
+| E2E / SEC | 4 suites / 35 executed bodies / 0 setup errors; 33 passed / 2 failed. New B2 suite: 28/28 pass through actual global HTTP guards and production Redis Socket.IO adapter; original root: 2/2 pass |
+| CONC | Real PostgreSQL competing refresh has at most one winner, detects reuse and invalidates sessions conservatively |
+
+Whole-app failures remain **P0-D1** (`req.session.oauthState` assignment without
+a session, expected OAuth redirect 302 versus actual 500) and **P0-D2** (encrypted
+provider accessToken returned rather than redacted). Neither assertion was
+weakened. ClickHouse is deliberately absent; existing startup logs and generic
+cache `opossum_1.default is not a constructor` failures remain their runtime/cache
+owners. B2's security provider bypasses that fail-soft path. The password-change
+fixture supplies only an external HIBP HTTP response; real breach parsing, policy,
+CSRF, Argon2 and DB/session invalidation execute. Earlier attempts unintentionally
+used a public synthetic hash-prefix lookup after the inherited generic cache
+failed; preserved logs are not relabeled as network-free evidence.
+
+Exact command/exit/body/source provenance, pre-edit manifests and related caller
+addenda, failed attempts and pending independent review are under
+`/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/b2/`.
+Remote CI/branch protection and broader production/multi-instance qualification
+are unexecuted. No VERIFIED or production-ready claim. MIG adds no schema or
+policy; official E1 migration is fixture admission. Shared-instance/load/runtime
+qualification stays with I/P9; storage/scanner behavior is unchanged.
+
+Next: independent B2 security review, then documentation of its exact verdict.
+Do not start B3 or C1. B3's identity prerequisite is locally stable but D-26
+shared-state admission policy and D-24 deployment/CI topology remain unresolved.
+C1 still needs tenant/bypass inventory, non-owner fixtures and D-19 required audit
+sink/privileged-operation acceptance; passing fail-open characterization is not
+tenant certification.
+
 ### Adopted completion program — E1 integration / A3 bootstrap correction (2026-10-05)
 
 **P0-E1 DONE/BLOCKED.** Final independent acceptance returned

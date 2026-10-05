@@ -6,7 +6,7 @@ import { UsersService } from '../../../users/users.service';
 import { AuditLogsService } from '../../../audit/audit-logs.service';
 import { LoginHistoryService } from '../../login-history/login-history.service';
 import { PasswordService } from '../password.service';
-import { TokenBlacklistService } from '../token-blacklist.service';
+import { SessionsService } from '../../sessions.service';
 import { TokenService } from '../tokens/token.service';
 import { ACCOUNT_LOCKOUT_POLICY_TOKEN } from '../../constants/auth.tokens';
 import { IAccountLockoutPolicy } from '../../interfaces/core.interfaces';
@@ -40,7 +40,7 @@ export class LoginCoordinator {
     @Inject(ACCOUNT_LOCKOUT_POLICY_TOKEN)
     private readonly lockoutPolicy: IAccountLockoutPolicy,
     private readonly tokenService: TokenService,
-    private readonly tokenBlacklistService: TokenBlacklistService,
+    private readonly sessions: SessionsService,
     private readonly auditLogsService: AuditLogsService,
     private readonly loginHistoryService: LoginHistoryService,
     private readonly cls: ClsService,
@@ -163,7 +163,6 @@ export class LoginCoordinator {
   /** Issue tokens for an already-validated principal and audit the event. */
   async login(user: SafeUser, ipAddress?: string): Promise<LoginResponse> {
     const tokens = await this.tokenService.issuePair(user);
-    await this.tokenService.updateRefreshToken(user.id, tokens.refresh_token);
 
     await this.auditLogsService.log({
       event_uuid: uuidv4(),
@@ -193,19 +192,17 @@ export class LoginCoordinator {
     };
   }
 
-  /** Clear the refresh-token hash and optionally blacklist the access JTI. */
+  /** Persist access revocation and remove its linked Auth session before success. */
   async logout(
     userId: string,
     accessTokenJti?: string,
     accessTokenExp?: number,
+    sessionId?: string,
   ): Promise<void> {
+    if (!accessTokenJti || !accessTokenExp || !sessionId)
+      throw new Error('Current credential required');
+    await this.tokenService.revoke(accessTokenJti, accessTokenExp);
+    await this.sessions.revokeSession(sessionId, userId);
     await this.usersService.update(userId, { hashedRefreshToken: null });
-
-    if (accessTokenJti && accessTokenExp) {
-      await this.tokenBlacklistService.blacklistToken(
-        accessTokenJti,
-        accessTokenExp,
-      );
-    }
   }
 }

@@ -22,13 +22,22 @@ export abstract class UserSessionRepository {
   /** Update `lastUsedAt` on the row matching `tokenHash`. */
   abstract touchByTokenHash(tokenHash: string, lastUsedAt: Date): Promise<void>;
 
+  abstract findById(id: string): Promise<UserSession | null>;
+  /** Compare-and-set refresh rotation: at most one caller may replace a hash. */
+  abstract rotateTokenHash(
+    id: string,
+    userId: string,
+    previousHash: string,
+    nextHash: string,
+    expiresAt: Date,
+  ): Promise<boolean>;
+
   /** Lookup the session matching the supplied token hash. */
   abstract findByTokenHash(tokenHash: string): Promise<UserSession | null>;
 
   /**
    * List sessions for a user with device / network metadata, ordered by
-   * most-recently-used. Preserves the legacy projection — `expiresAt` is
-   * intentionally excluded.
+   * most-recently-used. Includes expiry for active filtering.
    */
   abstract listForUserWithDeviceInfo(userId: string): Promise<UserSession[]>;
 

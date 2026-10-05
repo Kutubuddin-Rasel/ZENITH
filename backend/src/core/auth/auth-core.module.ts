@@ -8,6 +8,7 @@ import { ProjectRoleGuard } from './guards/project-role.guard';
 import { SuperAdminGuard } from './guards/super-admin.guard';
 
 // Dependencies
+import { SessionModule } from '../../session';
 import { CacheModule } from '../../cache/cache.module';
 
 /**
@@ -17,7 +18,7 @@ import { CacheModule } from '../../cache/cache.module';
  * This module should be imported early in app.module.ts.
  *
  * Guards are applied in order:
- * 1. JwtAuthGuard - Authenticates the request (checks JWT cookie)
+ * 1. JwtAuthGuard - Authenticates the request (checks current bearer access credential)
  * 2. PermissionsGuard - Checks action-based permissions
  *
  * Note: ProjectRoleGuard and SuperAdminGuard are used via decorators,
@@ -26,6 +27,7 @@ import { CacheModule } from '../../cache/cache.module';
 @Global()
 @Module({
   imports: [
+    SessionModule,
     CacheModule, // Required for PermissionsGuard and ProjectRoleGuard
   ],
   providers: [

@@ -29,6 +29,7 @@ interface SessionRequest extends Omit<Request, 'session' | 'sessionID'> {
   sessionId?: string;
   sessionID?: string;
   cookies: { sessionId?: string };
+  user?: { userId: string; organizationId?: string; passwordVersion: number };
 }
 
 /**
@@ -93,7 +94,14 @@ export class SessionInterceptor implements NestInterceptor {
     // Validate session
     const session = await this.query.getSession(sessionId);
 
-    if (!session) {
+    if (
+      !session ||
+      !request.user ||
+      session.userId !== request.user.userId ||
+      (session.user?.organizationId ?? undefined) !==
+        request.user.organizationId ||
+      session.user?.passwordVersion !== request.user.passwordVersion
+    ) {
       throw new UnauthorizedException('Invalid or expired session');
     }
 
@@ -123,6 +131,7 @@ export class SessionInterceptor implements NestInterceptor {
     // Add session info to request
     request.session = session;
     request.sessionId = sessionId;
+    request.sessionID = sessionId;
 
     return next.handle().pipe(
       tap(() => {

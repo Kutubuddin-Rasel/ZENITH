@@ -38,7 +38,7 @@ export class IssueBroadcastAdapter extends IssueBroadcastPort {
     try {
       const boards = await this.boards.findByProject(projectId);
       for (const board of boards) {
-        this.gateway.server.to(`board:${board.id}`).emit(event, payload);
+        await this.gateway.emitAuthorized(`board:${board.id}`, event, payload);
       }
     } catch (e) {
       // Don't fail the request if socket emission fails.

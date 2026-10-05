@@ -1,0 +1,489 @@
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { JwtService } from '@nestjs/jwt';
+import { DataSource } from 'typeorm';
+import Redis from 'ioredis';
+import { createHash, randomUUID } from 'crypto';
+import * as request from 'supertest';
+import { App } from 'supertest/types';
+import { createApplication, seedIdentity } from '../harness/application';
+import { FixtureSocket } from '../harness/socket';
+import { TokenService } from '../../src/auth/services/tokens/token.service';
+import { SessionsService } from '../../src/auth/sessions.service';
+import { UserSession } from '../../src/auth/entities/user-session.entity';
+import { User } from '../../src/users/entities/user.entity';
+import { CACHE_CLIENT_TOKEN } from '../../src/cache/constants/cache.tokens';
+import {
+  ACCOUNT_LOCKOUT_POLICY_TOKEN,
+  IAccountLockoutPolicy,
+  AccessTokenClaims,
+} from '../../src/auth';
+import {
+  Session,
+  SessionStatus,
+} from '../../src/session/entities/session.entity';
+import {
+  SESSION_COMMAND_TOKEN,
+  ISessionCommand,
+  SessionType,
+} from '../../src/session';
+import {
+  INotificationRouter,
+  NOTIFICATION_ROUTER_TOKEN,
+  NotificationType,
+} from '../../src/notifications';
+
+describe('Whole application credential and invalidation matrix', () => {
+  let app: NestExpressApplication;
+  let url: string;
+  let db: DataSource;
+  let identity: Awaited<ReturnType<typeof seedIdentity>>;
+  let token: string;
+  let refresh: string;
+  let claims: AccessTokenClaims;
+  let session: UserSession;
+  let service: TokenService;
+  let redis: Redis;
+  const jwt = new JwtService();
+  const sockets = new Set<FixtureSocket>();
+  const matrix: Record<string, unknown>[] = [];
+  beforeAll(async () => {
+    app = await createApplication({ webSockets: true });
+    await app.listen(0, '127.0.0.1');
+    url = await app.getUrl();
+    db = app.get(DataSource);
+    service = app.get(TokenService);
+    redis = app.get<Redis>(CACHE_CLIENT_TOKEN);
+    identity = await seedIdentity(app, true);
+    const response = await request(app.getHttpServer() as App)
+      .post('/auth/login')
+      .send({ email: identity.user.email, password: identity.password })
+      .expect(201);
+    token = (response.body as { data: { access_token: string } }).data
+      .access_token;
+    const cookies = response.headers['set-cookie'] as unknown as string[];
+    refresh = decodeURIComponent(
+      cookies
+        .find((cookie) => cookie.startsWith('refresh_token='))!
+        .split(';')[0]
+        .slice('refresh_token='.length),
+    );
+    claims = jwt.decode<AccessTokenClaims>(token);
+    session = await db
+      .getRepository(UserSession)
+      .findOneByOrFail({ id: claims.sessionId });
+  });
+  afterEach(async () => {
+    sockets.forEach((socket) => socket.close());
+    sockets.clear();
+    if (redis.status === 'end') await redis.connect();
+    await db.getRepository(User).update(identity.user.id, {
+      isActive: true,
+      passwordVersion: identity.user.passwordVersion,
+      passwordHash: identity.user.passwordHash,
+      organizationId: identity.organization.id,
+    });
+    await db.getRepository(UserSession).save(session);
+    await app
+      .get<IAccountLockoutPolicy>(ACCOUNT_LOCKOUT_POLICY_TOKEN)
+      .clear(identity.user.id);
+  });
+  afterAll(async () => {
+    console.log(JSON.stringify({ securityCredentialMatrix: matrix }));
+    await app?.close();
+  });
+  async function socket(namespace: string, credential = token) {
+    const client = await FixtureSocket.open(url, namespace, credential);
+    sockets.add(client);
+    return client;
+  }
+  const cases = [
+    'valid',
+    'refresh',
+    'pending-2fa',
+    'malformed',
+    'wrong-signature',
+    'expired',
+    'wrong-purpose',
+    'verification',
+    'password-reset',
+    'legacy',
+    'revoked',
+    'foreign-session',
+    'expired-session',
+    'deleted-session',
+    'locked',
+    'password-changed',
+    'organization-changed',
+    'inactive',
+  ];
+  it.each(cases)(
+    'has identical HTTP and WS admission for %s',
+    async (state) => {
+      let credential = token;
+      if (state === 'refresh') credential = refresh;
+      if (state === 'pending-2fa')
+        credential = await service.issueTwoFactorSession(
+          identity.user.id,
+          identity.user.email,
+        );
+      if (state === 'malformed') credential = 'malformed';
+      if (state === 'wrong-signature')
+        credential = jwt.sign({ ...claims }, { secret: 'wrong-b2-key' });
+      if (state === 'expired')
+        credential = jwt.sign(
+          { ...claims, exp: Math.floor(Date.now() / 1000) - 1 },
+          { secret: process.env.JWT_SECRET },
+        );
+      if (['wrong-purpose', 'verification', 'password-reset'].includes(state))
+        credential = jwt.sign(
+          {
+            ...claims,
+            purpose: state === 'password-reset' ? 'password_reset' : state,
+          },
+          { secret: process.env.JWT_SECRET },
+        );
+      if (state === 'legacy')
+        credential = jwt.sign(
+          {
+            userId: identity.user.id,
+            sub: identity.user.id,
+            email: identity.user.email,
+          },
+          { secret: process.env.JWT_SECRET, expiresIn: 900 },
+        );
+      if (state === 'revoked') {
+        credential = jwt.sign(
+          { ...claims, jti: randomUUID() },
+          { secret: process.env.JWT_SECRET },
+        );
+        await service.revoke(
+          jwt.decode<AccessTokenClaims>(credential).jti,
+          claims.exp,
+        );
+      }
+      if (state === 'foreign-session') {
+        const foreign = await seedIdentity(app);
+        const pair = await service.issuePair(foreign.user);
+        credential = jwt.sign(
+          {
+            ...claims,
+            sessionId: jwt.decode<AccessTokenClaims>(pair.access_token)
+              .sessionId,
+          },
+          { secret: process.env.JWT_SECRET },
+        );
+      }
+      if (state === 'expired-session')
+        await db
+          .getRepository(UserSession)
+          .update(session.id, { expiresAt: new Date(0) });
+      if (state === 'deleted-session')
+        await app
+          .get(SessionsService)
+          .revokeSession(session.id, identity.user.id);
+      if (state === 'locked') {
+        const lock = app.get<IAccountLockoutPolicy>(
+          ACCOUNT_LOCKOUT_POLICY_TOKEN,
+        );
+        for (let n = 0; n < lock.getMaxAttempts(); n++)
+          await lock.recordFailure(identity.user.id);
+      }
+      if (state === 'password-changed')
+        await db.getRepository(User).update(identity.user.id, {
+          passwordVersion: claims.passwordVersion + 1,
+        });
+      if (state === 'organization-changed') {
+        const other = await seedIdentity(app);
+        await db
+          .getRepository(User)
+          .update(identity.user.id, { organizationId: other.organization.id });
+      }
+      if (state === 'inactive')
+        await db
+          .getRepository(User)
+          .update(identity.user.id, { isActive: false });
+      const status = state === 'valid' ? 200 : 401;
+      await request(app.getHttpServer() as App)
+        .get('/')
+        .set('Authorization', `Bearer ${credential}`)
+        .expect(status);
+      for (const ns of ['/boards', '/notifications']) {
+        const client = await socket(ns, credential);
+        const result = await client.admission();
+        expect(
+          result.startsWith(`${state === 'valid' ? '40' : '44'}${ns},`),
+        ).toBe(true);
+        if (state === 'valid' && ns === '/boards') {
+          client.event('leaveBoard', { boardId: randomUUID() });
+          await expect(client.received('left')).resolves.toContain('left');
+        }
+        matrix.push({
+          state,
+          http: status,
+          namespace: ns,
+          handshake: state === 'valid' ? 'admitted' : 'rejected',
+        });
+      }
+    },
+  );
+  it.each([
+    'logout',
+    'session-revoke',
+    'password-change',
+    'account-lock',
+    'outage',
+  ])(
+    'rechecks existing WS messages, notification delivery and reconnect after %s',
+    async (state) => {
+      const pair = await service.issuePair(identity.user);
+      const access = pair.access_token;
+      const current = jwt.decode<AccessTokenClaims>(access);
+      const boards = await socket('/boards', access);
+      expect(await boards.admission()).toContain('40/boards,');
+      const notifications = await socket('/notifications', access);
+      expect(await notifications.admission()).toContain('40/notifications,');
+      await notifications.received('authenticated');
+      if (state === 'logout')
+        await request(app.getHttpServer() as App)
+          .post('/auth/logout')
+          .set('Authorization', `Bearer ${access}`)
+          .expect(201);
+      if (state === 'session-revoke')
+        expect(
+          await app
+            .get(SessionsService)
+            .revokeSession(current.sessionId, identity.user.id),
+        ).toBe(true);
+      if (state === 'password-change') {
+        const password = `B2-Only!tiger-glass-4829-${randomUUID()}`;
+        const digest = createHash('sha1')
+          .update(password)
+          .digest('hex')
+          .toUpperCase();
+        // Only the external HTTP response is synthetic. The real breach parser,
+        // password policy, Argon2, CSRF and invalidation pipeline remain active.
+        const breachResponse = jest
+          .spyOn(globalThis, 'fetch')
+          .mockResolvedValue(new Response(`${'0'.repeat(35)}:1\r\n`));
+        const csrf = await request(app.getHttpServer() as App)
+          .get('/auth/csrf-token')
+          .set('Authorization', `Bearer ${access}`)
+          .expect(200);
+        const csrfToken = (csrf.body as { data: { csrfToken: string } }).data
+          .csrfToken;
+        try {
+          await request(app.getHttpServer() as App)
+            .patch(`/users/${identity.user.id}/password`)
+            .set('Authorization', `Bearer ${access}`)
+            .set('X-CSRF-Token', csrfToken)
+            .send({
+              currentPassword: identity.password,
+              newPassword: password,
+              confirmNewPassword: password,
+            })
+            .expect(200);
+          expect(breachResponse).toHaveBeenCalledTimes(1);
+          expect(breachResponse).toHaveBeenCalledWith(
+            `https://api.pwnedpasswords.com/range/${digest.slice(0, 5)}`,
+            expect.objectContaining({ method: 'GET' }),
+          );
+        } finally {
+          breachResponse.mockRestore();
+        }
+        const user = await db
+          .getRepository(User)
+          .findOneByOrFail({ id: identity.user.id });
+        expect(user.passwordVersion).toBe(current.passwordVersion + 1);
+        expect(user.passwordHash).not.toBe(identity.user.passwordHash);
+      }
+      if (state === 'account-lock') {
+        const lock = app.get<IAccountLockoutPolicy>(
+          ACCOUNT_LOCKOUT_POLICY_TOKEN,
+        );
+        for (let n = 0; n < lock.getMaxAttempts(); n++)
+          await lock.recordFailure(identity.user.id);
+      }
+      if (state === 'outage') redis.disconnect();
+      await request(app.getHttpServer() as App)
+        .get('/')
+        .set('Authorization', `Bearer ${access}`)
+        .expect(state === 'outage' ? 503 : 401);
+      boards.event('leaveBoard', { boardId: randomUUID() });
+      await expect(boards.rejected()).resolves.toBeDefined();
+      await app
+        .get<INotificationRouter>(NOTIFICATION_ROUTER_TOKEN)
+        .createMany(
+          [identity.user.id],
+          'must-not-deliver',
+          {},
+          NotificationType.ERROR,
+        );
+      await expect(notifications.rejected()).resolves.toBeDefined();
+      const reconnect = await socket('/boards', access);
+      expect(await reconnect.admission()).toContain('44/boards,');
+      await expect(
+        service.refreshTokens(identity.user.id, pair.refresh_token),
+      ).rejects.toThrow();
+      if (state === 'outage') {
+        await redis.connect();
+        await request(app.getHttpServer() as App)
+          .get('/')
+          .set('Authorization', `Bearer ${access}`)
+          .expect(200);
+      }
+      matrix.push({
+        state,
+        http: 'rejected',
+        messages: 'disconnected',
+        notification: 'disconnected',
+        reconnect: 'rejected',
+        refresh: 'rejected',
+      });
+    },
+  );
+  it('preserves notification authenticate event without admitting anonymous private delivery', async () => {
+    const client = await FixtureSocket.open(url, '/notifications');
+    sockets.add(client);
+    expect(await client.admission()).toContain('40/notifications,');
+    client.event('authenticate', { token });
+    await expect(client.received('authenticated')).resolves.toContain(
+      identity.user.id,
+    );
+    await app
+      .get<INotificationRouter>(NOTIFICATION_ROUTER_TOKEN)
+      .createMany([identity.user.id], 'accepted', {}, NotificationType.ERROR);
+    await expect(client.received('notification')).resolves.toContain(
+      'accepted',
+    );
+  });
+  it('binds supplemental Session-domain IDs and never revives expired/locked/foreign state', async () => {
+    const command = app.get<ISessionCommand>(SESSION_COMMAND_TOKEN);
+    const own = await command.createSession({
+      userId: identity.user.id,
+      organizationId: identity.organization.id,
+      type: SessionType.WEB,
+    });
+    const admitted = await request(app.getHttpServer() as App)
+      .get('/')
+      .set('Authorization', `Bearer ${token}`)
+      .set('x-session-id', own.sessionId)
+      .expect(200);
+    expect(admitted.body).toMatchObject({
+      success: true,
+      data: 'Hello World!',
+    });
+    const other = await seedIdentity(app);
+    const foreign = await command.createSession({
+      userId: other.user.id,
+      type: SessionType.WEB,
+    });
+    await request(app.getHttpServer() as App)
+      .get('/')
+      .set('Authorization', `Bearer ${token}`)
+      .set('x-session-id', foreign.sessionId)
+      .expect(401);
+    for (const patch of [
+      { expiresAt: new Date(0) },
+      { status: SessionStatus.TERMINATED },
+      { status: SessionStatus.SUSPENDED, isLocked: true },
+    ]) {
+      await db
+        .getRepository(Session)
+        .update({ sessionId: own.sessionId }, patch);
+      await request(app.getHttpServer() as App)
+        .get('/')
+        .set('Authorization', `Bearer ${token}`)
+        .set('x-session-id', own.sessionId)
+        .expect(401);
+    }
+  });
+  it('preserves refresh cookie/CSRF response and access purpose through actual registered guards', async () => {
+    const pair = await service.issuePair(identity.user);
+    const csrf = randomUUID();
+    const response = await request(app.getHttpServer() as App)
+      .get('/auth/refresh')
+      .set('Cookie', [
+        `refresh_token=${pair.refresh_token}`,
+        `csrf_token=${csrf}`,
+      ])
+      .set('X-CSRF-Token', csrf)
+      .expect(200);
+    const data = (
+      response.body as { data: { access_token: string; expires_in: number } }
+    ).data;
+    expect(data.expires_in).toBe(900);
+    expect(await service.verifyAccess(data.access_token)).toMatchObject({
+      purpose: 'access',
+      userId: identity.user.id,
+    });
+    expect(response.headers['set-cookie']).toBeDefined();
+    await request(app.getHttpServer() as App)
+      .get('/auth/refresh')
+      .set('Cookie', [
+        `refresh_token=${pair.refresh_token}`,
+        `csrf_token=${csrf}`,
+      ])
+      .set('X-CSRF-Token', csrf)
+      .expect(403);
+  });
+
+  it('does not claim successful logout after a real Redis write denial; recovery admits the unrevoked credential', async () => {
+    const pair = await service.issuePair(identity.user);
+    const aclUser = `b2logout${randomUUID().replaceAll('-', '')}`;
+    const { fixtureUrl } = await import('../harness/dependencies');
+    const admin = new Redis(fixtureUrl('TEST_REDIS_URL').toString());
+    await new Promise<void>((resolve) => admin.once('ready', resolve));
+    await admin.acl(
+      'SETUSER',
+      aclUser,
+      'on',
+      '>synthetic-b2-only',
+      '~*',
+      '+get',
+      '+ping',
+      '+select',
+      '+info',
+      '+client',
+    );
+    try {
+      await redis.auth(aclUser, 'synthetic-b2-only');
+      const response = await request(app.getHttpServer() as App)
+        .post('/auth/logout')
+        .set('Authorization', `Bearer ${pair.access_token}`)
+        .expect(503);
+      expect(response.body).toHaveProperty('statusCode', 503);
+      expect(response.headers['set-cookie']).toBeUndefined();
+    } finally {
+      await redis.auth(
+        'default',
+        decodeURIComponent(fixtureUrl('TEST_REDIS_URL').password),
+      );
+      await admin.acl('DELUSER', aclUser);
+      await admin.quit();
+    }
+    await request(app.getHttpServer() as App)
+      .get('/')
+      .set('Authorization', `Bearer ${pair.access_token}`)
+      .expect(200);
+    matrix.push({
+      state: 'logout-write-denied',
+      response: 503,
+      afterRecovery: 'unrevoked valid credential admitted',
+    });
+  });
+
+  it('rotates exact refresh credentials with at most one competing winner and detects reuse', async () => {
+    const pair = await service.issuePair(identity.user);
+    const results = await Promise.allSettled([
+      service.refreshTokens(identity.user.id, pair.refresh_token),
+      service.refreshTokens(identity.user.id, pair.refresh_token),
+    ]);
+    expect(
+      results.filter((result) => result.status === 'fulfilled').length,
+    ).toBeLessThanOrEqual(1);
+    expect(results.some((result) => result.status === 'rejected')).toBe(true);
+    await expect(
+      service.refreshTokens(identity.user.id, pair.refresh_token),
+    ).rejects.toThrow();
+  });
+});

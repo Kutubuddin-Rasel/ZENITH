@@ -6,6 +6,7 @@ import { cacheConfig } from './config/cache.config';
 import { redisConfig, RedisConfig } from './config/redis.config';
 import {
   CACHE_CLIENT_TOKEN,
+  SECURITY_STORE_TOKEN,
   CACHE_COUNTER_TOKEN,
   CACHE_HEALTH_TOKEN,
   CACHE_INVALIDATOR_TOKEN,
@@ -23,6 +24,7 @@ import { RedisCacheList } from './providers/redis-cache-list.provider';
 import { RedisCacheSortedSet } from './providers/redis-cache-sorted-set.provider';
 import { RedisCacheStore } from './providers/redis-cache-store.provider';
 import { RedisConnectionLifecycle } from './providers/redis-connection.lifecycle';
+import { RedisSecurityStore } from './providers/redis-security-store.provider';
 import { CacheTtlService } from './cache-ttl.service';
 
 /**
@@ -68,6 +70,8 @@ import { CacheTtlService } from './cache-ttl.service';
       inject: [ConfigService],
     },
 
+    { provide: SECURITY_STORE_TOKEN, useClass: RedisSecurityStore },
+
     // Segregated contract → concrete provider bindings.
     { provide: CACHE_STORE_TOKEN, useClass: RedisCacheStore },
     { provide: CACHE_INVALIDATOR_TOKEN, useClass: RedisCacheInvalidator },
@@ -80,6 +84,7 @@ import { CacheTtlService } from './cache-ttl.service';
     CacheTtlService,
   ],
   exports: [
+    SECURITY_STORE_TOKEN,
     CACHE_STORE_TOKEN,
     CACHE_INVALIDATOR_TOKEN,
     CACHE_LIST_TOKEN,

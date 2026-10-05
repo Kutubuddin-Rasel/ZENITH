@@ -80,8 +80,8 @@ export class RedisIoAdapter extends IoAdapter {
       connectionStateRecovery: {
         // How long to keep the session data
         maxDisconnectionDuration: 2 * 60 * 1000, // 2 minutes
-        // Skip middlewares on recovery
-        skipMiddlewares: true,
+        // Recovery must recheck current credential/session/security state.
+        skipMiddlewares: false,
       },
       // Ping configuration for connection health
       pingTimeout: 20000,
@@ -99,11 +99,12 @@ export class RedisIoAdapter extends IoAdapter {
     return server;
   }
 
-  async close(): Promise<void> {
-    if (this.pubClient) {
+  async close(server?: Server): Promise<void> {
+    if (server) await super.close(server);
+    if (this.pubClient?.isOpen) {
       await this.pubClient.quit();
     }
-    if (this.subClient) {
+    if (this.subClient?.isOpen) {
       await this.subClient.quit();
     }
     this.logger.log('Redis WebSocket adapter disconnected');

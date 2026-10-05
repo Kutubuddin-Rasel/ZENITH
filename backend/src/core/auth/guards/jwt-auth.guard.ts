@@ -1,30 +1,71 @@
-import { ExecutionContext, Injectable } from '@nestjs/common';
+import {
+  ExecutionContext,
+  Inject,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import {
+  SESSION_QUERY_TOKEN,
+  ISessionQuery,
+  SessionStatus,
+} from '../../../session';
+import { AccessTokenClaims } from '../../../auth';
 
-/**
- * JwtAuthGuard - Cookie-Only Authentication
- *
- * Uses jwt-cookie strategy (HttpOnly cookie)
- * Bearer token support has been deprecated as frontend is fully migrated
- *
- * This guard is registered as a global APP_GUARD in AuthCoreModule.
- */
+/** Registered bearer access strategy; optional enterprise session IDs are bound to it. */
 @Injectable()
-export class JwtAuthGuard extends AuthGuard('jwt-cookie') {
-  constructor(private reflector: Reflector) {
+export class JwtAuthGuard extends AuthGuard('jwt') {
+  constructor(
+    private readonly reflector: Reflector,
+    @Inject(SESSION_QUERY_TOKEN) private readonly sessions: ISessionQuery,
+  ) {
     super();
   }
 
-  canActivate(context: ExecutionContext) {
-    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    if (isPublic) {
+  async canActivate(context: ExecutionContext) {
+    if (context.getType() !== 'http') return true;
+    if (
+      this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ])
+    )
       return true;
+    const authenticated = await super.canActivate(context);
+    if (!authenticated) return false;
+    const req = context.switchToHttp().getRequest<{
+      user: AccessTokenClaims;
+      sessionID?: string;
+      sessionId?: string;
+      headers: Record<string, string | string[] | undefined>;
+      cookies?: { sessionId?: unknown };
+      query?: { sessionId?: unknown };
+    }>();
+    const id =
+      req.headers['x-session-id'] ??
+      req.cookies?.sessionId ??
+      req.query?.sessionId;
+    if (id !== undefined) {
+      if (typeof id !== 'string' || !id || id.length > 512)
+        throw new UnauthorizedException('Invalid session');
+      const session = await this.sessions.getSession(id);
+      if (
+        !session ||
+        session.userId !== req.user.userId ||
+        session.status !== SessionStatus.ACTIVE ||
+        session.isLocked ||
+        session.expiresAt.getTime() <= Date.now() ||
+        (session.user?.organizationId ?? undefined) !==
+          req.user.organizationId ||
+        session.user?.passwordVersion !== req.user.passwordVersion
+      ) {
+        throw new UnauthorizedException('Invalid session');
+      }
+      req.sessionID = id;
+      req.sessionId = id;
     }
-    return super.canActivate(context);
+    return true;
   }
 }

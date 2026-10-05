@@ -7,13 +7,16 @@ import { join } from 'path';
 import { randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
+import { RedisIoAdapter } from '../../src/common/adapters/redis-io.adapter';
 import { configureApplication } from '../../src/configure-application';
 import { Organization } from '../../src/organizations/entities/organization.entity';
 import { User } from '../../src/users/entities/user.entity';
 import { PasswordService } from '../../src/auth/services/password.service';
 import { fixtureUrl, requirePostgres, requireRedis } from './dependencies';
 
-export async function createApplication(): Promise<NestExpressApplication> {
+export async function createApplication(
+  features: { webSockets?: boolean } = {},
+): Promise<NestExpressApplication> {
   const database = fixtureUrl('TEST_DATABASE_URL');
   const redis = fixtureUrl('TEST_REDIS_URL');
   // Existing configuration loaders read .env. Never load an owner's ambient
@@ -50,6 +53,7 @@ export async function createApplication(): Promise<NestExpressApplication> {
     dropSchema: false,
   } as DataSourceOptions);
   let app: NestExpressApplication | undefined;
+  let adapter: RedisIoAdapter | undefined;
   try {
     const module = await Test.createTestingModule({ imports: [AppModule] })
       // Actual PostgreSQL DataSource, not a fake repository or security control.
@@ -59,11 +63,17 @@ export async function createApplication(): Promise<NestExpressApplication> {
       .compile();
     app = module.createNestApplication<NestExpressApplication>();
     configureApplication(app);
+    if (features.webSockets) {
+      adapter = new RedisIoAdapter(app, module.get(ConfigService));
+      await adapter.connectToRedis();
+      app.useWebSocketAdapter(adapter);
+    }
     await app.init();
     return app;
   } catch (error) {
     try {
       await app?.close();
+      if (!app && adapter) await adapter.close();
     } finally {
       if (db.isInitialized) await db.destroy();
     }

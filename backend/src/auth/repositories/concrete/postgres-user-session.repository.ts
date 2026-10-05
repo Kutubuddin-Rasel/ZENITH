@@ -29,6 +29,24 @@ export class PostgresUserSessionRepository implements UserSessionRepository {
     await this.repo.update({ tokenHash }, { lastUsedAt });
   }
 
+  findById(id: string): Promise<UserSession | null> {
+    return this.repo.findOne({ where: { id } });
+  }
+
+  async rotateTokenHash(
+    id: string,
+    userId: string,
+    previousHash: string,
+    nextHash: string,
+    expiresAt: Date,
+  ): Promise<boolean> {
+    const result = await this.repo.update(
+      { id, userId, tokenHash: previousHash },
+      { tokenHash: nextHash, expiresAt, lastUsedAt: new Date() },
+    );
+    return result.affected === 1;
+  }
+
   findByTokenHash(tokenHash: string): Promise<UserSession | null> {
     return this.repo.findOne({ where: { tokenHash } });
   }
@@ -47,6 +65,7 @@ export class PostgresUserSessionRepository implements UserSessionRepository {
         'createdAt',
         'lastUsedAt',
         'tokenHash',
+        'expiresAt',
       ],
     });
   }

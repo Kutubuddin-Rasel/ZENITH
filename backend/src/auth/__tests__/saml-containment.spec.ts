@@ -17,6 +17,8 @@ import {
   SAML_IDENTITY_PROVISIONER_TOKEN,
   SAML_STRATEGY_FACTORY_TOKEN,
   TOKEN_ISSUER_TOKEN,
+  TOKEN_VERIFIER_TOKEN,
+  ACCOUNT_LOCKOUT_POLICY_TOKEN,
 } from '../constants/auth.tokens';
 import {
   ISAMLIdentityProvisioner,
@@ -29,6 +31,9 @@ import { SAMLIdentityProvisioner } from '../services/strategies/saml/saml-identi
 import { SAMLStrategyFactory } from '../services/strategies/saml/saml-strategy.factory';
 import { JwtStrategy } from '../strategies/jwt.strategy';
 import { TokenBlacklistService } from '../services/token-blacklist.service';
+import { TokenService } from '../services/tokens/token.service';
+import { SessionsService } from '../sessions.service';
+import { UserSessionRepository } from '../repositories/abstract/user-session.repository.abstract';
 
 const privateCanary = 'synthetic-private-key-B1-canary';
 let user: User;
@@ -68,6 +73,24 @@ const profile: SAMLProfile = {
   imports: [PassportModule, JwtModule.register({ secret: 'B1-synthetic-jwt' })],
   providers: [
     JwtStrategy,
+    TokenService,
+    SessionsService,
+    { provide: TOKEN_VERIFIER_TOKEN, useExisting: TokenService },
+    {
+      provide: ACCOUNT_LOCKOUT_POLICY_TOKEN,
+      useValue: { isLocked: () => Promise.resolve(false) },
+    },
+    {
+      provide: UserSessionRepository,
+      useValue: {
+        findById: () =>
+          Promise.resolve({
+            id: 'B1-session',
+            userId: user.id,
+            expiresAt: new Date(Date.now() + 3600000),
+          }),
+      },
+    },
     {
       provide: ConfigService,
       useValue: new ConfigService({ JWT_SECRET: 'B1-synthetic-jwt' }),
@@ -128,6 +151,7 @@ describe('SAML containment (registered module and bounded HTTP)', () => {
       organizationId: 'org-A',
       isSuperAdmin: false,
       isActive: true,
+      passwordVersion: 1,
     });
     config = Object.assign(new SAMLConfig(), {
       id: 'config-B',
@@ -329,14 +353,20 @@ describe('SAML containment (registered module and bounded HTTP)', () => {
       user.organizationId = organizationId;
       user.isSuperAdmin = isSuperAdmin;
       const before = structuredClone(user);
-      const token = jwt.sign({
-        userId: user.id,
-        email: user.email,
-        organizationId,
-        isSuperAdmin,
-        jti: 'B1-fixture-access',
-        passwordVersion: 1,
-      });
+      const token = jwt.sign(
+        {
+          userId: user.id,
+          name: user.name,
+          purpose: 'access',
+          sessionId: 'B1-session',
+          email: user.email,
+          organizationId,
+          isSuperAdmin,
+          jti: 'B1-fixture-access',
+          passwordVersion: 1,
+        },
+        { expiresIn: 900 },
+      );
       for (const [method, path] of configRoutes) {
         const response = await configRequest(method, path)
           .set('Authorization', `Bearer ${token}`)

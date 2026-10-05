@@ -45,9 +45,12 @@ export class SessionsController {
    */
   @Get()
   async listSessions(@Request() req: AuthRequest) {
+    const current = req.user.sessionId
+      ? await this.sessionsService.findById(req.user.sessionId)
+      : null;
     const sessions = await this.sessionsService.listUserSessions(
       req.user.userId,
-      req.user.currentTokenHash,
+      current?.tokenHash,
     );
 
     return {

@@ -1,6 +1,7 @@
 import { Module, Global } from '@nestjs/common';
-import { JwtModule } from '@nestjs/jwt';
-import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ConfigModule } from '@nestjs/config';
+import { AuthTokensModule } from '../auth/modules/auth-tokens.module';
+import { WsAuthenticator } from './services/ws-authenticator.service';
 import { BoardsModule } from '../boards/boards.module';
 import { BoardGateway } from './board.gateway';
 import { WsSessionStore } from './ws-session.store';
@@ -30,21 +31,10 @@ import { CacheModule } from '../cache/cache.module';
  */
 @Global()
 @Module({
-  imports: [
-    ConfigModule,
-    BoardsModule,
-    JwtModule.registerAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: (cfg: ConfigService) => ({
-        secret: cfg.get<string>('JWT_SECRET'),
-        signOptions: { expiresIn: '1h' },
-      }),
-    }),
-    CacheModule,
-  ],
+  imports: [ConfigModule, BoardsModule, AuthTokensModule, CacheModule],
   providers: [
     BoardGateway,
+    WsAuthenticator,
     WsSessionStore,
     WsJwtGuard,
     WsExceptionFilter,

@@ -1,5 +1,6 @@
 // src/gateways/interfaces/gateways.interfaces.ts
 import { Socket } from 'socket.io';
+import { AccessTokenClaims } from '../../auth';
 
 // ============================================================================
 // GATEWAYS MODULE — ISP CONTRACTS
@@ -16,7 +17,7 @@ import { Socket } from 'socket.io';
  * is ever read from client-supplied message bodies — that is the whole point of
  * authenticating at connection time rather than per message.
  */
-export interface SocketUser {
+export interface SocketUser extends AccessTokenClaims {
   id: string;
   email: string;
   roles: string[];

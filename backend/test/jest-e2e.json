@@ -13,6 +13,7 @@
   "testMatch": [
     "<rootDir>/test/app.e2e-spec.ts",
     "<rootDir>/test/e2e/integration-creation.e2e.spec.ts",
-    "<rootDir>/test/e2e/oauth-flow.e2e.spec.ts"
+    "<rootDir>/test/e2e/oauth-flow.e2e.spec.ts",
+    "<rootDir>/test/e2e/credential-invalidation.e2e.spec.ts"
   ]
 }

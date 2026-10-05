@@ -1,7 +1,14 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { JwtService } from '@nestjs/jwt';
+import { JwtModule, JwtService } from '@nestjs/jwt';
+import { AuthTokensModule } from '../../auth/modules/auth-tokens.module';
+import { TokenService } from '../../auth/services/tokens/token.service';
+import { TokenBlacklistService } from '../../auth/services/token-blacklist.service';
+import { SessionsService } from '../../auth/sessions.service';
+import { UserSessionRepository } from '../../auth/repositories/abstract/user-session.repository.abstract';
+import { UsersService } from '../../users/users.service';
+import { ACCOUNT_LOCKOUT_POLICY_TOKEN, TOKEN_VERIFIER_TOKEN } from '../../auth';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { AuditLogsService } from '../../audit/audit-logs.service';
@@ -166,9 +173,59 @@ describe('Boards / Gateways provider composition and room authorization', () => 
     })
     class CacheFixtureModule {}
 
+    @Module({
+      imports: [JwtModule.register({ secret })],
+      providers: [
+        TokenService,
+        SessionsService,
+        { provide: TOKEN_VERIFIER_TOKEN, useExisting: TokenService },
+        {
+          provide: ConfigService,
+          useValue: new ConfigService({ JWT_SECRET: secret }),
+        },
+        {
+          provide: UsersService,
+          useValue: {
+            findOneById: (id: string) =>
+              Promise.resolve({
+                id,
+                email: 'member@example.test',
+                name: 'Member',
+                isActive: true,
+                isSuperAdmin: false,
+                passwordVersion: 1,
+              }),
+          },
+        },
+        {
+          provide: UserSessionRepository,
+          useValue: {
+            findById: () =>
+              Promise.resolve({
+                id: 'board-session',
+                userId: 'member-a',
+                expiresAt: new Date(Date.now() + 3600000),
+              }),
+          },
+        },
+        {
+          provide: TokenBlacklistService,
+          useValue: { isBlacklisted: () => Promise.resolve(false) },
+        },
+        {
+          provide: ACCOUNT_LOCKOUT_POLICY_TOKEN,
+          useValue: { isLocked: () => Promise.resolve(false) },
+        },
+      ],
+      exports: [TOKEN_VERIFIER_TOKEN, JwtModule],
+    })
+    class TokensFixtureModule {}
+
     module = await Test.createTestingModule({
       imports: [PersistenceFixtureModule, GatewaysModule],
     })
+      .overrideModule(AuthTokensModule)
+      .useModule(TokensFixtureModule)
       .overrideModule(WorkflowsModule)
       .useModule(WorkflowFixtureModule)
       .overrideModule(CacheModule)
@@ -235,9 +292,19 @@ describe('Boards / Gateways provider composition and room authorization', () => 
       await sessions.trackRoom('member-a', 'board:board-b');
       await sessions.trackRoom('member-a', 'board:missing');
       if (removed) memberships.delete('project-org-a:member-a');
-      const token = module
-        .get(JwtService)
-        .sign({ sub: 'member-a', email: 'member@example.test' });
+      const token = module.get(JwtService).sign(
+        {
+          userId: 'member-a',
+          email: 'member@example.test',
+          name: 'Member',
+          isSuperAdmin: false,
+          purpose: 'access',
+          sessionId: 'board-session',
+          passwordVersion: 1,
+          jti: 'board-jti',
+        },
+        { expiresIn: 900 },
+      );
       const { client, transport } = socket('untrusted', token);
       await gateway.handleConnection(client);
       expect(transport.disconnect).not.toHaveBeenCalled();

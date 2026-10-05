@@ -1,4 +1,6 @@
 export interface JwtRequestUser {
+  purpose?: 'access' | 'refresh';
+  sessionId?: string;
   userId: string;
   email: string;
   isSuperAdmin: boolean;

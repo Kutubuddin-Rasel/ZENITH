@@ -716,6 +716,18 @@ Accepted.
 
 ---
 
+### D-25 — No legacy token/session compatibility window (2026-10-05)
+
+Owner decision: the project has never had users or a deployed user session
+estate. Existing development credentials/sessions have no compatibility
+guarantee. Malformed, wrong-purpose, unverifiable, expired, revoked, obsolete or
+incompatible credentials must be rejected and the client must reauthenticate.
+Development sessions may be invalidated. No legacy JWT acceptance, dual-token
+period, claim fallback or migration window. Reopen only upon authoritative
+evidence of a deployed user/session estate.
+
+---
+
 ## 27. Architecture review questions
 
 Before approving a non-trivial backend design, ask:

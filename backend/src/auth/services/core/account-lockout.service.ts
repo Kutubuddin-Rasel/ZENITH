@@ -1,16 +1,14 @@
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ClsService } from 'nestjs-cls';
 import { v4 as uuidv4 } from 'uuid';
 
-import {
-  CACHE_COUNTER_TOKEN,
-  CACHE_STORE_TOKEN,
-} from '../../../cache/constants/cache.tokens';
-import {
-  ICacheCounter,
-  ICacheStore,
-} from '../../../cache/interfaces/cache.interfaces';
+import { SECURITY_STORE_TOKEN } from '../../../cache/constants/cache.tokens';
+import { ISecurityStore } from '../../../cache/interfaces/cache.interfaces';
 import { AuditLogsService } from '../../../audit/audit-logs.service';
 import { AuthConfig } from '../../../config/auth.config';
 import { IAccountLockoutPolicy } from '../../interfaces/core.interfaces';
@@ -31,8 +29,7 @@ const LOCKOUT_COUNT_TTL_SECONDS = 86400;
 export class AccountLockoutService implements IAccountLockoutPolicy {
   constructor(
     private readonly configService: ConfigService,
-    @Inject(CACHE_COUNTER_TOKEN) private readonly cacheCounter: ICacheCounter,
-    @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
+    @Inject(SECURITY_STORE_TOKEN) private readonly cacheStore: ISecurityStore,
     private readonly auditLogsService: AuditLogsService,
     private readonly cls: ClsService,
   ) {}
@@ -41,23 +38,27 @@ export class AccountLockoutService implements IAccountLockoutPolicy {
     const attempts = await this.cacheStore.get<number>(LOCKOUT_KEY(userId), {
       namespace: NAMESPACE,
     });
-    return (attempts || 0) >= this.getMaxAttempts();
+    if (attempts !== null && (!Number.isSafeInteger(attempts) || attempts < 0))
+      throw new ServiceUnavailableException('Security state unavailable');
+    return (attempts ?? 0) >= this.getMaxAttempts();
   }
 
   async recordFailure(userId: string): Promise<number> {
     const lockoutCount =
       (await this.cacheStore.get<number>(LOCKOUT_COUNT_KEY(userId), {
         namespace: NAMESPACE,
-      })) || 0;
+      })) ?? 0;
 
+    if (!Number.isSafeInteger(lockoutCount) || lockoutCount < 0)
+      throw new ServiceUnavailableException('Security state unavailable');
     const ttl = this.getLockoutTtlForCount(lockoutCount);
-    const attempts = await this.cacheCounter.incr(LOCKOUT_KEY(userId), {
+    const attempts = await this.cacheStore.incr(LOCKOUT_KEY(userId), {
       ttl,
       namespace: NAMESPACE,
     });
 
     if (attempts >= this.getMaxAttempts()) {
-      await this.cacheCounter.incr(LOCKOUT_COUNT_KEY(userId), {
+      await this.cacheStore.incr(LOCKOUT_COUNT_KEY(userId), {
         ttl: LOCKOUT_COUNT_TTL_SECONDS,
         namespace: NAMESPACE,
       });

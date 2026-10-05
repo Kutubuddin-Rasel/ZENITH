@@ -3,11 +3,15 @@
     "test/integrations/github-integration.integration.spec.ts",
     "test/integrations/slack-integration.integration.spec.ts"
   ],
-  "integration": ["test/tenant-isolation.e2e-spec.ts"],
+  "integration": [
+    "test/tenant-isolation.e2e-spec.ts",
+    "test/integration/security-store.integration.spec.ts"
+  ],
   "e2e": [
     "test/app.e2e-spec.ts",
     "test/e2e/integration-creation.e2e.spec.ts",
-    "test/e2e/oauth-flow.e2e.spec.ts"
+    "test/e2e/oauth-flow.e2e.spec.ts",
+    "test/e2e/credential-invalidation.e2e.spec.ts"
   ],
   "excluded": {
     "src/access-control/access-control.service.spec.ts.todo": "Legacy non-executable candidate; P0-C3/P7 owner.",

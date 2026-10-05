@@ -44,7 +44,7 @@ export class UserPasswordController {
   async changePassword(
     @Param('id') id: string,
     @Body() dto: ChangePasswordDto,
-    @Request() req: AuthenticatedRequest,
+    @Request() req: AuthenticatedRequest & { user: { sessionId: string } },
   ): Promise<ChangePasswordResult> {
     if (req.user.userId !== id && !req.user.isSuperAdmin) {
       throw new ForbiddenException('You can only change your own password');
@@ -53,7 +53,7 @@ export class UserPasswordController {
       id,
       dto,
       req.user.isSuperAdmin,
-      req.sessionID,
+      req.user.userId === id ? req.user.sessionId : undefined,
     );
   }
 }

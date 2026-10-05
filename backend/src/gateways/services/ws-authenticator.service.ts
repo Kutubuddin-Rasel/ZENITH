@@ -1,7 +1,6 @@
 // src/gateways/services/ws-authenticator.service.ts
-import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
+import { Inject, Injectable } from '@nestjs/common';
+import { ITokenVerifier, TOKEN_VERIFIER_TOKEN } from '../../auth';
 import { Socket } from 'socket.io';
 import {
   IWsAuthenticator,
@@ -9,21 +8,6 @@ import {
   WsAuthError,
   WsAuthFailureReason,
 } from '../interfaces/gateways.interfaces';
-
-/**
- * JWT payload as it arrives off the wire.
- *
- * Deliberately module-private: it is a transport detail. The rest of the
- * module only ever sees `SocketUser`, so a claim rename cannot ripple past
- * this file.
- */
-interface JwtPayload {
-  sub: string;
-  email: string;
-  roles?: string[];
-  iat?: number;
-  exp?: number;
-}
 
 /**
  * WsAuthenticator
@@ -45,50 +29,25 @@ interface JwtPayload {
 @Injectable()
 export class WsAuthenticator implements IWsAuthenticator {
   constructor(
-    private readonly jwtService: JwtService,
-    private readonly configService: ConfigService,
+    @Inject(TOKEN_VERIFIER_TOKEN) private readonly verifier: ITokenVerifier,
   ) {}
 
   async verify(token: string): Promise<SocketUser> {
-    if (!token) {
-      throw new WsAuthError('NoTokenProvided');
-    }
-
-    const secret = this.configService.get<string>('JWT_SECRET');
-    if (!secret) {
-      // Config error, not a client error. Distinct reason so it is greppable
-      // in logs — this one means "page someone", not "someone probed us".
-      throw new WsAuthError('JwtSecretNotConfigured');
-    }
-
-    let payload: JwtPayload;
+    if (!token) throw new WsAuthError('NoTokenProvided');
     try {
-      payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
-        secret,
-      });
-    } catch (err: unknown) {
-      throw new WsAuthError(categorizeJwtError(err));
+      const claims = await this.verifier.verifyAccess(token);
+      return { ...claims, id: claims.userId, roles: [] };
+    } catch {
+      throw new WsAuthError('InvalidToken');
     }
-
-    if (!payload.sub || !payload.email) {
-      throw new WsAuthError('InvalidPayloadStructure');
-    }
-
-    return {
-      id: payload.sub,
-      email: payload.email,
-      roles: payload.roles ?? [],
-    };
   }
 
   /**
    * Extract the bearer token from a handshake.
    * Priority: `auth.token` (the socket.io idiom) → `Authorization` header.
    *
-   * SECURITY: query parameters are NOT accepted. The deleted `WsJwtGuard` did
-   * accept them (`handshake.query.token`), which meant a valid JWT could end
-   * up written verbatim into proxy access logs, load-balancer logs and browser
-   * history. Handshake auth and headers do not have that property.
+   * Query parameters are not accepted. The former unmounted guard accepted
+   * them, exposing credentials to URL logging; the active gateway did not.
    */
   extractToken(client: Socket): string | undefined {
     const authToken: unknown = client.handshake.auth?.token;

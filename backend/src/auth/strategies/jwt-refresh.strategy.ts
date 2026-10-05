@@ -1,16 +1,11 @@
-import { Injectable, ForbiddenException } from '@nestjs/common';
+import { Inject, Injectable, ForbiddenException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
 
-interface JwtPayload {
-  userId: string;
-  email: string;
-  isSuperAdmin: boolean;
-  name: string;
-  organizationId?: string;
-}
+import { TOKEN_VERIFIER_TOKEN } from '../constants/auth.tokens';
+import { ITokenVerifier } from '../interfaces/token.interfaces';
 
 /**
  * JWT Refresh Strategy - Modern SPA Pattern
@@ -30,7 +25,10 @@ export class JwtRefreshStrategy extends PassportStrategy(
   Strategy,
   'jwt-refresh',
 ) {
-  constructor(cfg: ConfigService) {
+  constructor(
+    cfg: ConfigService,
+    @Inject(TOKEN_VERIFIER_TOKEN) private readonly verifier: ITokenVerifier,
+  ) {
     // SECURITY: Must throw if secret not configured - no fallbacks allowed
     const refreshSecret = cfg.getOrThrow<string>('JWT_REFRESH_SECRET');
 
@@ -45,11 +43,12 @@ export class JwtRefreshStrategy extends PassportStrategy(
         },
       ]),
       secretOrKey: refreshSecret,
+      algorithms: ['HS256'],
       passReqToCallback: true,
     });
   }
 
-  validate(req: Request, payload: JwtPayload) {
+  async validate(req: Request) {
     // Extract the raw refresh token from cookie for rotation/reuse detection
     const cookies = req.cookies as
       | Record<string, string | undefined>
@@ -64,7 +63,7 @@ export class JwtRefreshStrategy extends PassportStrategy(
     // This strategy just validates the JWT and extracts the token
 
     return {
-      ...payload,
+      ...(await this.verifier.verifyRefresh(refreshToken)),
       refreshToken,
     };
   }

@@ -70,8 +70,6 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     // LocalStrategy attaches the validated user to req.user
-    const result = await this.loginCoordinator.login(req.user);
-
     // Check if user has 2FA enabled
     const has2FA = await this.twoFactorSecretStore.isEnabled(req.user.id);
 
@@ -90,6 +88,8 @@ export class AuthController {
         message: 'Please provide your 2FA token to complete login',
       };
     }
+
+    const result = await this.loginCoordinator.login(req.user);
 
     // Set refresh token cookie (access token returned in body only)
     this.cookieService.setRefreshTokenCookie(res, result.refresh_token);
@@ -204,6 +204,7 @@ export class AuthController {
     return req.user;
   }
 
+  @Public()
   @UseGuards(JwtRefreshAuthGuard, CsrfGuard)
   @Get('refresh')
   async refreshTokens(
@@ -227,13 +228,16 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Post('logout')
   async logout(
-    @Request() req: { user: { userId: string; jti?: string; exp?: number } },
+    @Request()
+    req: {
+      user: { userId: string; jti: string; exp: number; sessionId: string };
+    },
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { userId, jti, exp } = req.user;
+    const { userId, jti, exp, sessionId } = req.user;
 
-    // Logout with token blacklisting (if JTI available)
-    await this.loginCoordinator.logout(userId, jti, exp);
+    // Invalidate the validated current access credential and linked Auth session.
+    await this.loginCoordinator.logout(userId, jti, exp, sessionId);
 
     // Clear HttpOnly Cookies on logout
     this.cookieService.clearAuthCookies(res);

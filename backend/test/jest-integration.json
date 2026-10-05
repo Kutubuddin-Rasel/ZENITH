@@ -9,5 +9,9 @@
     "^src/(.*)$": "<rootDir>/src/$1"
   },
   "setupFilesAfterEnv": ["<rootDir>/test/harness/assertions.ts"],
-  "testMatch": ["<rootDir>/test/tenant-isolation.e2e-spec.ts"]
+  "testMatch": [
+    "<rootDir>/test/tenant-isolation.e2e-spec.ts",
+    "<rootDir>/test/integration/security-store.integration.spec.ts"
+  ],
+  "testTimeout": 30000
 }

@@ -27,10 +27,12 @@ export interface AccessTokenClaims {
   readonly isSuperAdmin: boolean;
   readonly name: string;
   readonly organizationId?: string;
-  readonly passwordVersion?: number;
-  readonly jti?: string;
-  readonly iat?: number;
-  readonly exp?: number;
+  readonly purpose: 'access' | 'refresh';
+  readonly sessionId: string;
+  readonly passwordVersion: number;
+  readonly jti: string;
+  readonly iat: number;
+  readonly exp: number;
 }
 
 /** Decoded payload of the short-lived 2FA-step token (5-min TTL). */
@@ -38,8 +40,8 @@ export interface TwoFactorSessionClaims {
   readonly userId: string;
   readonly email: string;
   readonly purpose: '2fa_verification';
-  readonly iat?: number;
-  readonly exp?: number;
+  readonly iat: number;
+  readonly exp: number;
 }
 
 /**
@@ -57,10 +59,12 @@ export interface ITokenIssuer {
 }
 
 /**
- * Decodes and validates JWT signatures + expiry. Implementations MUST throw
- * `UnauthorizedException` on any failure mode (signature, expiry, malformed).
+ * Validates signatures, purpose, expiry and current identity/session state.
+ * Invalid credentials reject with 401; unavailable security state rejects with 503.
  */
 export interface ITokenVerifier {
+  /** Validate a signature-verified Passport payload against current state. */
+  validateAccessClaims(payload: unknown): Promise<AccessTokenClaims>;
   verifyAccess(token: string): Promise<AccessTokenClaims>;
   verifyRefresh(token: string): Promise<AccessTokenClaims>;
   verifyTwoFactorSession(token: string): Promise<TwoFactorSessionClaims>;

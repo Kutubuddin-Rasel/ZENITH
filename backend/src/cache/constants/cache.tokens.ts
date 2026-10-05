@@ -27,3 +27,7 @@ export const CACHE_SORTED_SET_TOKEN: unique symbol = Symbol(
 export const ENTITY_CACHE_TOKEN: unique symbol = Symbol('ENTITY_CACHE_TOKEN');
 export const CACHE_SERVICE_TOKEN: unique symbol = Symbol('CACHE_SERVICE_TOKEN');
 export const CACHE_CLIENT_TOKEN: unique symbol = Symbol('CACHE_CLIENT_TOKEN');
+
+export const SECURITY_STORE_TOKEN: unique symbol = Symbol(
+  'SECURITY_STORE_TOKEN',
+);

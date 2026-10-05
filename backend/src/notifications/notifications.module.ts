@@ -5,8 +5,8 @@ import { NotificationsController } from './notifications.controller';
 import { BriefingService } from './services/briefing.service';
 import { DailyDigestProcessor } from './processors/daily-digest.processor';
 import { NotificationsConsumer } from './processors/notifications.consumer';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { JwtModule } from '@nestjs/jwt';
+import { ConfigModule } from '@nestjs/config';
+import { AuthTokensModule } from '../auth/modules/auth-tokens.module';
 // REMOVED: UsersModule - using UsersCoreModule (global) for UsersService
 import { NotificationsGateway } from './notifications.gateway';
 import { NotificationsListener } from './notifications.listener';
@@ -52,14 +52,7 @@ import {
   imports: [
     TypeOrmModule.forFeature([Notification]),
     ConfigModule,
-    // Gateway verification needs a configured JwtService, not only global guards.
-    JwtModule.registerAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_SECRET'),
-      }),
-    }),
+    AuthTokensModule,
     CacheModule,
     EmailModule,
     ScheduleModule.forRoot(),

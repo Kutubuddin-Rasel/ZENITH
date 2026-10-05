@@ -6,22 +6,33 @@ import {
   OnGatewayDisconnect,
   OnGatewayInit,
 } from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { Logger } from '@nestjs/common';
+import { Server, Socket, DefaultEventsMap } from 'socket.io';
+import { Inject, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
+import {
+  AccessTokenClaims,
+  ITokenVerifier,
+  TOKEN_VERIFIER_TOKEN,
+} from '../auth';
 import { AppConfig } from '../config/app.config';
 import { RealtimeTransportPort } from './ports/realtime-transport.port';
 
-/**
- * JWT payload interface for type safety
- */
-interface JwtPayload {
-  sub: string;
-  email?: string;
-  iat?: number;
-  exp?: number;
+interface NotificationSocketData {
+  user?: AccessTokenClaims;
+  accessToken?: string;
 }
+type NotificationSocket = Socket<
+  DefaultEventsMap,
+  DefaultEventsMap,
+  DefaultEventsMap,
+  NotificationSocketData
+>;
+type NotificationServer = Server<
+  DefaultEventsMap,
+  DefaultEventsMap,
+  DefaultEventsMap,
+  NotificationSocketData
+>;
 
 /**
  * Notifications WebSocket Gateway
@@ -49,11 +60,11 @@ export class NotificationsGateway
 {
   private readonly logger = new Logger(NotificationsGateway.name);
 
-  @WebSocketServer() server: Server;
+  @WebSocketServer() server: NotificationServer;
 
   constructor(
     private readonly configService: ConfigService,
-    private readonly jwtService: JwtService,
+    @Inject(TOKEN_VERIFIER_TOKEN) private readonly verifier: ITokenVerifier,
   ) {
     super();
   }
@@ -61,7 +72,23 @@ export class NotificationsGateway
   /**
    * Log gateway initialization with configured origins
    */
-  afterInit() {
+  afterInit(server: NotificationServer) {
+    server.use((socket, next) => {
+      const token: unknown = socket.handshake.auth?.token;
+      const header = socket.handshake.headers.authorization;
+      if (token === undefined && header === undefined) return next();
+      const credential = token ?? header?.replace(/^Bearer\s+/i, '');
+      if (typeof credential !== 'string')
+        return next(new Error('Authentication required'));
+      void this.verifier
+        .verifyAccess(credential)
+        .then((user) => {
+          socket.data.user = user;
+          socket.data.accessToken = credential;
+          next();
+        })
+        .catch(() => next(new Error('Authentication required')));
+    });
     const appConfig = this.configService.get<AppConfig>('app');
     const frontendUrl = appConfig?.frontendUrl || 'http://localhost:3001';
     const additionalOrigins = appConfig?.cors?.additionalOrigins || [];
@@ -78,67 +105,104 @@ export class NotificationsGateway
    * SECURITY: Authentication is required via 'authenticate' event
    * Socket must send JWT token, NOT userId
    */
-  handleConnection(socket: Socket) {
-    socket.on('authenticate', async (payload: { token: string }) => {
-      try {
-        // SECURITY: Validate payload structure
-        if (!payload || typeof payload.token !== 'string') {
-          this.logger.warn(`Invalid auth payload from socket: ${socket.id}`);
-          socket.emit('unauthorized', { message: 'Token required' });
-          socket.disconnect(true);
-          return;
-        }
-
-        // SECURITY: Verify JWT and extract userId from token
-        // This is the ONLY secure way to identify the socket owner
-        const decoded = await this.jwtService.verifyAsync<JwtPayload>(
-          payload.token,
-        );
-
-        const userId = decoded.sub;
-        if (!userId) {
-          this.logger.warn(`JWT missing sub claim: ${socket.id}`);
-          socket.emit('unauthorized', { message: 'Invalid token payload' });
-          socket.disconnect(true);
-          return;
-        }
-
-        // Join user-specific room (Redis adapter syncs across instances)
-        await socket.join(`user:${userId}`);
-
-        this.logger.log(
-          `User ${userId} authenticated and joined room (socket: ${socket.id})`,
-        );
-
-        // Acknowledge successful authentication
-        socket.emit('authenticated', { userId, socketId: socket.id });
-      } catch (error) {
-        // SECURITY: Token verification failed - disconnect immediately
-        this.logger.warn(
-          `Authentication failed for socket ${socket.id}: ${(error as Error).message}`,
-        );
-        socket.emit('unauthorized', {
-          message: 'Authentication failed',
-          reason:
-            (error as Error).name === 'TokenExpiredError'
-              ? 'expired'
-              : 'invalid',
-        });
-        socket.disconnect(true);
-      }
+  async handleConnection(socket: NotificationSocket) {
+    // Preserve the existing event-based client contract; no private room before auth.
+    socket.on('authenticate', (payload: { token?: unknown }) => {
+      void this.authenticate(socket, payload?.token);
     });
+    socket.use((_packet, next) => {
+      if (_packet[0] === 'authenticate') return next();
+      void this.validateSocket(socket)
+        .then(() => next())
+        .catch(() => {
+          socket.disconnect(true);
+          next(new Error('Authentication required'));
+        });
+    });
+    const token: unknown = socket.handshake.auth?.token;
+    const header = socket.handshake.headers.authorization;
+    if (token !== undefined || header !== undefined) {
+      await this.authenticate(
+        socket,
+        token ?? header?.replace(/^Bearer\s+/i, ''),
+      );
+    }
   }
 
-  handleDisconnect(socket: Socket) {
+  private async authenticate(
+    socket: NotificationSocket,
+    token: unknown,
+  ): Promise<void> {
+    try {
+      if (typeof token !== 'string') throw new Error('Invalid credential');
+      const user = await this.verifier.verifyAccess(token);
+      if (
+        socket.data.user &&
+        (socket.data.user.userId !== user.userId ||
+          socket.data.user.sessionId !== user.sessionId)
+      )
+        throw new Error('Identity changed');
+      if (!socket.connected) return;
+      socket.data.user = user;
+      socket.data.accessToken = token;
+      await socket.join(`user:${user.userId}`);
+      socket.emit('authenticated', {
+        userId: user.userId,
+        socketId: socket.id,
+      });
+    } catch {
+      this.logger.warn('Notification authentication rejected');
+      socket.emit('unauthorized', {
+        message: 'Authentication failed',
+        reason: 'invalid',
+      });
+      socket.disconnect(true);
+    }
+  }
+
+  private async validateSocket(socket: {
+    data: NotificationSocketData;
+  }): Promise<void> {
+    const token = socket.data.accessToken;
+    if (typeof token !== 'string') throw new Error('Authentication required');
+    const user = await this.verifier.verifyAccess(token);
+    const prior = socket.data.user;
+    if (prior?.userId !== user.userId || prior?.sessionId !== user.sessionId)
+      throw new Error('Identity changed');
+  }
+
+  private async emitAuthorized(
+    room: string | undefined,
+    event: string,
+    payload: unknown,
+  ): Promise<void> {
+    try {
+      const sockets = await (
+        room ? this.server.in(room) : this.server
+      ).fetchSockets();
+      for (const socket of sockets) {
+        try {
+          await this.validateSocket(socket);
+          socket.emit(event, payload);
+        } catch {
+          socket.disconnect(true);
+        }
+      }
+    } catch {
+      this.logger.warn('Notification delivery unavailable');
+    }
+  }
+
+  handleDisconnect(socket: NotificationSocket) {
     // Socket.io automatically handles room cleanup on disconnect
     // Redis adapter syncs this across all instances
     this.logger.debug(`Socket disconnected: ${socket.id}`);
   }
 
   /** Send a notification to a user (fire-and-forget, legacy) */
-  sendToUser(userId: string, payload: any) {
+  sendToUser(userId: string, payload: unknown) {
     // Emit to the room - Redis adapter broadcasts to all instances
-    this.server.to(`user:${userId}`).emit('notification', payload);
+    void this.emitAuthorized(`user:${userId}`, 'notification', payload);
   }
 
   /**
@@ -152,7 +216,7 @@ export class NotificationsGateway
   async sendToUserWithAck(
     userId: string,
     notificationId: string,
-    payload: any,
+    payload: unknown,
     onDeliveryResult: (notifId: string, delivered: boolean) => Promise<void>,
   ): Promise<void> {
     const ACK_TIMEOUT_MS = 2000;
@@ -175,6 +239,7 @@ export class NotificationsGateway
 
       for (const socket of sockets) {
         try {
+          await this.validateSocket(socket);
           // Use timeout-based emit with callback
           await new Promise<void>((resolve, reject) => {
             const timeout = setTimeout(() => {
@@ -221,19 +286,19 @@ export class NotificationsGateway
 
   /** Send deletion event to a user */
   sendDeletionToUser(userId: string, notificationIds: string[]) {
-    this.server
-      .to(`user:${userId}`)
-      .emit('notification_deleted', { notificationIds });
+    void this.emitAuthorized(`user:${userId}`, 'notification_deleted', {
+      notificationIds,
+    });
   }
 
   /** Send update event to a user */
-  sendUpdateToUser(userId: string, payload: any) {
-    this.server.to(`user:${userId}`).emit('notification_updated', payload);
+  sendUpdateToUser(userId: string, payload: unknown) {
+    void this.emitAuthorized(`user:${userId}`, 'notification_updated', payload);
   }
 
   /** Broadcast to all connected users (e.g., maintenance notice) */
-  broadcastToAll(event: string, payload: any) {
-    this.server.emit(event, payload);
+  broadcastToAll(event: string, payload: unknown) {
+    void this.emitAuthorized(undefined, event, payload);
   }
 
   /** Get count of connected sockets in a user's room */

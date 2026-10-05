@@ -12,6 +12,7 @@ import {
   Query,
   ParseUUIDPipe,
   Inject,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../core/auth/guards/permissions.guard';
@@ -80,6 +81,7 @@ export class SessionController {
     const session = await this.command.createSession({
       ...createSessionData,
       userId: req.user.userId,
+      organizationId: req.user.organizationId,
       ipAddress: req.ip || '',
       userAgent: req.headers?.['user-agent'] || '',
       // Determine secure connection status from request headers/protocol
@@ -241,11 +243,20 @@ export class SessionController {
   async refreshSession(
     @Request() req: AuthenticatedRequest,
   ): Promise<{ expiresAt: Date }> {
-    await this.command.updateSessionActivity(req.sessionID || '', req.ip || '');
     const session = await this.query.getSession(req.sessionID || '');
+    if (
+      !session ||
+      session.userId !== req.user.userId ||
+      session.isLocked ||
+      session.expiresAt.getTime() <= Date.now()
+    )
+      throw new UnauthorizedException('Invalid session');
+    await this.command.updateSessionActivity(session.sessionId, req.ip || '');
+    const current = await this.query.getSession(session.sessionId);
+    if (!current) throw new UnauthorizedException('Invalid session');
 
     return {
-      expiresAt: session?.expiresAt || new Date(),
+      expiresAt: current.expiresAt,
     };
   }
 }
