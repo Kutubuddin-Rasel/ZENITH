@@ -1,6 +1,15 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { IPAccessRule } from '../entities/ip-access-rule.entity';
+import {
+  IPAccessRule,
+  AccessRuleStatus,
+} from '../entities/ip-access-rule.entity';
 import { HistoryAction } from '../entities/access-rule-history.entity';
 import { AccessRuleRepository } from '../repositories/abstract/access-rule.repository';
 import {
@@ -30,17 +39,36 @@ export class AccessRuleCommandService extends IAccessRuleCommand {
     super();
   }
 
+  private validateEmergency(rule: Partial<IPAccessRule>): void {
+    if (
+      rule.isEmergency &&
+      (typeof rule.emergencyReason !== 'string' ||
+        !rule.emergencyReason.trim() ||
+        rule.emergencyReason.length > 1000 ||
+        !rule.expiresAt ||
+        !Number.isFinite(new Date(rule.expiresAt).getTime()) ||
+        new Date(rule.expiresAt).getTime() <= Date.now())
+    ) {
+      throw new BadRequestException(
+        'Emergency access requires a reason and future expiry',
+      );
+    }
+  }
+
   async create(
     cmd: AccessRuleCreateCommand,
     scope: TenantScope,
     ctx?: HistoryContext,
   ): Promise<IPAccessRule> {
     const ruleData: Partial<IPAccessRule> = { ...cmd };
+    this.validateEmergency(ruleData);
 
     // SECURITY: Enforce organization scoping
     if (!scope.isSuperAdmin) {
       if (!scope.organizationId) {
-        throw new Error('Organization context required for non-super-admin');
+        throw new ForbiddenException(
+          'Organization context required for non-super-admin',
+        );
       }
       ruleData.organizationId = scope.organizationId;
     }
@@ -95,22 +123,27 @@ export class AccessRuleCommandService extends IAccessRuleCommand {
       result = await this.accessRuleRepo.runInTransaction(async (tx) => {
         const rule = await tx.rules.findById(id);
         if (!rule) {
-          throw new Error('Rule not found');
+          throw new NotFoundException('Rule not found');
         }
 
         // SECURITY: Tenant admin can only update own org rules
         if (!scope.isSuperAdmin) {
           if (rule.organizationId === null) {
-            throw new Error(
+            throw new ForbiddenException(
               'Cannot update global rules without super admin privileges',
             );
           }
           if (rule.organizationId !== scope.organizationId) {
-            throw new Error('Cannot update rules from another organization');
+            throw new ForbiddenException(
+              'Cannot update rules from another organization',
+            );
           }
           delete updates.organizationId;
         }
 
+        const next = { ...rule, ...updates };
+        if (next.isActive && next.status === AccessRuleStatus.ACTIVE)
+          this.validateEmergency(next);
         const before: IPAccessRule = { ...rule };
         const changedFields = Object.keys(updates).filter(
           (key) =>
@@ -165,18 +198,20 @@ export class AccessRuleCommandService extends IAccessRuleCommand {
       deleted = await this.accessRuleRepo.runInTransaction(async (tx) => {
         const rule = await tx.rules.findById(id);
         if (!rule) {
-          throw new Error('Rule not found');
+          throw new NotFoundException('Rule not found');
         }
 
         // SECURITY: Tenant admin can only delete own org rules
         if (!scope.isSuperAdmin) {
           if (rule.organizationId === null) {
-            throw new Error(
+            throw new ForbiddenException(
               'Cannot delete global rules without super admin privileges',
             );
           }
           if (rule.organizationId !== scope.organizationId) {
-            throw new Error('Cannot delete rules from another organization');
+            throw new ForbiddenException(
+              'Cannot delete rules from another organization',
+            );
           }
         }
 

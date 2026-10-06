@@ -9,10 +9,23 @@ export class AccessControlConfigService implements IAccessControlConfig {
   readonly emergencyAccessEnabled: boolean;
 
   constructor(config: ConfigService) {
-    this.isEnabled = config.get<boolean>('ACCESS_CONTROL_ENABLED') ?? true;
+    this.isEnabled = this.boolean(
+      config.get<unknown>('ACCESS_CONTROL_ENABLED'),
+      true,
+    );
     this.defaultPolicy =
       config.get<'allow' | 'deny'>('ACCESS_CONTROL_DEFAULT_POLICY') ?? 'deny';
-    this.emergencyAccessEnabled =
-      config.get<boolean>('EMERGENCY_ACCESS_ENABLED') ?? true;
+    this.emergencyAccessEnabled = this.boolean(
+      config.get<unknown>('EMERGENCY_ACCESS_ENABLED'),
+      true,
+    );
+    if (!['allow', 'deny'].includes(this.defaultPolicy))
+      throw new Error('Invalid access default policy');
+  }
+  private boolean(value: unknown, fallback: boolean): boolean {
+    if (value === undefined) return fallback;
+    if (value === true || value === 'true') return true;
+    if (value === false || value === 'false') return false;
+    throw new Error('Invalid access control flag');
   }
 }

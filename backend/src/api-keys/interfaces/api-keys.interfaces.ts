@@ -73,6 +73,7 @@ export interface ActorContext {
  * attempts are still attributable to a source IP / UA pair.
  */
 export interface ApiKeyValidationContext {
+  readonly heartbeat?: { readonly projectId: string; readonly issueId: string };
   readonly ipAddress?: string;
   readonly userAgent?: string;
 }

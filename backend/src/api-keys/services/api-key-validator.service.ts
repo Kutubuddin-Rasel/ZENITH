@@ -1,4 +1,9 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   API_KEY_AUDIT_TOKEN,
@@ -16,10 +21,14 @@ import {
   IApiKeyValidator,
   ValidatedApiKey,
 } from '../interfaces/api-keys.interfaces';
+import { isValidScope } from '../constants/api-scopes.constant';
 import { AbstractApiKeyRepository } from '../repositories/abstract/api-key.repository.abstract';
 import { toValidatedApiKey } from './api-key.mapper';
 
-const API_KEY_PREFIX_GUARD = 'zth_live_';
+import {
+  ACCOUNT_LOCKOUT_POLICY_TOKEN,
+  IAccountLockoutPolicy,
+} from '../../auth';
 const KEY_PREFIX_LENGTH = 12;
 
 /**
@@ -48,46 +57,97 @@ export class ApiKeyValidatorService implements IApiKeyValidator {
     @Inject(API_KEY_AUDIT_TOKEN)
     private readonly audit: IApiKeyAuditLogger,
     private readonly eventEmitter: EventEmitter2,
+    @Inject(ACCOUNT_LOCKOUT_POLICY_TOKEN)
+    private readonly lockout: IAccountLockoutPolicy,
   ) {}
 
   async validate(
     plainKey: string,
     ctx: ApiKeyValidationContext = {},
   ): Promise<ValidatedApiKey | null> {
-    if (!plainKey || !plainKey.startsWith(API_KEY_PREFIX_GUARD)) {
+    if (
+      typeof plainKey !== 'string' ||
+      !/^zth_live_[A-Za-z0-9_-]{32}$/.test(plainKey)
+    ) {
       return null;
     }
 
     const keyPrefix = plainKey.substring(0, KEY_PREFIX_LENGTH);
-    const candidates = await this.repo.findByKeyPrefixActive(keyPrefix);
+    try {
+      const candidates = await this.repo.findByKeyPrefixActive(keyPrefix);
 
-    for (const entity of candidates) {
-      const match = await this.crypto.compare(plainKey, entity.keyHash);
-      if (!match) continue;
+      for (const entity of candidates) {
+        const match = await this.crypto.compare(plainKey, entity.keyHash);
+        if (!match) continue;
 
-      const dto = toValidatedApiKey(entity);
+        if (
+          !Array.isArray(entity.scopes) ||
+          !entity.scopes.every(
+            (scope: unknown) =>
+              typeof scope === 'string' && isValidScope(scope),
+          ) ||
+          (entity.allowedIps != null &&
+            (!Array.isArray(entity.allowedIps) ||
+              !entity.allowedIps.every(
+                (ip: unknown) => typeof ip === 'string' && !!ip.trim(),
+              )))
+        ) {
+          throw new Error('Invalid key authority');
+        }
+        const now = Date.now();
+        if (
+          entity.isActive !== true ||
+          entity.user?.isActive !== true ||
+          entity.user.id !== entity.userId ||
+          !entity.user.organizationId ||
+          (entity.projectId &&
+            (!entity.project ||
+              entity.project.id !== entity.projectId ||
+              entity.project.organizationId !== entity.user.organizationId))
+        )
+          return null;
+        if (await this.lockout.isLocked(entity.userId)) return null;
+        if (
+          ctx.heartbeat &&
+          !(await this.repo.ownsHeartbeatTarget(
+            ctx.heartbeat.projectId,
+            ctx.heartbeat.issueId,
+            entity.user.organizationId,
+          ))
+        )
+          return null;
+        for (const date of [entity.expiresAt, entity.revokeAt]) {
+          if (date && !Number.isFinite(date.getTime()))
+            throw new Error('Invalid key expiry');
+        }
+        const dto = toValidatedApiKey(entity);
 
-      if (entity.expiresAt && new Date() > entity.expiresAt) {
-        this.emitExpired(dto, ctx);
-        return null;
+        if (entity.expiresAt && now >= entity.expiresAt.getTime()) {
+          this.emitExpired(dto, ctx);
+          return null;
+        }
+
+        if (entity.revokeAt && now >= entity.revokeAt.getTime()) {
+          this.emitExpired(dto, ctx);
+          return null;
+        }
+
+        this.repo
+          .updateLastUsed(entity.id, new Date())
+          .catch((err) =>
+            this.logger.debug(`lastUsedAt write-back failed: ${err}`),
+          );
+
+        return dto;
       }
 
-      if (entity.revokeAt && new Date() > entity.revokeAt) {
-        this.emitExpired(dto, ctx);
-        return null;
-      }
-
-      this.repo
-        .updateLastUsed(entity.id, new Date())
-        .catch((err) =>
-          this.logger.debug(`lastUsedAt write-back failed: ${err}`),
-        );
-
-      return dto;
+      this.emitValidationFailed(keyPrefix, 'No matching key found', ctx);
+      return null;
+    } catch {
+      throw new ServiceUnavailableException(
+        'API key security state unavailable',
+      );
     }
-
-    this.emitValidationFailed(keyPrefix, 'No matching key found', ctx);
-    return null;
   }
 
   private emitExpired(

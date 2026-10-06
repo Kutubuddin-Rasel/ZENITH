@@ -13,6 +13,7 @@ import {
   SessionStatus,
 } from '../../../session';
 import { AccessTokenClaims } from '../../../auth';
+import { API_KEY_ROUTE } from '../../../common/decorators/api-key-route.decorator';
 
 /** Registered bearer access strategy; optional enterprise session IDs are bound to it. */
 @Injectable()
@@ -26,6 +27,8 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
   async canActivate(context: ExecutionContext) {
     if (context.getType() !== 'http') return true;
+    if (this.reflector.get<boolean>(API_KEY_ROUTE, context.getHandler()))
+      return true;
     if (
       this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
         context.getHandler(),

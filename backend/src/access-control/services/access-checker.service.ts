@@ -1,4 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import {
   IPAccessRule,
   AccessRuleType,
@@ -117,11 +121,7 @@ export class AccessCheckerService extends IAccessChecker {
       return { allowed, reason };
     } catch (error) {
       this.logger.error('Access control check failed', error);
-      const allowed = this.config.defaultPolicy === 'allow';
-      return {
-        allowed,
-        reason: `Access control error, default ${this.config.defaultPolicy}`,
-      };
+      throw new ServiceUnavailableException('Access state unavailable');
     }
   }
 
@@ -133,6 +133,21 @@ export class AccessCheckerService extends IAccessChecker {
     userRoles?: string[],
     location?: IPLocation,
   ): boolean {
+    const now = Date.now();
+    if (
+      rule.isEmergency ||
+      rule.requiresApproval ||
+      (rule.validFrom &&
+        (!Number.isFinite(new Date(rule.validFrom).getTime()) ||
+          new Date(rule.validFrom).getTime() > now)) ||
+      [rule.validUntil, rule.expiresAt].some(
+        (date) =>
+          date &&
+          (!Number.isFinite(new Date(date).getTime()) ||
+            new Date(date).getTime() <= now),
+      )
+    )
+      return false;
     if (
       rule.ruleType === AccessRuleType.USER_SPECIFIC &&
       rule.userId !== userId

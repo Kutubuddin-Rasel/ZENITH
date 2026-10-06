@@ -24,6 +24,7 @@ import { ClsService } from 'nestjs-cls';
           redact: {
             paths: [
               'req.headers.authorization',
+              'req.headers["x-api-key"]',
               'req.headers.cookie',
               'req.body.password',
               'req.body.newPassword',

@@ -58,14 +58,7 @@ export class ApiKeysController {
   }
 
   private getClientIp(req: Request): string {
-    const forwardedFor = req.headers['x-forwarded-for'];
-    if (forwardedFor) {
-      const ips = Array.isArray(forwardedFor)
-        ? forwardedFor[0]
-        : forwardedFor.split(',')[0];
-      return ips.trim();
-    }
-    return req.socket?.remoteAddress || req.ip || 'unknown';
+    return req.ip || req.socket?.remoteAddress || 'unknown';
   }
 
   @Post()

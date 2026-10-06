@@ -43,6 +43,7 @@ describe('ExpressCsrfRequestContext', () => {
       const snap = ctx.extract(
         buildRequest({
           headers: { 'x-forwarded-for': ['203.0.113.4', '10.0.0.1'] },
+          ip: '203.0.113.4', // Already resolved by explicitly trusted HTTP stack.
         }),
       );
       expect(snap.clientIp).toBe('203.0.113.4');
@@ -52,11 +53,22 @@ describe('ExpressCsrfRequestContext', () => {
       const snap = ctx.extract(
         buildRequest({
           headers: { 'x-forwarded-for': '  198.51.100.7 ,  10.0.0.2' },
+          ip: '198.51.100.7',
         }),
       );
       expect(snap.clientIp).toBe('198.51.100.7');
     });
 
+    it('ignores spoofed forwarding headers on a direct connection', () => {
+      expect(
+        ctx.extract(
+          buildRequest({
+            headers: { 'x-forwarded-for': '203.0.113.99' },
+            ip: '::1',
+          }),
+        ).clientIp,
+      ).toBe('::1');
+    });
     it('falls back to socket.remoteAddress when no XFF header', () => {
       const snap = ctx.extract(
         buildRequest({

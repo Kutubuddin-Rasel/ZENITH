@@ -69,6 +69,20 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
   // Reads — command & query paths
   // ---------------------------------------------------------------------------
 
+  async ownsHeartbeatTarget(
+    projectId: string,
+    issueId: string,
+    organizationId: string,
+  ): Promise<boolean> {
+    const rows: Array<{ owned: boolean }> = await this.dataSource.query(
+      'SELECT EXISTS (SELECT 1 FROM projects p JOIN issues i ON i."projectId" = p.id WHERE p.id = $1 AND i.id = $2 AND p."organizationId" = $3) AS owned',
+      [projectId, issueId, organizationId],
+    );
+    if (rows.length !== 1 || typeof rows[0].owned !== 'boolean')
+      throw new Error('Ambiguous target ownership');
+    return rows[0].owned;
+  }
+
   async findById(id: string): Promise<ApiKey | null> {
     return this.apiKeyRepo.findOne({ where: { id } });
   }

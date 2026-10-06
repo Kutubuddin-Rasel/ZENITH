@@ -1,3 +1,4 @@
+import { AuthTokensModule } from '../auth/modules/auth-tokens.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -49,6 +50,7 @@ import { ApiKeyValidatorService } from './services/api-key-validator.service';
     AuditModule,
     CacheModule,
     AccessControlModule,
+    AuthTokensModule,
   ],
   controllers: [ApiKeysController],
   providers: [

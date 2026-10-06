@@ -147,6 +147,39 @@ export class CookieService {
     }
   }
 
+  /** Cookie authority requires a configured browser origin, independently of CORS. */
+  validateCsrfOrigin(req: Request): boolean {
+    const origin = req.headers.origin;
+    const raw = origin ?? req.headers.referer;
+    if (typeof raw !== 'string' || !raw || raw.trim() !== raw) return false;
+    try {
+      const url = new URL(raw);
+      if (
+        !['http:', 'https:'].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        (origin !== undefined && raw !== url.origin)
+      )
+        return false;
+      const app = this.configService.get<{
+        frontendUrl?: string;
+        cors?: { additionalOrigins?: (string | RegExp)[] };
+      }>('app');
+      return [
+        app?.frontendUrl || 'http://localhost:3001',
+        ...(app?.cors?.additionalOrigins ?? []),
+      ].some((allowed) =>
+        typeof allowed === 'string'
+          ? allowed === url.origin
+          : new RegExp(allowed.source, allowed.flags.replace(/[gy]/g, '')).test(
+              url.origin,
+            ),
+      );
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Generate a cryptographically secure CSRF token
    */

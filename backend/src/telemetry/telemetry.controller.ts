@@ -15,7 +15,8 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { TelemetryService } from './telemetry.service';
 import { TelemetryAnalyticsService } from './telemetry-analytics.service';
-import { ApiKeyGuard } from '../api-keys';
+import { ApiKeyGuard, ValidatedApiKey, RequireScopes } from '../api-keys';
+import { ApiKeyRoute } from '../common/decorators/api-key-route.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { HeartbeatDto } from './dto/heartbeat.dto';
 import {
@@ -33,6 +34,7 @@ import {
  * The User entity has organizationId?: string.
  */
 interface ApiKeyAuthenticatedRequest {
+  apiKey: ValidatedApiKey;
   user: {
     id: string;
     organizationId?: string;
@@ -79,6 +81,8 @@ export class TelemetryController {
   // ===========================================================================
 
   @Post('beat')
+  @ApiKeyRoute()
+  @RequireScopes('issues:write')
   @UseGuards(ApiKeyGuard)
   @HttpCode(HttpStatus.ACCEPTED)
   @Throttle({ default: { limit: 60, ttl: 60000 } })
@@ -94,6 +98,14 @@ export class TelemetryController {
     @Req() req: ApiKeyAuthenticatedRequest,
   ): Promise<{ status: string }> {
     const organizationId = req.user.organizationId;
+    if (
+      dto.userId !== req.apiKey.userId ||
+      (req.apiKey.projectId && dto.projectId !== req.apiKey.projectId)
+    ) {
+      throw new ForbiddenException(
+        'Heartbeat does not match API key ownership',
+      );
+    }
     if (!organizationId) {
       throw new ForbiddenException(
         'API key user has no organization. Heartbeat requires tenant context.',

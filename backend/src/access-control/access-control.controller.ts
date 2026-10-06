@@ -19,6 +19,7 @@ import {
   IAccessRuleCommand,
   IAccessRuleQuery,
   IAccessStats,
+  IAccessControlConfig,
   TenantScope,
 } from './interfaces/access-control.interfaces';
 import {
@@ -41,6 +42,7 @@ export class AccessControlController {
     private readonly command: IAccessRuleCommand,
     private readonly query: IAccessRuleQuery,
     private readonly stats: IAccessStats,
+    private readonly config: IAccessControlConfig,
   ) {}
 
   private scopeOf(req: AuthenticatedRequest): TenantScope {
@@ -71,6 +73,7 @@ export class AccessControlController {
       req.headers?.['user-agent'] || '',
       testData.projectId,
       testData.userRoles,
+      req.user.organizationId,
     );
   }
 
@@ -234,9 +237,9 @@ export class AccessControlController {
     defaultPolicy: string;
   } {
     return {
-      status: 'healthy',
-      enabled: true,
-      defaultPolicy: 'deny',
+      status: 'configured',
+      enabled: this.config.isEnabled,
+      defaultPolicy: this.config.defaultPolicy,
     };
   }
 }

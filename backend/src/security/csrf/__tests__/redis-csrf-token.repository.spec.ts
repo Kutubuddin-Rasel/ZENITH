@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/unbound-method */
 import { Test, TestingModule } from '@nestjs/testing';
-import { CACHE_STORE_TOKEN } from '../../../cache/constants/cache.tokens';
-import { ICacheStore } from '../../../cache/interfaces/cache.interfaces';
+import { SECURITY_STORE_TOKEN } from '../../../cache/constants/cache.tokens';
+import { ISecurityStore } from '../../../cache/interfaces/cache.interfaces';
 import { RedisCsrfTokenRepository } from '../repositories/redis/redis-csrf-token.repository';
 
 /**
@@ -12,21 +12,20 @@ import { RedisCsrfTokenRepository } from '../repositories/redis/redis-csrf-token
  */
 describe('RedisCsrfTokenRepository', () => {
   let repo: RedisCsrfTokenRepository;
-  const store: jest.Mocked<ICacheStore> = {
+  const store: jest.Mocked<ISecurityStore> = {
     get: jest.fn(),
     set: jest.fn(),
     del: jest.fn(),
-    exists: jest.fn(),
-    expire: jest.fn(),
-    ttl: jest.fn(),
+    incr: jest.fn(),
   };
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    store.set.mockResolvedValue(true);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         RedisCsrfTokenRepository,
-        { provide: CACHE_STORE_TOKEN, useValue: store },
+        { provide: SECURITY_STORE_TOKEN, useValue: store },
       ],
     }).compile();
     repo = module.get(RedisCsrfTokenRepository);
@@ -43,6 +42,15 @@ describe('RedisCsrfTokenRepository', () => {
     expect(store.set).toHaveBeenCalledWith('csrf:user-42', 'tok-abc', {
       ttl: 600,
     });
+  });
+
+  it('rejects false writes and corrupt reads', async () => {
+    store.set.mockResolvedValueOnce(false);
+    await expect(repo.set('user-42', 'token', 600)).rejects.toThrow(
+      'unavailable',
+    );
+    store.get.mockResolvedValueOnce(42);
+    await expect(repo.get('user-42')).rejects.toThrow('unavailable');
   });
 
   it('deletes via the same canonical key', async () => {

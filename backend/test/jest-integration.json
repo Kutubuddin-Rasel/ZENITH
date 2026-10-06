@@ -11,7 +11,8 @@
   "setupFilesAfterEnv": ["<rootDir>/test/harness/assertions.ts"],
   "testMatch": [
     "<rootDir>/test/tenant-isolation.e2e-spec.ts",
-    "<rootDir>/test/integration/security-store.integration.spec.ts"
+    "<rootDir>/test/integration/security-store.integration.spec.ts",
+    "<rootDir>/test/integration/admission-shared-state.integration.spec.ts"
   ],
   "testTimeout": 30000
 }

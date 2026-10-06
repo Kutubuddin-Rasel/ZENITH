@@ -59,7 +59,7 @@ export class RedisSecurityStore implements ISecurityStore {
       if (!Number.isSafeInteger(options.ttl) || options.ttl! <= 0)
         throw new Error('Invalid security TTL');
       const result = await this.client.eval(
-        "local n = redis.call('INCR', KEYS[1]); if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]); end; return n",
+        "local v = redis.call('GET', KEYS[1]); if v and (not tonumber(v) or tonumber(v) < 1 or redis.call('PTTL', KEYS[1]) < 0) then return redis.error_reply('Invalid security counter'); end; local n = redis.call('INCR', KEYS[1]); if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]); end; return n",
         1,
         buildCacheKey(key, options),
         options.ttl!,

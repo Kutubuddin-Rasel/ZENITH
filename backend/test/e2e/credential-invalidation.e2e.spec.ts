@@ -1,4 +1,5 @@
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { DataSource } from 'typeorm';
 import Redis from 'ioredis';
@@ -406,6 +407,10 @@ describe('Whole application credential and invalidation matrix', () => {
     const csrf = randomUUID();
     const response = await request(app.getHttpServer() as App)
       .get('/auth/refresh')
+      .set(
+        'Origin',
+        app.get(ConfigService).get<{ frontendUrl: string }>('app')!.frontendUrl,
+      )
       .set('Cookie', [
         `refresh_token=${pair.refresh_token}`,
         `csrf_token=${csrf}`,
@@ -423,6 +428,10 @@ describe('Whole application credential and invalidation matrix', () => {
     expect(response.headers['set-cookie']).toBeDefined();
     await request(app.getHttpServer() as App)
       .get('/auth/refresh')
+      .set(
+        'Origin',
+        app.get(ConfigService).get<{ frontendUrl: string }>('app')!.frontendUrl,
+      )
       .set('Cookie', [
         `refresh_token=${pair.refresh_token}`,
         `csrf_token=${csrf}`,

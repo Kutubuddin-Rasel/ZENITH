@@ -7,22 +7,18 @@ import {
   Inject,
   Injectable,
   Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { Reflector } from '@nestjs/core';
 import { Request, Response } from 'express';
 import {
   API_KEY_AUDIT_TOKEN,
   API_KEY_VALIDATOR_TOKEN,
 } from '../constants/api-keys.tokens';
-import {
-  CACHE_COUNTER_TOKEN,
-  CACHE_STORE_TOKEN,
-} from '../../cache/constants/cache.tokens';
-import {
-  ICacheCounter,
-  ICacheStore,
-} from '../../cache/interfaces/cache.interfaces';
+import { SECURITY_STORE_TOKEN } from '../../cache/constants/cache.tokens';
+import { ISecurityStore } from '../../cache/interfaces/cache.interfaces';
 import {
   CLIENT_IP_RESOLVER_TOKEN,
   IClientIpResolver,
@@ -57,8 +53,8 @@ export class ApiKeyGuard implements CanActivate {
     private readonly validator: IApiKeyValidator,
     @Inject(API_KEY_AUDIT_TOKEN)
     private readonly audit: IApiKeyAuditLogger,
-    @Inject(CACHE_COUNTER_TOKEN) private readonly cacheCounter: ICacheCounter,
-    @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
+    @Inject(SECURITY_STORE_TOKEN)
+    private readonly securityStore: ISecurityStore,
     @Inject(CLIENT_IP_RESOLVER_TOKEN)
     private readonly ipResolver: IClientIpResolver,
     private readonly reflector: Reflector,
@@ -69,12 +65,12 @@ export class ApiKeyGuard implements CanActivate {
     const response = context.switchToHttp().getResponse<Response>();
 
     const authHeader = request.headers['authorization'];
-    const apiKeyHeader = request.headers['x-api-key'] as string | undefined;
+    const apiKeyHeader = request.headers['x-api-key'];
 
     let apiKeyString: string | null = null;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       apiKeyString = authHeader.substring(7);
-    } else if (apiKeyHeader) {
+    } else if (typeof apiKeyHeader === 'string') {
       apiKeyString = apiKeyHeader;
     }
 
@@ -85,7 +81,18 @@ export class ApiKeyGuard implements CanActivate {
     const clientIp = this.ipResolver.getClientIp(request);
     const userAgent = request.headers['user-agent'];
 
+    const body: unknown = request.body;
+    const target =
+      body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+    const heartbeat =
+      typeof target.projectId === 'string' &&
+      typeof target.ticketId === 'string' &&
+      isUUID(target.projectId, '4') &&
+      isUUID(target.ticketId, '4')
+        ? { projectId: target.projectId, issueId: target.ticketId }
+        : undefined;
     const keyRecord = await this.validator.validate(apiKeyString, {
+      heartbeat,
       ipAddress: clientIp,
       userAgent,
     });
@@ -124,9 +131,9 @@ export class ApiKeyGuard implements CanActivate {
       );
     }
 
-    const requiredScopes = this.reflector.get<string[]>(
+    const requiredScopes = this.reflector.getAllAndOverride<string[]>(
       'scopes',
-      context.getHandler(),
+      [context.getHandler(), context.getClass()],
     );
     if (requiredScopes && requiredScopes.length > 0) {
       const missingScopes = requiredScopes.filter(
@@ -144,6 +151,7 @@ export class ApiKeyGuard implements CanActivate {
 
     (request as unknown as Record<string, unknown>).user = {
       id: keyRecord.userId,
+      userId: keyRecord.userId,
       organizationId: keyRecord.organizationId ?? undefined,
     };
     (request as unknown as Record<string, unknown>).apiKey = keyRecord;
@@ -182,23 +190,21 @@ export class ApiKeyGuard implements CanActivate {
   private async checkRateLimit(
     apiKey: ValidatedApiKey,
   ): Promise<RateLimitResult> {
-    const limit = apiKey.rateLimit || 100;
+    const limit = apiKey.rateLimit;
+    if (!Number.isSafeInteger(limit) || limit < 1)
+      throw new ServiceUnavailableException('API key rate state unavailable');
     const currentMinute = Math.floor(Date.now() / 60000);
     const windowKey = `${apiKey.id}:${currentMinute}`;
     const resetAt = (currentMinute + 1) * 60000;
 
     try {
-      const currentCount = await this.cacheCounter.incr(windowKey, {
+      const currentCount = await this.securityStore.incr(windowKey, {
         namespace: RATE_LIMIT_CONFIG.NAMESPACE,
+        ttl: RATE_LIMIT_CONFIG.WINDOW_SECONDS + RATE_LIMIT_CONFIG.EXPIRE_BUFFER,
       });
 
-      if (currentCount === 1) {
-        await this.cacheStore.expire(
-          windowKey,
-          RATE_LIMIT_CONFIG.WINDOW_SECONDS + RATE_LIMIT_CONFIG.EXPIRE_BUFFER,
-          { namespace: RATE_LIMIT_CONFIG.NAMESPACE },
-        );
-      }
+      if (!Number.isSafeInteger(currentCount) || currentCount < 1)
+        throw new Error('Invalid counter');
 
       const allowed = currentCount <= limit;
       const remaining = Math.max(0, limit - currentCount);
@@ -210,17 +216,8 @@ export class ApiKeyGuard implements CanActivate {
       }
 
       return { allowed, limit, remaining, resetAt, currentCount };
-    } catch (error) {
-      this.logger.error(
-        `Rate limit check failed (FAIL-OPEN): ${error instanceof Error ? error.message : 'Unknown error'}`,
-      );
-      return {
-        allowed: true,
-        limit,
-        remaining: limit,
-        resetAt,
-        currentCount: 0,
-      };
+    } catch {
+      throw new ServiceUnavailableException('API key rate state unavailable');
     }
   }
 

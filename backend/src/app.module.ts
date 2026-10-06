@@ -56,7 +56,8 @@ import { IntegrationsModule } from './integrations/integrations.module';
 import { ResourceManagementModule } from './resource-management/resource-management.module';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
+import { SecurityThrottlerStorage } from './common/adapters/security-throttler-storage';
+import { RedisConfig } from './cache/config/redis.config';
 import { CustomFieldsModule } from './custom-fields/custom-fields.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
@@ -118,7 +119,7 @@ import {
     // implementation detail of `database/database.module.ts`.
     DatabaseModule.forRoot(),
     ThrottlerModule.forRootAsync({
-      imports: [ConfigModule],
+      imports: [ConfigModule, CacheModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
         interface RateLimitCfg {
@@ -126,22 +127,16 @@ import {
         }
         const rateLimitCfg = configService.get<RateLimitCfg>('rateLimit');
 
-        const redisHost = configService.get<string>('REDIS_HOST', 'localhost');
-        const redisPort = configService.get<number>('REDIS_PORT', 6379);
-        const redisPassword = configService.get<string>('REDIS_PASSWORD');
-
         return {
           throttlers: [
             {
-              ttl: rateLimitCfg?.global.ttlMs || 60000,
-              limit: rateLimitCfg?.global.limit || 100,
+              ttl: rateLimitCfg?.global.ttlMs ?? 60000,
+              limit: rateLimitCfg?.global.limit ?? 100,
             },
           ],
-          storage: new ThrottlerStorageRedisService({
-            host: redisHost,
-            port: redisPort,
-            password: redisPassword,
-          }),
+          storage: new SecurityThrottlerStorage(
+            configService.getOrThrow<RedisConfig>('redis'),
+          ),
         };
       },
     }),

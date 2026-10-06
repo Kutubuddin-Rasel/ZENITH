@@ -76,6 +76,11 @@ export interface RotateInTransactionResult {
 }
 
 export abstract class AbstractApiKeyRepository {
+  abstract ownsHeartbeatTarget(
+    projectId: string,
+    issueId: string,
+    organizationId: string,
+  ): Promise<boolean>;
   // ---------------------------------------------------------------------------
   // Reads — command & query paths
   // ---------------------------------------------------------------------------

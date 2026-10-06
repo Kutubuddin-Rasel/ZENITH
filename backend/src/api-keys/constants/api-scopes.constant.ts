@@ -234,7 +234,7 @@ export function getAllValidScopes(): string[] {
  * Check if a scope string is valid
  */
 export function isValidScope(scope: string): boolean {
-  return scope in API_SCOPES;
+  return Object.hasOwn(API_SCOPES, scope);
 }
 
 /**

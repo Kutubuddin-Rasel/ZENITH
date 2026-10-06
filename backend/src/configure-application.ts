@@ -16,6 +16,12 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 // exact stack. Process listening, TLS, Swagger and WS Redis remain in main.
 export function configureApplication(app: NestExpressApplication): void {
   const configService = app.get(ConfigService);
+  const trusted = configService
+    .get<string>('TRUSTED_PROXIES')
+    ?.split(',')
+    .map((ip) => ip.trim())
+    .filter(Boolean);
+  app.set('trust proxy', trusted?.length ? trusted : false);
   // Security headers - Strict CSP for API-only backend
   app.use(
     helmet({

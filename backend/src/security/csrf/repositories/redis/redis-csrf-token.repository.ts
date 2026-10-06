@@ -1,6 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { CACHE_STORE_TOKEN } from '../../../../cache/constants/cache.tokens';
-import { ICacheStore } from '../../../../cache/interfaces/cache.interfaces';
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { SECURITY_STORE_TOKEN } from '../../../../cache/constants/cache.tokens';
+import { ISecurityStore } from '../../../../cache/interfaces/cache.interfaces';
 import { ICsrfTokenRepository } from '../../interfaces/csrf.interfaces';
 
 /**
@@ -13,17 +17,28 @@ import { ICsrfTokenRepository } from '../../interfaces/csrf.interfaces';
 @Injectable()
 export class RedisCsrfTokenRepository extends ICsrfTokenRepository {
   constructor(
-    @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
+    @Inject(SECURITY_STORE_TOKEN) private readonly cacheStore: ISecurityStore,
   ) {
     super();
   }
 
   async get(userId: string): Promise<string | null> {
-    return this.cacheStore.get<string>(this.key(userId));
+    const token = await this.cacheStore.get<unknown>(this.key(userId));
+    if (
+      token !== null &&
+      (typeof token !== 'string' || !token || token.length > 512)
+    ) {
+      throw new ServiceUnavailableException('CSRF state unavailable');
+    }
+    return token;
   }
 
   async set(userId: string, token: string, ttlSeconds: number): Promise<void> {
-    await this.cacheStore.set(this.key(userId), token, { ttl: ttlSeconds });
+    if (
+      !(await this.cacheStore.set(this.key(userId), token, { ttl: ttlSeconds }))
+    ) {
+      throw new ServiceUnavailableException('CSRF state unavailable');
+    }
   }
 
   async delete(userId: string): Promise<void> {

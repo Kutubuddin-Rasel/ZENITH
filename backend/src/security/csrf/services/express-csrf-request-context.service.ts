@@ -20,9 +20,7 @@ interface RequestWithUser extends Request {
  * `express.Request` so the guard can orchestrate over a plain data
  * record — its integration test no longer needs an Express harness.
  *
- * RESOLUTION ORDER (mirrors legacy guard exactly):
- *  - clientIp: `x-forwarded-for` (first entry of array OR comma list),
- *    else `socket.remoteAddress`, else `request.ip`, else `'unknown'`.
+ * clientIp uses the HTTP stack's configured proxy trust, with socket fallback.
  *  - userId: `req.user.userId` → `req.user.id` → `req.user.sub` → null.
  *  - csrfHeader: case-insensitive read of `ICsrfConfig.headerName`.
  *  - isBearerAuth: `Authorization` header starts with `Bearer ` — the
@@ -48,14 +46,7 @@ export class ExpressCsrfRequestContext extends ICsrfRequestContext {
   }
 
   private resolveClientIp(request: Request): string {
-    const forwarded = request.headers['x-forwarded-for'];
-    if (forwarded) {
-      const first = Array.isArray(forwarded)
-        ? forwarded[0]
-        : forwarded.split(',')[0];
-      return first.trim();
-    }
-    return request.socket?.remoteAddress || request.ip || 'unknown';
+    return request.ip || request.socket?.remoteAddress || 'unknown';
   }
 
   private readHeader(request: Request, headerName: string): string | null {

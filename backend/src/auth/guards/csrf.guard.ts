@@ -17,38 +17,11 @@ import {
 } from '../../audit/entities/audit-log.entity';
 import { SYSTEM_TENANT_ID } from '../../audit/audit.constants';
 import {
-  CACHE_COUNTER_TOKEN,
-  CACHE_STORE_TOKEN,
-} from '../../cache/constants/cache.tokens';
-import {
-  ICacheCounter,
-  ICacheStore,
-} from '../../cache/interfaces/cache.interfaces';
-// ============================================================================
-// CSRF RATE LIMITING CONFIGURATION
-// ============================================================================
-
-/**
- * Penalty Box Configuration
- *
- * SECURITY RATIONALE:
- * - 10 failures in 5 minutes is abnormal behavior
- * - Legitimate users rarely fail CSRF more than once (page refresh usually fixes)
- * - 5-minute ban is long enough to frustrate attackers, short enough for legitimate recovery
- */
-const CSRF_RATE_LIMIT = {
-  /** Max failures before soft ban */
-  FAILURE_THRESHOLD: 10,
-  /** TTL for failure counter (seconds) */
-  FAILURE_WINDOW_TTL: 300, // 5 minutes
-  /** Duration of soft ban (seconds) */
-  BAN_DURATION_TTL: 300, // 5 minutes
-  /** Redis key prefix for failure counter */
-  FAILURE_KEY_PREFIX: 'csrf_fail:',
-  /** Redis key prefix for ban flag */
-  BAN_KEY_PREFIX: 'csrf_ban:',
-} as const;
-
+  CSRF_RATE_LIMITER_TOKEN,
+  CSRF_CONFIG_TOKEN,
+  ICsrfRateLimiter,
+  ICsrfConfig,
+} from '../../security/csrf';
 // ============================================================================
 // FAILURE REASONS
 // ============================================================================
@@ -58,6 +31,7 @@ enum CsrfFailureReason {
   COOKIE_MISSING = 'cookie_token_missing',
   TOKEN_MISMATCH = 'token_mismatch',
   IP_BANNED = 'ip_rate_limited',
+  ORIGIN_INVALID = 'origin_invalid',
 }
 
 // ============================================================================
@@ -93,8 +67,9 @@ export class StatelessCsrfGuard implements CanActivate {
   constructor(
     private readonly cookieService: CookieService,
     private readonly auditService: AuditService,
-    @Inject(CACHE_COUNTER_TOKEN) private readonly cacheCounter: ICacheCounter,
-    @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
+    @Inject(CSRF_RATE_LIMITER_TOKEN)
+    private readonly rateLimiter: ICsrfRateLimiter,
+    @Inject(CSRF_CONFIG_TOKEN) private readonly csrfConfig: ICsrfConfig,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -104,7 +79,7 @@ export class StatelessCsrfGuard implements CanActivate {
     // =========================================================================
     // STEP 1: CHECK BAN (Before any validation - save CPU)
     // =========================================================================
-    const isBanned = await this.checkBan(clientIp);
+    const isBanned = await this.rateLimiter.isBanned(clientIp);
     if (isBanned) {
       this.logger.warn(`CSRF BANNED IP: ${clientIp} - Dropping request`);
       throw new HttpException(
@@ -112,7 +87,7 @@ export class StatelessCsrfGuard implements CanActivate {
           statusCode: HttpStatus.TOO_MANY_REQUESTS,
           message: 'Too many CSRF failures. Please wait and try again.',
           error: 'Too Many Requests',
-          retryAfter: CSRF_RATE_LIMIT.BAN_DURATION_TTL,
+          retryAfter: this.csrfConfig.banDurationSeconds,
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
@@ -126,7 +101,9 @@ export class StatelessCsrfGuard implements CanActivate {
 
     let failureReason: CsrfFailureReason | null = null;
 
-    if (!headerToken) {
+    if (!this.cookieService.validateCsrfOrigin(request)) {
+      failureReason = CsrfFailureReason.ORIGIN_INVALID;
+    } else if (!headerToken) {
       failureReason = CsrfFailureReason.HEADER_MISSING;
     } else if (!cookieToken) {
       failureReason = CsrfFailureReason.COOKIE_MISSING;
@@ -150,98 +127,35 @@ export class StatelessCsrfGuard implements CanActivate {
     return true;
   }
 
-  /**
-   * Check if IP is currently banned
-   */
-  private async checkBan(clientIp: string): Promise<boolean> {
-    try {
-      const banKey = `${CSRF_RATE_LIMIT.BAN_KEY_PREFIX}${clientIp}`;
-      const banned = await this.cacheStore.get<string>(banKey);
-      return banned === '1';
-    } catch (error) {
-      // Fail-open on Redis error (don't block legitimate users)
-      this.logger.error('Redis error checking CSRF ban', error);
-      return false;
-    }
-  }
-
-  /**
-   * Handle CSRF validation failure:
-   * 1. Log the failure
-   * 2. Increment failure counter
-   * 3. Trigger ban if threshold reached
-   */
   private async handleFailure(
     request: Request,
     clientIp: string,
     reason: CsrfFailureReason,
   ): Promise<void> {
-    // Log to audit (existing Phase 2 logic)
     await this.logCsrfFailure(request, reason);
-
-    // Increment failure counter
-    try {
-      const failKey = `${CSRF_RATE_LIMIT.FAILURE_KEY_PREFIX}${clientIp}`;
-
-      // INCR and get current count
-      const currentCount = await this.cacheCounter.incr(failKey);
-
-      // Set TTL on first failure (INCR returns 1 on new key)
-      if (currentCount === 1) {
-        await this.cacheStore.expire(
-          failKey,
-          CSRF_RATE_LIMIT.FAILURE_WINDOW_TTL,
-        );
-      }
-
-      // Check threshold
-      if (currentCount >= CSRF_RATE_LIMIT.FAILURE_THRESHOLD) {
-        await this.triggerBan(clientIp, currentCount);
-      }
-
-      this.logger.debug(
-        `CSRF failure count for ${clientIp}: ${currentCount}/${CSRF_RATE_LIMIT.FAILURE_THRESHOLD}`,
-      );
-    } catch (error) {
-      // Fail-open on Redis error
-      this.logger.error('Redis error tracking CSRF failure', error);
-    }
-  }
-
-  /**
-   * Trigger soft ban for IP
-   */
-  private async triggerBan(
-    clientIp: string,
-    failureCount: number,
-  ): Promise<void> {
-    try {
-      const banKey = `${CSRF_RATE_LIMIT.BAN_KEY_PREFIX}${clientIp}`;
-      await this.cacheStore.set(banKey, '1', {
-        ttl: CSRF_RATE_LIMIT.BAN_DURATION_TTL,
-      });
-
+    const record = await this.rateLimiter.recordFailure(clientIp);
+    if (record.banTriggered) {
       this.logger.warn(
-        `CSRF BAN TRIGGERED: ${clientIp} after ${failureCount} failures. Banned for ${CSRF_RATE_LIMIT.BAN_DURATION_TTL}s`,
+        `CSRF ban activated for ${clientIp} after ${record.failureCount} failures`,
       );
-
-      // Log ban event
-      await this.auditService.log({
-        organizationId: SYSTEM_TENANT_ID,
-        eventType: AuditEventType.CSRF_VALIDATION_FAILED,
-        severity: AuditSeverity.HIGH,
-        description: `CSRF rate limit ban triggered after ${failureCount} failures`,
-        ipAddress: clientIp,
-        resourceType: 'csrf',
-        details: {
-          failureReason: 'rate_limit_ban_triggered',
-          failureCount,
-          banDurationSeconds: CSRF_RATE_LIMIT.BAN_DURATION_TTL,
-          guardType: 'stateless',
-        },
-      });
-    } catch (error) {
-      this.logger.error('Failed to set CSRF ban', error);
+      try {
+        await this.auditService.log({
+          organizationId: SYSTEM_TENANT_ID,
+          eventType: AuditEventType.CSRF_VALIDATION_FAILED,
+          severity: AuditSeverity.HIGH,
+          description: `CSRF rate limit ban triggered after ${record.failureCount} failures`,
+          ipAddress: clientIp,
+          resourceType: 'csrf',
+          details: {
+            failureReason: 'rate_limit_ban_triggered',
+            failureCount: record.failureCount,
+            banDurationSeconds: this.csrfConfig.banDurationSeconds,
+            guardType: 'stateless',
+          },
+        });
+      } catch (error) {
+        this.logger.error('Failed to log CSRF ban trigger event', error);
+      }
     }
   }
 
@@ -307,14 +221,7 @@ export class StatelessCsrfGuard implements CanActivate {
   }
 
   private extractClientIp(request: Request): string {
-    const forwarded = request.headers['x-forwarded-for'];
-    if (forwarded) {
-      const ips = Array.isArray(forwarded)
-        ? forwarded[0]
-        : forwarded.split(',')[0];
-      return ips.trim();
-    }
-    return request.socket?.remoteAddress || request.ip || 'unknown';
+    return request.ip || request.socket?.remoteAddress || 'unknown';
   }
 }
 

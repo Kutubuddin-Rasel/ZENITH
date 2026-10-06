@@ -4,6 +4,10 @@ import {
   IAccessRuleCache,
   IEmergencyAccess,
 } from '../interfaces/access-control.interfaces';
+import {
+  AccessRuleStatus,
+  AccessRuleType,
+} from '../entities/ip-access-rule.entity';
 import { isIPMatch } from '../utils/ip-match.util';
 
 @Injectable()
@@ -19,6 +23,26 @@ export class EmergencyAccessService extends IEmergencyAccess {
     const emergencyRules = await this.cache.getEmergencyRules(organizationId);
 
     for (const rule of emergencyRules) {
+      const now = Date.now();
+      if (
+        !rule.isEmergency ||
+        !rule.isActive ||
+        rule.status !== AccessRuleStatus.ACTIVE ||
+        rule.ruleType !== AccessRuleType.WHITELIST ||
+        rule.requiresApproval ||
+        (rule.organizationId && rule.organizationId !== organizationId) ||
+        !rule.emergencyReason?.trim() ||
+        !rule.expiresAt ||
+        !Number.isFinite(new Date(rule.expiresAt).getTime()) ||
+        new Date(rule.expiresAt).getTime() <= now ||
+        (rule.validFrom &&
+          (!Number.isFinite(new Date(rule.validFrom).getTime()) ||
+            new Date(rule.validFrom).getTime() > now)) ||
+        (rule.validUntil &&
+          (!Number.isFinite(new Date(rule.validUntil).getTime()) ||
+            new Date(rule.validUntil).getTime() <= now))
+      )
+        continue;
       if (
         isIPMatch(
           ipAddress,

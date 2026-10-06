@@ -83,6 +83,19 @@ function main() {
     return;
   }
   const { config, actual } = discover(group);
+  const pathsIndex = args.indexOf('--runTestsByPath');
+  const selected =
+    pathsIndex < 0
+      ? actual
+      : args.slice(pathsIndex + 1).filter((a) => !a.startsWith('--'));
+  if (
+    !selected.length ||
+    new Set(selected).size !== selected.length ||
+    selected.some((p) => !actual.includes(p))
+  )
+    throw new Error(
+      'Affected selection must name distinct owned suite paths; put paths last',
+    );
   const executionDir = mkdtempSync(join(tmpdir(), 'zenith-test-execution-'));
   const cleanup = () => rmSync(executionDir, { recursive: true, force: true });
   for (const signal of ['SIGINT', 'SIGTERM'])
@@ -131,6 +144,7 @@ function main() {
       const summary = {
         group,
         discovered: actual.length,
+        selected,
         started: bodies.length,
         executedBodies: bodies.reduce((n, suite) => n + suite.bodies.length, 0),
         suites: bodies,
@@ -144,9 +158,9 @@ function main() {
         const results = JSON.parse(readFileSync(outputFile, 'utf8'));
         if (
           !summary.executedBodies ||
-          summary.started !== actual.length ||
+          summary.started !== selected.length ||
           bodies.some(
-            (suite) => !actual.includes(relative(root, suite.path)),
+            (suite) => !selected.includes(relative(root, suite.path)),
           ) ||
           bodies.some((suite) => !suite.bodies.length) ||
           !results.numTotalTests ||
