@@ -129,5 +129,7 @@ per API PID, no extra provider/guard instance or test auth bypass. IPv6 remains
 untrusted; only configured IPv4 loopback is trusted. Full native integration
 3/22 and Q gates were rerun on fresh R3 dependencies. All production, UNIT/E2E and
 composition source is byte-identical; prior passing/known-failing results remain
-qualified unchanged-source evidence. Final bounded reviewer correction check
-is required before acceptance.
+qualified unchanged-source evidence. The fresh reviewer independently accepted the bounded correction and all 1241
+source hashes in B3_FINAL_INDEPENDENT_REVIEW.md. All owned R1/R2/R3 resources
+are removed; 69 recorded process identities are absent. B3 is DONE/BLOCKED,
+not VERIFIED, with global D-24 and unchanged later-owner D1/D2 failures.

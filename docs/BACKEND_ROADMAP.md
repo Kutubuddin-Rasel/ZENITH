@@ -20,9 +20,15 @@ Do not mark a milestone `VERIFIED` based only on code review.
 
 ### P0-B3 bounded admission controls (2026-10-06)
 
-**P0-B3 DONE — local affected gates pass; independent security review pending.**
-Owner-authorized B3.1/B3.2/B3.3 implementation is complete locally. This is not an
-independent acceptance or VERIFIED claim. Local main fast-forwarded from accepted
+**P0-B3 DONE/BLOCKED — SAFE TO ACCEPT AS P0-B3 DONE/BLOCKED.** Fresh independent
+security review accepted final code/test candidate
+`3cf288c350bedb35aca0350838b9d4b1d4a3f8b6`, backend subtree
+`d322511c16bf28f9c3e41e8d26779b80ccd62a00`. All nineteen review categories were
+covered; independently executed 6 UNIT suites/50 bodies passed and all 1241
+snapshot/candidate source hashes matched. Native local PG/Redis/HTTP/TWO evidence
+was independently inspected author evidence, not a reviewer native rerun.
+Owner-authorized B3.1/B3.2/B3.3 implementation and affected gates are complete
+locally. This is not VERIFIED. Local main fast-forwarded from accepted
 E1 `45475988877a63c2fca50ed81e62f329bfc8d7b7` to accepted B2 documentation-complete
 `a010637f5ff1decda5514b868a12c3350638cf20`, retaining backend subtree
 `d61ac301f1f58ad012ceeac632a6bdd2cfc32983` from accepted executable
@@ -74,8 +80,28 @@ Evidence is append-only under
 `/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/b3/`.
 FINAL_GATES.json, UNIT_IDENTITY_RETENTION.json, B3_SECURITY_EVIDENCE.json and source
 hash manifests identify executed results and their limits; earlier failed attempts
-remain preserved. Independent review of the committed candidate and final owned
-fixture/process teardown are pending. Global D-24 and unchanged D1 OAuth session
+remain preserved. The first fresh review returned FIX REQUIRED BEFORE ACCEPTANCE for a native
+fixture wildcard IPv6 listener. That rejected review and native evidence remain
+preserved. The bounded correction serves the same configured Nest application
+through explicit ::1 and 127.0.0.1 sockets in each of two API PIDs. Actual bound
+addresses and closure of both sockets are asserted. Q and the full 3-suite/22-body
+INT selection were rerun successfully on fresh migrated R3 dependencies; all
+production and UNIT/E2E/composition/DISC source is byte-identical to earlier gates.
+The final bounded independent review accepted the correction and provenance.
+
+Final TWO PIDs 58548/58550 used loopback ports 61118/61119 and 61177/61178,
+shared PG60942/Redis60943/DB0 and identical security configuration. Alternating
+requests consumed one 10-request budget; three 20-request barriers each admitted
+10/rejected10 with Redis counter20/TTL65. Both children closed both sockets,
+PG pools and Redis clients and exited naturally0. Final read-only audit confirms
+69 recorded runner/child identities absent and all three exact R1/R2/R3 projects
+removed with zero remaining containers/networks/volumes. No forceExit.
+
+The full fresh report is
+`/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/b3/B3_FINAL_INDEPENDENT_REVIEW.md`.
+CORRECTED_CANDIDATE_PROVENANCE.json, FINAL_GATES_CORRECTED.json,
+B3_SECURITY_EVIDENCE_CORRECTED.json, DIFF_HYGIENE_FINAL.json and
+FINAL_PROCESS_TEARDOWN.json preserve source, command, outcome and teardown limits. Global D-24 and unchanged D1 OAuth session
 500/D2 encrypted accessToken response exposure still prevent VERIFIED. C1 still
 needs a true non-owner tenant fixture, bypass inventory and D-19 contract; D1 needs
 bounded D-17/D-24 containment; D2 depends on D1 and separate secret/key decisions.
