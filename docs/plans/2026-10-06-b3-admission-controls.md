@@ -114,3 +114,20 @@ calls, real data, C1/C2/D1/D2 implementation, deployment or push. Teardown every
 owned process/client/pool/container naturally, preserving failures. Fresh independent
 read-only security review of the exact final candidate is required. Never VERIFIED
 from local fixture evidence; report C1/D1/D2 dependency state only afterward.
+
+## Independent-review fixture correction
+
+The first fresh review of 78f4d96 returned FIX REQUIRED BEFORE ACCEPTANCE: the
+native API child listened on IPv6 wildcard ::, exceeding the owner-approved
+loopback-only D-24 boundary. Request destinations alone did not contain listeners.
+The original review and native evidence remain preserved, without acceptance.
+
+Each of the same two API processes now serves the exact configured Nest/Express
+application through explicit ::1 and 127.0.0.1 sockets. Actual bound addresses,
+ports and both socket closures are asserted and recorded. There is one AppModule
+per API PID, no extra provider/guard instance or test auth bypass. IPv6 remains
+untrusted; only configured IPv4 loopback is trusted. Full native integration
+3/22 and Q gates were rerun on fresh R3 dependencies. All production, UNIT/E2E and
+composition source is byte-identical; prior passing/known-failing results remain
+qualified unchanged-source evidence. Final bounded reviewer correction check
+is required before acceptance.

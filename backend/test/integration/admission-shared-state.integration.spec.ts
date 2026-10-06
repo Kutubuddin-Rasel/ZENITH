@@ -18,6 +18,7 @@ type ApiProcess = {
   child: ChildProcess;
   pid: number;
   port: number;
+  trustedPort: number;
   configHash: string;
 };
 const evidence = process.env.ZENITH_EVIDENCE_DIR || tmpdir();
@@ -81,13 +82,20 @@ async function boot(role: string): Promise<ApiProcess> {
     child,
     pid: Number(ready.pid),
     port: Number(ready.port),
+    trustedPort: Number(ready.trustedPort),
     configHash: String(ready.configHash),
   };
+  expect(ready.listeners).toEqual([
+    { address: '::1', family: 'IPv6', port: api.port },
+    { address: '127.0.0.1', family: 'IPv4', port: api.trustedPort },
+  ]);
   records.push({
     gate: 'TWO',
     role,
     pid: api.pid,
     port: api.port,
+    trustedPort: api.trustedPort,
+    listeners: ready.listeners,
     configHash: api.configHash,
   });
   return api;
@@ -115,6 +123,7 @@ async function stop(api: ApiProcess) {
   const result = await closed;
   const exit = await exited;
   records.push({ gate: 'teardown', ...result, ...exit });
+  expect(result.listenersClosed).toBe(true);
   expect(result.pgClosed).toBe(true);
   expect(['end', 'close']).toContain(result.cacheStatus);
   expect(['end', 'close']).toContain(result.meterStatus);
@@ -200,7 +209,9 @@ describe('Two independent API processes share authoritative admission state', ()
     userId: identity.user.id,
   });
   const http = (index: number, direct = false) =>
-    request(`http://${direct ? '[::1]' : '127.0.0.1'}:${apis[index].port}`);
+    request(
+      `http://${direct ? '[::1]' : '127.0.0.1'}:${direct ? apis[index].port : apis[index].trustedPort}`,
+    );
   async function windowMinute() {
     const remaining = 60000 - (Date.now() % 60000);
     if (remaining < 10000)

@@ -1,4 +1,6 @@
 import { createHash } from 'crypto';
+import { createServer } from 'http';
+import { AddressInfo } from 'net';
 import { DataSource } from 'typeorm';
 import Redis from 'ioredis';
 import { ThrottlerStorage } from '@nestjs/throttler';
@@ -11,8 +13,20 @@ async function main() {
   const cache = app.get<Redis>(CACHE_CLIENT_TOKEN);
   const meter = app.get<SecurityThrottlerStorage>(ThrottlerStorage).redis;
   const db = app.get(DataSource);
-  await app.listen(0, '::');
-  const address = app.getHttpServer().address() as { port: number };
+  const direct = app.getHttpServer();
+  const trusted = createServer(app.getHttpAdapter().getInstance());
+  try {
+    await app.listen(0, '::1');
+    await new Promise<void>((resolve, reject) => {
+      trusted.once('error', reject);
+      trusted.listen(0, '127.0.0.1', resolve);
+    });
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+  const address = direct.address() as AddressInfo;
+  const trustedAddress = trusted.address() as AddressInfo;
   const config = Object.fromEntries(
     [
       'TEST_DATABASE_URL',
@@ -30,6 +44,8 @@ async function main() {
     event: 'ready',
     pid: process.pid,
     port: address.port,
+    trustedPort: trustedAddress.port,
+    listeners: [address, trustedAddress],
     configHash: createHash('sha256')
       .update(JSON.stringify(config))
       .digest('hex'),
@@ -38,10 +54,14 @@ async function main() {
   async function close() {
     if (closing) return;
     closing = true;
+    await new Promise<void>((resolve, reject) =>
+      trusted.close((error) => (error ? reject(error) : resolve())),
+    );
     await app.close();
     process.send?.({
       event: 'closed',
       pid: process.pid,
+      listenersClosed: !direct.listening && !trusted.listening,
       pgClosed: !db.isInitialized,
       cacheStatus: cache.status,
       meterStatus: meter.status,
