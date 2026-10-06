@@ -125,6 +125,7 @@ describe('Whole application credential and invalidation matrix', () => {
         credential = await service.issueTwoFactorSession(
           identity.user.id,
           identity.user.email,
+          identity.user.passwordVersion,
         );
       if (state === 'malformed') credential = 'malformed';
       if (state === 'wrong-signature')

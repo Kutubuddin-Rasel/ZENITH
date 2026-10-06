@@ -155,4 +155,40 @@ describe('Current access credential contract', () => {
     );
     await expect(service.verifyAccess(token)).rejects.toThrow();
   });
+  it('does not upgrade an already authenticated principal after password change', async () => {
+    const authenticated = { ...user };
+    user.passwordVersion++;
+    await expect(service.issuePair(authenticated)).rejects.toThrow();
+  });
+  it('does not upgrade a refresh validated before a concurrent password change', async () => {
+    const pair = await issued();
+    repo.findById.mockImplementationOnce(() => {
+      // Password change preserves the current Auth row but invalidates its generation.
+      user.passwordVersion++;
+      return Promise.resolve(session);
+    });
+    await expect(
+      service.refreshTokens(user.id, pair.refresh_token),
+    ).rejects.toThrow();
+  });
+  it('does not upgrade the password-authenticated generation when issuing pending 2FA', async () => {
+    const generation = user.passwordVersion;
+    user.passwordVersion++;
+    await expect(
+      service.issueTwoFactorSession(user.id, user.email, generation),
+    ).rejects.toThrow();
+  });
+  it('retains the authenticated generation across pending 2FA verification', async () => {
+    const pending = await service.issueTwoFactorSession(
+      user.id,
+      user.email,
+      user.passwordVersion,
+    );
+    expect(await service.verifyTwoFactorSession(pending)).toMatchObject({
+      userId: user.id,
+      passwordVersion: 3,
+    });
+    user.passwordVersion++;
+    await expect(service.verifyTwoFactorSession(pending)).rejects.toThrow();
+  });
 });

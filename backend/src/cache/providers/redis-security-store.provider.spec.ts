@@ -80,6 +80,12 @@ describe('Authoritative security store outcomes', () => {
     client.get.mockResolvedValue('not-json');
     await expect(store.get('key')).rejects.toThrow();
   });
+  it('rejects a present JSON null instead of treating it as a missing security key', async () => {
+    client.get.mockResolvedValue('null');
+    await expect(blacklist.isBlacklisted('present-null')).rejects.toThrow(
+      'Security state unavailable',
+    );
+  });
   it('returns explicit unavailable statistics instead of a sentinel', () => {
     expect(() => blacklist.getStats()).toThrow(
       'Blacklist statistics unavailable',

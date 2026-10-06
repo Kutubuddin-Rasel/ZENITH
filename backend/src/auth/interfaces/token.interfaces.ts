@@ -40,6 +40,7 @@ export interface TwoFactorSessionClaims {
   readonly userId: string;
   readonly email: string;
   readonly purpose: '2fa_verification';
+  readonly passwordVersion: number;
   readonly iat: number;
   readonly exp: number;
 }
@@ -55,7 +56,11 @@ export interface ITokenIssuer {
    * Issue a short-lived signed token that cryptographically binds a 2FA
    * verification step to the original login attempt.
    */
-  issueTwoFactorSession(userId: string, email: string): Promise<string>;
+  issueTwoFactorSession(
+    userId: string,
+    email: string,
+    passwordVersion: number,
+  ): Promise<string>;
 }
 
 /**

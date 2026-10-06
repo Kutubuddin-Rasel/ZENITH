@@ -59,7 +59,13 @@ export class TokenService
 
   async issuePair(principal: AuthPrincipal): Promise<TokenPair> {
     const user = await this.currentUser(principal.id);
-    if (!user.isActive || (await this.lockout.isLocked(user.id)))
+    if (
+      !user.isActive ||
+      user.passwordVersion !== principal.passwordVersion ||
+      (user.organizationId ?? undefined) !==
+        (principal.organizationId ?? undefined) ||
+      (await this.lockout.isLocked(user.id))
+    )
       throw new UnauthorizedException('Invalid credential');
     const sessionId = randomUUID();
     const tokens = await this.mintPair(user, sessionId);
@@ -116,9 +122,17 @@ export class TokenService
     return { access_token, refresh_token };
   }
 
-  async issueTwoFactorSession(userId: string, email: string): Promise<string> {
+  async issueTwoFactorSession(
+    userId: string,
+    email: string,
+    passwordVersion: number,
+  ): Promise<string> {
     const user = await this.currentUser(userId);
-    if (!user.isActive || (await this.lockout.isLocked(userId)))
+    if (
+      !user.isActive ||
+      user.passwordVersion !== passwordVersion ||
+      (await this.lockout.isLocked(userId))
+    )
       throw new UnauthorizedException('Invalid credential');
     const cfg = this.configService.get<AuthConfig>('auth');
     return this.jwtService.signAsync(
@@ -266,6 +280,7 @@ export class TokenService
       userId: p.userId,
       email: user.email,
       purpose: '2fa_verification',
+      passwordVersion: p.passwordVersion,
       iat: p.iat,
       exp: p.exp,
     };
@@ -297,6 +312,13 @@ export class TokenService
       throw new ForbiddenException('Access denied');
     }
     const user = await this.currentUser(userId);
+    // Never promote an old authenticated generation into the newly loaded one.
+    if (
+      !user.isActive ||
+      user.passwordVersion !== claims.passwordVersion ||
+      (user.organizationId ?? undefined) !== claims.organizationId
+    )
+      throw new UnauthorizedException('Invalid credential');
     const tokens = await this.mintPair(user, claims.sessionId);
     const refresh = this.jwtService.decode<AccessTokenClaims>(
       tokens.refresh_token,

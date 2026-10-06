@@ -141,12 +141,12 @@ edits. General adapter configuration, TLS/CORS/admission policy are unchanged.
 Implementation follows the shared-validator/security-store/session design above.
 The production Redis adapter's close path now also closes its actual Socket.IO
 server, exposed by production-adapter fixture parity; no forceExit workaround.
-Final source-only snapshot `candidate-r9` has passing build, both type checks,
-lint (0 errors, inherited 5 warnings), 130 UNIT suites/845 bodies and discovery.
+Final source-only snapshot `correction-r11` has passing build, both type checks,
+lint (0 errors, inherited 5 warnings), 130 UNIT suites/851 bodies and discovery.
 INT executes 13/13; whole-app executes 35 bodies with 33 passed, all 28 B2 cases
 passing and two unchanged D1/D2 assertions failing. See roadmap for owners and
 append-only evidence for exact commands/hashes and failures. All 799 accepted A3
-UNIT identities are retained, with 46 added. Fresh independent review remains
+UNIT identities are retained, with 52 added. Fresh independent review remains
 required before acceptance; broader CI/product debt prevents VERIFIED.
 
 The password-change test isolates only the external HIBP HTTP response because
@@ -154,3 +154,11 @@ the inherited general-cache breaker failed to store/read a synthetic cached
 result. Earlier attempts reached a public synthetic-prefix lookup; final fixture
 executes the real breach parser, password policy/CSRF/Argon2 and DB invalidation
 with no live provider request. No production cache or breach policy change.
+
+Correction after first independent review: reject generation upgrades between
+password authentication/refresh validation and issuance. Pending 2FA carries its
+verified password generation into final issuance. Reject present Redis JSON null
+as corrupt rather than a cache miss. Failing-before/passing-after regressions
+and a real Redis present-null case preserve the exact review findings; the first
+review was interrupted without a verdict and a corrected-candidate review remains
+required. No added file or new scope beyond the frozen B2 paths.

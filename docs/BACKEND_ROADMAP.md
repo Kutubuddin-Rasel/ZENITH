@@ -18,7 +18,7 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
-### P0-B2 local completion / independent review handoff (2026-10-05)
+### P0-B2 local completion / independent review handoff (2026-10-06)
 
 **P0-B2 DONE/BLOCKED — fresh independent security review pending.** Fresh
 independent A3 review returned **SAFE — GLOBAL
@@ -58,11 +58,28 @@ Stats expose real repository values or explicit unavailable, with failure tests.
 | Failing-before / passing-after | Corrected baseline fixture on exact A3: 22 credential assertions fail, 0 setup errors; current shared-validator suite: 22/22 pass; earlier malformed test fixture preserved separately |
 | Non-mutating lint / boundaries | 1200 TS files; 0 errors / same 5 inherited warnings; no suppression or new production any/forwardRef |
 | Build / production types / all-source types | All exit 0 |
-| UNIT | 130 suites / 845 passed bodies / 0 failed / 0 skipped; all 799 accepted A3 identities retained, 46 added |
+| UNIT | 130 suites / 851 passed bodies / 0 failed / 0 skipped; all 799 accepted A3 bodies retained, 52 added |
 | DISC | 130 UNIT + unchanged 2 composition + 2 INT + 4 E2E; original tenant and all 3 original whole-app suites retained |
 | INT | 2 suites / 13 passed / 0 setup errors; 4 real Redis absence/durable deny/ACL denial/disconnect/recovery/timeout/atomic-counter cases plus unchanged 9 tenant characterization bodies |
 | E2E / SEC | 4 suites / 35 executed bodies / 0 setup errors; 33 passed / 2 failed. New B2 suite: 28/28 pass through actual global HTTP guards and production Redis Socket.IO adapter; original root: 2/2 pass |
 | CONC | Real PostgreSQL competing refresh has at most one winner, detects reuse and invalidates sessions conservatively |
+
+The first independent review of B2 `0e959a1b03ec230dcb17bbff8ccbc20a1f91783a`
+independently reproduced a generation-upgrade race and present-Redis-JSON-null
+admission, then hit a usage limit before its final verdict. That candidate is
+superseded, with no acceptance claim. The bounded correction compares issuance
+against the authenticated password generation/organization, retains the verified
+pending-2FA generation through OTP/final issuance, and checks refresh generation
+again before minting. Redis present JSON null is corrupt/unavailable rather than
+absence. Two issuance races and present-null first fail on the old candidate
+(39 bodies, 36 passed / 3 failed, no setup errors); corrected focused checks pass
+43/43. All prior assertions remain; real Redis also tests the present-null state.
+
+Final source-only snapshot `correction-r11` reruns all local gates below on a
+fresh uniquely labeled migrated fixture after the Docker runtime had stopped.
+The infrastructure failure attempt records 0 whole-app bodies honestly; no fake
+pass or test skip. Old owned fixtures were removed before replacement. Only
+those disposable fixtures are cleaned up; Docker remains available to the owner.
 
 Whole-app failures remain **P0-D1** (`req.session.oauthState` assignment without
 a session, expected OAuth redirect 302 versus actual 500) and **P0-D2** (encrypted

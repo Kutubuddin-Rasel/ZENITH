@@ -65,6 +65,7 @@ export class AuthController {
         name: string;
         isSuperAdmin: boolean;
         isActive: boolean;
+        passwordVersion: number;
       };
     },
     @Res({ passthrough: true }) res: Response,
@@ -80,6 +81,7 @@ export class AuthController {
         await this.tokenService.issueTwoFactorSession(
           req.user.id,
           req.user.email,
+          req.user.passwordVersion,
         );
 
       return {
@@ -113,9 +115,8 @@ export class AuthController {
   ) {
     // SECURITY: Extract userId from signed session token, NOT from request body
     // This prevents attackers from substituting arbitrary userIds
-    const { userId } = await this.tokenService.verifyTwoFactorSession(
-      dto.twoFactorSessionToken,
-    );
+    const { userId, passwordVersion } =
+      await this.tokenService.verifyTwoFactorSession(dto.twoFactorSessionToken);
 
     const isValid = await this.twoFactorVerifier.verify(userId, dto.token);
 
@@ -125,7 +126,10 @@ export class AuthController {
 
     // Generate final JWT token
     const user = await this.registrationService.findUserById(userId);
-    const result = await this.loginCoordinator.login(user);
+    const result = await this.loginCoordinator.login({
+      ...user,
+      passwordVersion,
+    });
 
     // Set refresh token cookie after successful 2FA
     this.cookieService.setRefreshTokenCookie(res, result.refresh_token);

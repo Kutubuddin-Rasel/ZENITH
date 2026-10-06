@@ -26,7 +26,10 @@ export class RedisSecurityStore implements ISecurityStore {
   get<T>(key: string, options?: CacheOptions): Promise<T | null> {
     return this.execute(async () => {
       const value = await this.client.get(buildCacheKey(key, options));
-      return value === null ? null : (JSON.parse(value) as T);
+      if (value === null) return null;
+      const decoded: unknown = JSON.parse(value);
+      if (decoded === null) throw new Error('Invalid security state');
+      return decoded as T;
     });
   }
 

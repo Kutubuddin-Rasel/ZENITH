@@ -44,6 +44,10 @@ describe('Security Redis authority (real isolated Redis and migrated PG17)', () 
   });
   it('normal absence, successful write, disconnect and recovery preserve durable revocation', async () => {
     expect(await blacklist.isBlacklisted('missing')).toBe(false);
+    await client.set('token_blacklist:blacklist:present-null', 'null');
+    await expect(blacklist.isBlacklisted('present-null')).rejects.toThrow(
+      'Security state unavailable',
+    );
     expect(
       await blacklist.blacklistToken(
         'durable',
