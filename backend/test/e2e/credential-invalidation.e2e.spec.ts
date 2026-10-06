@@ -11,6 +11,9 @@ import { TokenService } from '../../src/auth/services/tokens/token.service';
 import { SessionsService } from '../../src/auth/sessions.service';
 import { UserSession } from '../../src/auth/entities/user-session.entity';
 import { User } from '../../src/users/entities/user.entity';
+import { TypeOrmUserRepository } from '../../src/database/repositories/typeorm/typeorm-user.repository';
+import { PasswordService } from '../../src/auth/services/password.service';
+import { LoginCoordinator } from '../../src/auth/services/core/login-coordinator.service';
 import { CACHE_CLIENT_TOKEN } from '../../src/cache/constants/cache.tokens';
 import {
   ACCOUNT_LOCKOUT_POLICY_TOKEN,
@@ -486,5 +489,195 @@ describe('Whole application credential and invalidation matrix', () => {
     await expect(
       service.refreshTokens(identity.user.id, pair.refresh_token),
     ).rejects.toThrow();
+  });
+
+  async function passwordChangeWins(writer: 'logout' | 'profile') {
+    const owner = await service.issuePair(identity.user);
+    const sibling = await service.issuePair(identity.user);
+    const save = Object.getOwnPropertyDescriptor(
+      TypeOrmUserRepository.prototype,
+      'save',
+    )!.value as TypeOrmUserRepository['save'];
+    let releaseWrite!: () => void;
+    let writeStarted!: () => void;
+    const released = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      writeStarted = resolve;
+    });
+    // Pause stale whole-user writes, then execute the real TypeORM save after
+    // password rotation. Auth-row/Redis writes stay real.
+    const saveBoundary = jest
+      .spyOn(TypeOrmUserRepository.prototype, 'save')
+      .mockImplementation(async function (user) {
+        if (
+          user.id === identity.user.id &&
+          (writer === 'logout'
+            ? user.hashedRefreshToken === null
+            : user.name === 'B2 updated profile') &&
+          user.passwordVersion === identity.user.passwordVersion
+        ) {
+          writeStarted();
+          await released;
+        }
+        return Reflect.apply(save, this, [user]);
+      });
+    const operation =
+      writer === 'logout'
+        ? request(app.getHttpServer() as App).post('/auth/logout')
+        : request(app.getHttpServer() as App)
+            .patch(`/users/${identity.user.id}`)
+            .send({ name: 'B2 updated profile' });
+    const write = operation
+      .set('Authorization', `Bearer ${sibling.access_token}`)
+      .then((response) => response);
+    const password = `B2-Race!tiger-glass-4829-${randomUUID()}`;
+    const digest = createHash('sha1')
+      .update(password)
+      .digest('hex')
+      .toUpperCase();
+    const breachResponse = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(`${'0'.repeat(35)}:1\r\n`));
+    try {
+      // Corrected operations finish without this snapshot save. The old path
+      // reaches the pause, allowing the concurrent password change to finish.
+      await Promise.race([started, write]);
+      const csrf = await request(app.getHttpServer() as App)
+        .get('/auth/csrf-token')
+        .set('Authorization', `Bearer ${owner.access_token}`)
+        .expect(200);
+      const csrfToken = (csrf.body as { data: { csrfToken: string } }).data
+        .csrfToken;
+      await request(app.getHttpServer() as App)
+        .patch(`/users/${identity.user.id}/password`)
+        .set('Authorization', `Bearer ${owner.access_token}`)
+        .set('X-CSRF-Token', csrfToken)
+        .send({
+          currentPassword: identity.password,
+          newPassword: password,
+          confirmNewPassword: password,
+        })
+        .expect(200);
+      expect(breachResponse).toHaveBeenCalledTimes(1);
+      expect(breachResponse).toHaveBeenCalledWith(
+        `https://api.pwnedpasswords.com/range/${digest.slice(0, 5)}`,
+        expect.objectContaining({ method: 'GET' }),
+      );
+      await request(app.getHttpServer() as App)
+        .get('/')
+        .set('Authorization', `Bearer ${owner.access_token}`)
+        .expect(401);
+      releaseWrite();
+      expect((await write).status).toBe(writer === 'logout' ? 201 : 200);
+      const user = await db
+        .getRepository(User)
+        .findOneByOrFail({ id: identity.user.id });
+      expect(user.passwordVersion).toBe(identity.user.passwordVersion + 1);
+      expect(user.passwordHash).not.toBe(identity.user.passwordHash);
+      if (writer === 'profile') expect(user.name).toBe('B2 updated profile');
+      await request(app.getHttpServer() as App)
+        .get('/')
+        .set('Authorization', `Bearer ${owner.access_token}`)
+        .expect(401);
+    } finally {
+      releaseWrite();
+      await write;
+      saveBoundary.mockRestore();
+      breachResponse.mockRestore();
+    }
+  }
+  it('never lets a sibling logout roll back a completed password change', () =>
+    passwordChangeWins('logout'));
+  it('never lets a profile update roll back a completed password change', () =>
+    passwordChangeWins('profile'));
+
+  it('allows only one concurrent password rotation from the same generation', async () => {
+    const pair = await service.issuePair(identity.user);
+    const csrf = await request(app.getHttpServer() as App)
+      .get('/auth/csrf-token')
+      .set('Authorization', `Bearer ${pair.access_token}`)
+      .expect(200);
+    const csrfToken = (csrf.body as { data: { csrfToken: string } }).data
+      .csrfToken;
+    let releaseFirst!: () => void;
+    let firstStarted!: () => void;
+    const released = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    let calls = 0;
+    // Both real requests have read the same generation before either persists.
+    // Only the external HIBP response is controlled to order the race.
+    const breachResponse = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => {
+        if (++calls === 1) {
+          firstStarted();
+          await released;
+        }
+        return new Response(`${'0'.repeat(35)}:1\r\n`);
+      });
+    const firstPassword = `B2-First!tiger-glass-4829-${randomUUID()}`;
+    const secondPassword = `B2-Second!tiger-glass-4829-${randomUUID()}`;
+    const rotate = (password: string) =>
+      request(app.getHttpServer() as App)
+        .patch(`/users/${identity.user.id}/password`)
+        .set('Authorization', `Bearer ${pair.access_token}`)
+        .set('X-CSRF-Token', csrfToken)
+        .send({
+          currentPassword: identity.password,
+          newPassword: password,
+          confirmNewPassword: password,
+        })
+        .then((response) => response);
+    const first = rotate(firstPassword);
+    try {
+      await Promise.race([started, first]);
+      const second = await rotate(secondPassword);
+      expect(second.status).toBe(200);
+      const principal = await app
+        .get(LoginCoordinator)
+        .validateUser(identity.user.email, secondPassword);
+      if (!principal) throw new Error('Winning password must authenticate');
+      releaseFirst();
+      expect((await first).status).toBe(409);
+      const currentPair = await service.issuePair(principal);
+      expect(
+        await service.verifyAccess(currentPair.access_token),
+      ).toMatchObject({
+        passwordVersion: identity.user.passwordVersion + 1,
+      });
+      const user = await db
+        .getRepository(User)
+        .findOneByOrFail({ id: identity.user.id });
+      expect(user.passwordVersion).toBe(identity.user.passwordVersion + 1);
+      expect(
+        await app
+          .get(PasswordService)
+          .verify(secondPassword, user.passwordHash),
+      ).toBe(true);
+      expect(
+        await app.get(PasswordService).verify(firstPassword, user.passwordHash),
+      ).toBe(false);
+      expect(breachResponse).toHaveBeenCalledTimes(2);
+      for (const password of [firstPassword, secondPassword]) {
+        const digest = createHash('sha1')
+          .update(password)
+          .digest('hex')
+          .toUpperCase();
+        expect(breachResponse).toHaveBeenCalledWith(
+          `https://api.pwnedpasswords.com/range/${digest.slice(0, 5)}`,
+          expect.objectContaining({ method: 'GET' }),
+        );
+      }
+    } finally {
+      releaseFirst();
+      await first;
+      breachResponse.mockRestore();
+    }
   });
 });

@@ -75,6 +75,94 @@ describe('UsersService', () => {
     service = module.get<UsersService>(UsersService);
   });
 
+  function storedUser(seed: Partial<User> = {}) {
+    let stored = { ...mockUser, ...seed };
+    userRepo.findById.mockImplementation(() => Promise.resolve({ ...stored }));
+    userRepo.findByVerificationToken.mockImplementation(() =>
+      Promise.resolve({ ...stored }),
+    );
+    userRepo.save.mockImplementation((user) => {
+      stored = { ...stored, ...user } as User;
+      return Promise.resolve({ ...stored });
+    });
+    userRepo.update = jest.fn().mockImplementation((id, patch) => {
+      if (id === stored.id) stored = { ...stored, ...patch } as User;
+      return Promise.resolve();
+    });
+    return () => stored;
+  }
+
+  it('preserves profile whitelist, returned identity and password state', async () => {
+    const stored = storedUser();
+    const result = await service.update(mockUser.id, {
+      name: 'Updated profile',
+      avatarUrl: 'https://example.invalid/avatar',
+      isActive: false,
+    });
+    expect(result).toMatchObject({
+      name: 'Updated profile',
+      avatarUrl: 'https://example.invalid/avatar',
+      isActive: true,
+    });
+    expect(stored()).toMatchObject({
+      passwordHash: mockUser.passwordHash,
+      passwordVersion: mockUser.passwordVersion,
+      isActive: true,
+    });
+  });
+
+  it('persists activation without changing profile or password state', async () => {
+    const stored = storedUser();
+    const result = await service.setActive(mockUser.id, false);
+    expect(result.isActive).toBe(false);
+    expect(stored()).toMatchObject({
+      isActive: false,
+      name: mockUser.name,
+      passwordHash: mockUser.passwordHash,
+      passwordVersion: mockUser.passwordVersion,
+    });
+  });
+
+  it('verifies email, clears its pending credential and preserves password state', async () => {
+    const stored = storedUser({
+      emailVerified: false,
+      emailVerificationToken: 'a'.repeat(64),
+      emailVerificationExpiry: new Date(Date.now() + 60000),
+    });
+    await expect(service.verifyEmail('a'.repeat(64))).resolves.toMatchObject({
+      success: true,
+    });
+    expect(stored()).toMatchObject({
+      emailVerified: true,
+      emailVerificationToken: null,
+      emailVerificationExpiry: null,
+      passwordHash: mockUser.passwordHash,
+      passwordVersion: mockUser.passwordVersion,
+    });
+    expect(auditLogsService.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'EMAIL_VERIFIED' }),
+    );
+  });
+
+  it('clears expired verification state without verifying email or changing password state', async () => {
+    const stored = storedUser({
+      emailVerified: false,
+      emailVerificationToken: 'a'.repeat(64),
+      emailVerificationExpiry: new Date(0),
+    });
+    await expect(service.verifyEmail('a'.repeat(64))).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(stored()).toMatchObject({
+      emailVerified: false,
+      emailVerificationToken: null,
+      emailVerificationExpiry: null,
+      passwordHash: mockUser.passwordHash,
+      passwordVersion: mockUser.passwordVersion,
+    });
+    expect(auditLogsService.log).not.toHaveBeenCalled();
+  });
+
   it('should be defined', () => {
     expect(service).toBeDefined();
   });
@@ -167,12 +255,13 @@ describe('UsersService', () => {
 
   describe('deleteAccount', () => {
     it('anonymises domain PII and emits USER_DELETED_EVENT', async () => {
-      userRepo.findById.mockResolvedValue({ ...mockUser } as User);
+      storedUser();
 
       const result = await service.deleteAccount('user-123');
 
       expect(result.success).toBe(true);
-      expect(userRepo.save).toHaveBeenCalledWith(
+      expect(userRepo.update).toHaveBeenCalledWith(
+        'user-123',
         expect.objectContaining({
           isActive: false,
           name: 'Deleted User',
@@ -182,9 +271,9 @@ describe('UsersService', () => {
       );
 
       // Secrets are NOT scrubbed here any more — that is the listener's job.
-      const saved = userRepo.save.mock.calls[0]?.[0] as User;
-      expect(saved.passwordHash).toBe('hashed-password');
-      expect(saved.hashedRefreshToken).toBe('hashed-refresh');
+      const patch = userRepo.update.mock.calls[0]?.[1];
+      expect(patch).not.toHaveProperty('passwordHash');
+      expect(patch).not.toHaveProperty('hashedRefreshToken');
 
       expect(eventEmitter.emit).toHaveBeenCalledWith(
         USER_DELETED_EVENT,
@@ -199,7 +288,7 @@ describe('UsersService', () => {
     });
 
     it('logs a CRITICAL audit event', async () => {
-      userRepo.findById.mockResolvedValue({ ...mockUser } as User);
+      storedUser();
       await service.deleteAccount('user-123');
       expect(auditLogsService.log).toHaveBeenCalledWith(
         expect.objectContaining({

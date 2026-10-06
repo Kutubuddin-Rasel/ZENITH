@@ -203,6 +203,5 @@ export class LoginCoordinator {
       throw new Error('Current credential required');
     await this.tokenService.revoke(accessTokenJti, accessTokenExp);
     await this.sessions.revokeSession(sessionId, userId);
-    await this.usersService.update(userId, { hashedRefreshToken: null });
   }
 }

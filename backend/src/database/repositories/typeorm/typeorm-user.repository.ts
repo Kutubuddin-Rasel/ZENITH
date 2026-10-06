@@ -73,6 +73,18 @@ export class TypeOrmUserRepository extends UserRepository {
     });
   }
 
+  async rotatePassword(
+    id: string,
+    expectedVersion: number,
+    passwordHash: string,
+  ): Promise<boolean> {
+    const result = await this.repo.update(
+      { id, passwordVersion: expectedVersion },
+      { passwordHash, passwordVersion: (expectedVersion || 1) + 1 },
+    );
+    return result.affected === 1;
+  }
+
   findByVerificationToken(token: string): Promise<User | null> {
     return this.repo
       .createQueryBuilder('user')

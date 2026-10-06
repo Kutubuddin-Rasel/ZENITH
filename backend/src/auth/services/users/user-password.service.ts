@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -110,14 +111,23 @@ export class UserPasswordService {
     }
 
     // Layer 3: Argon2id hash + monotonic password version bump.
-    user.passwordHash = await argon2.hash(dto.newPassword, {
+    const passwordHash = await argon2.hash(dto.newPassword, {
       type: argon2.argon2id,
       memoryCost: 65536,
       timeCost: 3,
       parallelism: 4,
     });
-    user.passwordVersion = (user.passwordVersion || 1) + 1;
-    await this.userRepo.save(user);
+    const changed = await this.userRepo.rotatePassword(
+      userId,
+      user.passwordVersion,
+      passwordHash,
+    );
+    if (!changed) {
+      throw new ConflictException(
+        'Password changed during this request; please reauthenticate',
+      );
+    }
+    const newPasswordVersion = (user.passwordVersion || 1) + 1;
 
     // Synchronous session revocation — never deferred to the listener because
     // active credentials must die before the response returns.
@@ -141,7 +151,7 @@ export class UserPasswordService {
       action: 'PASSWORD_CHANGE',
       metadata: {
         severity: 'HIGH',
-        newPasswordVersion: user.passwordVersion,
+        newPasswordVersion,
         revokedSessions,
         preservedCurrentSession: !!currentSessionId,
         requestId,
@@ -150,7 +160,7 @@ export class UserPasswordService {
 
     const event: PasswordChangedEvent = {
       userId,
-      newPasswordVersion: user.passwordVersion,
+      newPasswordVersion,
       revokedSessions,
       preservedCurrentSessionId: currentSessionId ?? null,
       changedAt: new Date(),

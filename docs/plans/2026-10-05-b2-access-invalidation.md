@@ -141,12 +141,12 @@ edits. General adapter configuration, TLS/CORS/admission policy are unchanged.
 Implementation follows the shared-validator/security-store/session design above.
 The production Redis adapter's close path now also closes its actual Socket.IO
 server, exposed by production-adapter fixture parity; no forceExit workaround.
-Final source-only snapshot `correction-r11` has passing build, both type checks,
-lint (0 errors, inherited 5 warnings), 130 UNIT suites/851 bodies and discovery.
-INT executes 13/13; whole-app executes 35 bodies with 33 passed, all 28 B2 cases
+Final source-only snapshot `profile-correction-r17` has passing build, both type checks,
+lint (0 errors, inherited 5 warnings), 130 UNIT suites/855 bodies and discovery.
+INT executes 13/13; whole-app executes 38 bodies with 36 passed, all 31 B2 cases
 passing and two unchanged D1/D2 assertions failing. See roadmap for owners and
 append-only evidence for exact commands/hashes and failures. All 799 accepted A3
-UNIT identities are retained, with 52 added. Fresh independent review remains
+UNIT identities are retained, with 56 added. Fresh independent review remains
 required before acceptance; broader CI/product debt prevents VERIFIED.
 
 The password-change test isolates only the external HIBP HTTP response because
@@ -162,3 +162,16 @@ as corrupt rather than a cache miss. Failing-before/passing-after regressions
 and a real Redis present-null case preserve the exact review findings; the first
 review was interrupted without a verdict and a corrected-candidate review remains
 required. No added file or new scope beyond the frozen B2 paths.
+
+Final concurrency prerequisite correction: c29 independent review returned FIX
+REQUIRED for logout snapshot writes and repeated password generations; its
+read-only follow-up also reproduced ordinary profile snapshot rollback. Pre-edit
+Ready additions 3/4 freeze the six required existing files. The existing
+UserRepository now exposes expected-generation password rotation backed by one
+conditional UPDATE. Stale rotations explicitly conflict; user-domain/lifecycle
+writes use existing partial updates for intended columns, retaining current
+behavior and new-user creation. All three races fail first against their unsafe
+source snapshots and pass through actual whole-app PostgreSQL; four functional
+characterizations protect verification, activation and profile behavior. Scope is
+58 paths including the original design/docs. A fresh final candidate review is
+required; neither earlier review is acceptance of this correction.

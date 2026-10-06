@@ -20,7 +20,7 @@ Do not mark a milestone `VERIFIED` based only on code review.
 
 ### P0-B2 local completion / independent review handoff (2026-10-06)
 
-**P0-B2 DONE/BLOCKED — fresh independent security review pending.** Fresh
+**P0-B2 DONE/BLOCKED — fresh final security review pending.** Fresh
 independent A3 review returned **SAFE — GLOBAL
 BOOTSTRAP READY FOR B2** for exact `71a6565cb74a43e636b28cbafc88b2bb6207f50e`.
 A3 bootstrap blocker is closed; its separate remote CI/product/lifecycle debt
@@ -49,7 +49,9 @@ repository compare-and-set; detected reuse/concurrent loss revokes Auth sessions
 and requires reauthentication. Both session models remain; optional enterprise
 Session IDs are bound to the current authenticated owner, active/unlocked/unexpired
 state. Logout succeeds only after access revocation and linked Auth row deletion;
-password change keeps its existing generation bump and synchronous deletion policy.
+password change uses an expected-generation compare-and-set and its existing
+synchronous deletion policy. Existing-user writes update only their intended
+columns, preventing stale snapshots from restoring old password state.
 Stats expose real repository values or explicit unavailable, with failure tests.
 
 | Local B2 gate | Actual result |
@@ -58,10 +60,10 @@ Stats expose real repository values or explicit unavailable, with failure tests.
 | Failing-before / passing-after | Corrected baseline fixture on exact A3: 22 credential assertions fail, 0 setup errors; current shared-validator suite: 22/22 pass; earlier malformed test fixture preserved separately |
 | Non-mutating lint / boundaries | 1200 TS files; 0 errors / same 5 inherited warnings; no suppression or new production any/forwardRef |
 | Build / production types / all-source types | All exit 0 |
-| UNIT | 130 suites / 851 passed bodies / 0 failed / 0 skipped; all 799 accepted A3 bodies retained, 52 added |
+| UNIT | 130 suites / 855 passed bodies / 0 failed / 0 skipped; all 799 accepted A3 bodies retained, 56 added |
 | DISC | 130 UNIT + unchanged 2 composition + 2 INT + 4 E2E; original tenant and all 3 original whole-app suites retained |
 | INT | 2 suites / 13 passed / 0 setup errors; 4 real Redis absence/durable deny/ACL denial/disconnect/recovery/timeout/atomic-counter cases plus unchanged 9 tenant characterization bodies |
-| E2E / SEC | 4 suites / 35 executed bodies / 0 setup errors; 33 passed / 2 failed. New B2 suite: 28/28 pass through actual global HTTP guards and production Redis Socket.IO adapter; original root: 2/2 pass |
+| E2E / SEC | 4 suites / 38 executed bodies / 0 setup errors; 36 passed / 2 failed. New B2 suite: 31/31 pass through actual global HTTP guards and production Redis Socket.IO adapter; original root: 2/2 pass |
 | CONC | Real PostgreSQL competing refresh has at most one winner, detects reuse and invalidates sessions conservatively |
 
 The first independent review of B2 `0e959a1b03ec230dcb17bbff8ccbc20a1f91783a`
@@ -75,8 +77,34 @@ absence. Two issuance races and present-null first fail on the old candidate
 (39 bodies, 36 passed / 3 failed, no setup errors); corrected focused checks pass
 43/43. All prior assertions remain; real Redis also tests the present-null state.
 
-Final source-only snapshot `correction-r11` reruns all local gates below on a
-fresh uniquely labeled migrated fixture after the Docker runtime had stopped.
+Fresh independent review of `c29dc2755680e71aca4ea7185d43056cbd9526d4`
+returned **FIX REQUIRED**: logout's obsolete full-user refresh-hash clear could
+restore password state, and concurrent password changes could reuse a generation.
+A separate read-only follow-up demonstrated ordinary profile/avatar snapshot
+writes could undo the new password compare-and-set too. Those reports remain
+immutable. The bounded prerequisite additions (Ready addenda 3/4) cover only the
+existing password repository/service and user-write paths; no schema or account
+redesign. Logout removes the obsolete write. Password rotation atomically updates
+only its hash/generation if the observed generation remains current; a stale
+rotation returns 409/re-authentication, before claiming success. Profile, email
+verification, activation, deletion and lifecycle scrub use existing partial-update
+persistence, retaining their whitelists, return contracts, audit/events and cleanup.
+
+Real whole-app PostgreSQL regressions reproduce both c29 races (37 executed,
+33 passed / 4 failed including the two unchanged later-owner failures), then
+reproduce the remaining profile race after the first two fixes (38 executed,
+35 passed / 3 failed). Final 31/31 B2 bodies pass, including all three regressions
+and issuance from the intervening authenticated principal after the winning
+password change. Four added user-behavior characterizations pass before and after.
+An initial wrong-instance repository spy did not reproduce logout; a prototype
+spy observes all existing adapter instances. Repeated fixtures exhausted actual
+rate limits; those attempts are preserved, and final runs use fresh isolated
+fixtures without weakening limits or replacing guards. A sandboxed UNIT attempt
+could not bind loopback; final UNIT reruns with authorized local sockets pass.
+
+Final source-only snapshot `profile-correction-r17` reruns all local gates on a
+fresh uniquely labeled migrated fixture. Earlier `correction-r11` restored runtime
+verification after Docker had stopped.
 The infrastructure failure attempt records 0 whole-app bodies honestly; no fake
 pass or test skip. Old owned fixtures were removed before replacement. Only
 those disposable fixtures are cleaned up; Docker remains available to the owner.
@@ -93,7 +121,7 @@ used a public synthetic hash-prefix lookup after the inherited generic cache
 failed; preserved logs are not relabeled as network-free evidence.
 
 Exact command/exit/body/source provenance, pre-edit manifests and related caller
-addenda, failed attempts and pending independent review are under
+addenda (58 changed paths), failed attempts and pending independent review are under
 `/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/b2/`.
 Remote CI/branch protection and broader production/multi-instance qualification
 are unexecuted. No VERIFIED or production-ready claim. MIG adds no schema or

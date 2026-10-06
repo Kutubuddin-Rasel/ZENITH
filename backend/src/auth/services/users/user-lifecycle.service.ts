@@ -44,12 +44,13 @@ export class UserLifecycleService {
         return;
       }
 
-      user.passwordHash = '';
-      user.hashedRefreshToken = null;
-      user.emailVerified = false;
-      user.emailVerificationToken = null;
-      user.emailVerificationExpiry = null;
-      await this.userRepo.save(user);
+      await this.userRepo.update(event.userId, {
+        passwordHash: '',
+        hashedRefreshToken: null,
+        emailVerified: false,
+        emailVerificationToken: null,
+        emailVerificationExpiry: null,
+      });
 
       const revoked = await this.sessionsService.revokeAllSessions(
         event.userId,

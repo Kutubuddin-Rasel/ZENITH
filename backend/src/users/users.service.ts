@@ -116,19 +116,21 @@ export class UsersService {
       user.emailVerificationExpiry &&
       user.emailVerificationExpiry < new Date()
     ) {
-      user.emailVerificationToken = null;
-      user.emailVerificationExpiry = null;
-      await this.userRepo.save(user);
+      await this.userRepo.update(user.id, {
+        emailVerificationToken: null,
+        emailVerificationExpiry: null,
+      });
 
       throw new BadRequestException(
         'Verification token has expired. Please request a new verification email.',
       );
     }
 
-    user.emailVerified = true;
-    user.emailVerificationToken = null;
-    user.emailVerificationExpiry = null;
-    await this.userRepo.save(user);
+    await this.userRepo.update(user.id, {
+      emailVerified: true,
+      emailVerificationToken: null,
+      emailVerificationExpiry: null,
+    });
 
     await this.auditLogsService.log({
       event_uuid: uuidv4(),
@@ -152,8 +154,8 @@ export class UsersService {
   /** Activate or deactivate a user */
   async setActive(id: string, active: boolean): Promise<User> {
     const user = await this.findOneById(id);
-    user.isActive = active;
-    return this.userRepo.save(user);
+    await this.userRepo.update(user.id, { isActive: active });
+    return this.findOneById(id);
   }
 
   async search(
@@ -165,18 +167,20 @@ export class UsersService {
   }
 
   async update(id: string, dto: Partial<User>): Promise<User> {
-    const user = await this.findOneById(id);
-    if (dto.name !== undefined) user.name = dto.name;
-    if (dto.avatarUrl !== undefined) user.avatarUrl = dto.avatarUrl;
-    if (dto.defaultRole !== undefined) user.defaultRole = dto.defaultRole;
+    await this.findOneById(id);
+    const patch: Partial<User> = {};
+    if (dto.name !== undefined) patch.name = dto.name;
+    if (dto.avatarUrl !== undefined) patch.avatarUrl = dto.avatarUrl;
+    if (dto.defaultRole !== undefined) patch.defaultRole = dto.defaultRole;
     if (dto.organizationId !== undefined)
-      user.organizationId = dto.organizationId;
+      patch.organizationId = dto.organizationId;
     if (dto.hashedRefreshToken !== undefined)
-      user.hashedRefreshToken = dto.hashedRefreshToken;
-    if (dto.passwordHash !== undefined) user.passwordHash = dto.passwordHash;
+      patch.hashedRefreshToken = dto.hashedRefreshToken;
+    if (dto.passwordHash !== undefined) patch.passwordHash = dto.passwordHash;
     if (dto.passwordVersion !== undefined)
-      user.passwordVersion = dto.passwordVersion;
-    return this.userRepo.save(user);
+      patch.passwordVersion = dto.passwordVersion;
+    if (Object.keys(patch).length) await this.userRepo.update(id, patch);
+    return this.findOneById(id);
   }
 
   /** Get all users with their project memberships (scoped to organization) */
@@ -205,11 +209,12 @@ export class UsersService {
     const organizationId = user.organizationId ?? null;
     const requestId = this.cls.get<string>('requestId') ?? null;
 
-    user.isActive = false;
-    user.name = 'Deleted User';
-    user.email = `deleted-${user.id}@deleted.local`;
-    user.avatarUrl = undefined;
-    await this.userRepo.save(user);
+    await this.userRepo.update(id, {
+      isActive: false,
+      name: 'Deleted User',
+      email: `deleted-${user.id}@deleted.local`,
+      avatarUrl: undefined,
+    });
 
     await this.auditLogsService.log({
       event_uuid: uuidv4(),

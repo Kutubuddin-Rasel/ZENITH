@@ -19,6 +19,13 @@ export abstract class UserRepository
   /** Lookup by unique email address (login flow). */
   abstract findByEmail(email: string): Promise<User | null>;
 
+  /** Rotate only password state if the authenticated generation is still current. */
+  abstract rotatePassword(
+    id: string,
+    expectedVersion: number,
+    passwordHash: string,
+  ): Promise<boolean>;
+
   /**
    * Lookup by emailVerificationToken with addSelect for the `select: false`
    * column. Returns the full User entity (token included) so the caller can
