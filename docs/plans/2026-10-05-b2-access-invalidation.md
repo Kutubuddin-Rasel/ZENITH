@@ -146,8 +146,12 @@ lint (0 errors, inherited 5 warnings), 130 UNIT suites/855 bodies and discovery.
 INT executes 13/13; whole-app executes 38 bodies with 36 passed, all 31 B2 cases
 passing and two unchanged D1/D2 assertions failing. See roadmap for owners and
 append-only evidence for exact commands/hashes and failures. All 799 accepted A3
-UNIT identities are retained, with 56 added. Fresh independent review remains
-required before acceptance; broader CI/product debt prevents VERIFIED.
+UNIT identities are retained, with 56 added. Fresh final independent review accepts
+exact `bb24f5b271ee2dcf95770c133720e0cd6ebea6d4` as **SAFE TO ACCEPT AS P0-B2
+DONE/BLOCKED**. Its 85 focused/wiring bodies, 11 synthetic-I/O race checks,
+all-source types and independently recomputed provenance pass. Dependency-backed
+whole-app evidence is inspected author evidence, not a reviewer rerun. Broader
+CI/product debt prevents VERIFIED.
 
 The password-change test isolates only the external HIBP HTTP response because
 the inherited general-cache breaker failed to store/read a synthetic cached
@@ -160,8 +164,9 @@ password authentication/refresh validation and issuance. Pending 2FA carries its
 verified password generation into final issuance. Reject present Redis JSON null
 as corrupt rather than a cache miss. Failing-before/passing-after regressions
 and a real Redis present-null case preserve the exact review findings; the first
-review was interrupted without a verdict and a corrected-candidate review remains
-required. No added file or new scope beyond the frozen B2 paths.
+review was interrupted without a verdict. The corrected-candidate FIX REQUIRED
+review and final acceptance are recorded separately below. No added file or new
+scope beyond the frozen B2 paths.
 
 Final concurrency prerequisite correction: c29 independent review returned FIX
 REQUIRED for logout snapshot writes and repeated password generations; its
@@ -173,5 +178,11 @@ writes use existing partial updates for intended columns, retaining current
 behavior and new-user creation. All three races fail first against their unsafe
 source snapshots and pass through actual whole-app PostgreSQL; four functional
 characterizations protect verification, activation and profile behavior. Scope is
-58 paths including the original design/docs. A fresh final candidate review is
-required; neither earlier review is acceptance of this correction.
+58 paths including the original design/docs. The fresh final security review
+accepts only bb24f5b, after inspecting every changed path and current caller;
+neither earlier review is acceptance of this correction. Its report is
+`/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/b2/B2_FINAL_INDEPENDENT_REVIEW.md`.
+All owned fixtures are removed, and the final 154-group audit confirms no owned
+test/review process remains. Docker stays running. A documentation-only completion
+commit must retain the accepted backend subtree exactly. No B3/C1 work, push or
+deployment; D-26 and C1's non-owner/tenant/bypass/D-19 preparation remain unsettled.

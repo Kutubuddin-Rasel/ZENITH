@@ -18,9 +18,18 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
-### P0-B2 local completion / independent review handoff (2026-10-06)
+### P0-B2 local completion / independent acceptance (2026-10-06)
 
-**P0-B2 DONE/BLOCKED — fresh final security review pending.** Fresh
+**P0-B2 DONE/BLOCKED — SAFE TO ACCEPT AS P0-B2 DONE/BLOCKED.** Fresh
+independent security review accepted exact executable candidate
+`bb24f5b271ee2dcf95770c133720e0cd6ebea6d4`, with no remaining B2 blocker.
+The reviewer independently passed 85 focused/wiring test bodies, 11 synthetic-I/O
+race checks, all-source types and source/artifact/scope/retention provenance.
+Real PostgreSQL/Redis/HTTP/WS evidence was inspected author execution evidence,
+not an independent rerun. The full report is
+`/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/b2/B2_FINAL_INDEPENDENT_REVIEW.md`.
+This closes the review prerequisite; D1/D2 and broader qualification still prevent
+VERIFIED. Fresh
 independent A3 review returned **SAFE — GLOBAL
 BOOTSTRAP READY FOR B2** for exact `71a6565cb74a43e636b28cbafc88b2bb6207f50e`.
 A3 bootstrap blocker is closed; its separate remote CI/product/lifecycle debt
@@ -121,16 +130,28 @@ used a public synthetic hash-prefix lookup after the inherited generic cache
 failed; preserved logs are not relabeled as network-free evidence.
 
 Exact command/exit/body/source provenance, pre-edit manifests and related caller
-addenda (58 changed paths), failed attempts and pending independent review are under
+addenda (58 changed paths), failed attempts and independent reviews are under
 `/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/b2/`.
 Remote CI/branch protection and broader production/multi-instance qualification
 are unexecuted. No VERIFIED or production-ready claim. MIG adds no schema or
 policy; official E1 migration is fixture admission. Shared-instance/load/runtime
 qualification stays with I/P9; storage/scanner behavior is unchanged.
 
-Next: independent B2 security review, then documentation of its exact verdict.
-Do not start B3 or C1. B3's identity prerequisite is locally stable but D-26
-shared-state admission policy and D-24 deployment/CI topology remain unresolved.
+All owned R11/R13/R14/R15/R16 fixture IDs/labels were checked before teardown;
+their containers/volumes were removed and label absence confirmed. Docker remains
+running for the owner. Final process audit checks 154 recorded groups: no owned
+test/review group remains, no forceExit or process kill. One old numeric PID was
+reused by the macOS Metal compiler after a recorded absence; both audit attempts
+are preserved in FINAL_PROCESS_TEARDOWN.json and FINAL_PROCESS_TEARDOWN_R2.json.
+The synthetic-HOME reviewer provenance initially missed the owner's Git ignore
+file; corrected explicit Git excludes configuration passes, without reading or
+changing the existing ignored local settings file. Failed attempts remain intact.
+
+Next: separately authorized decision/Ready preparation; do not start B3 or C1.
+B3's identity prerequisite is locally stable, but D-26 shared-state admission
+failure policy is unresolved. D-24 deployment/remote-CI topology remains broader
+qualification debt; the already approved synthetic loopback topology permits
+bounded local preparation, without settling production enablement.
 C1 still needs tenant/bypass inventory, non-owner fixtures and D-19 required audit
 sink/privileged-operation acceptance; passing fail-open characterization is not
 tenant certification.
