@@ -18,6 +18,69 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### P0-B3 bounded admission controls (2026-10-06)
+
+**P0-B3 DONE — local affected gates pass; independent security review pending.**
+Owner-authorized B3.1/B3.2/B3.3 implementation is complete locally. This is not an
+independent acceptance or VERIFIED claim. Local main fast-forwarded from accepted
+E1 `45475988877a63c2fca50ed81e62f329bfc8d7b7` to accepted B2 documentation-complete
+`a010637f5ff1decda5514b868a12c3350638cf20`, retaining backend subtree
+`d61ac301f1f58ad012ceeac632a6bdd2cfc32983` from accepted executable
+`bb24f5b271ee2dcf95770c133720e0cd6ebea6d4`. B3 branch is
+`codex/p0-b3-admission-controls`; configured human identity, no push/deployment.
+
+D-26 is recorded in BACKEND_ARCHITECTURE.md: security-sensitive admission/abuse
+state fails closed or explicitly unavailable without unmetered fallback, fake
+statistics, or stale local allow after recovery. **D-24 LOCAL B3 FIXTURE APPROVED;
+GLOBAL D-24 REMAINS UNRESOLVED.** The approved scope is synthetic loopback
+PostgreSQL/Redis/origins and explicit proxy addresses. The frozen source inventory
+has 494 declared routes; actual AppModule preview composition has 492 registered
+controller methods, without initialized provider factories. Executed actual-app
+HTTP tests prove the relevant paths. [Ready inventory and design](plans/2026-10-06-b3-admission-controls.md)
+and frozen manifest plus six pre-edit addenda record the bounded caller graph.
+
+Telemetry heartbeat now deliberately accepts API-key identity without a second
+JWT, requires existing issues:write scope and current key-owner/organization,
+project and issue binding. JWT-only routes retain their existing authority.
+Existing CSPRNG, bcrypt, one-time raw display, rotation/expiry and management
+contracts remain. Refresh-cookie double-submit now checks configured origin or
+Referer independently of CORS; a bearer header cannot bypass that cookie path.
+The global stateful CSRF owner and deliberate bearer contract are unchanged.
+Native Express proxy trust uses only the explicit TRUSTED_PROXIES address list.
+
+B2 ISecurityStore now owns key/CSRF counters and persisted CSRF state. The
+installed global limiter retains its atomic Lua/route/IP/windows with bounded
+Redis configuration and rejects unavailable/corrupt state. Its physical keys now
+honor the configured Redis prefix/DB; a future qualified rollout may reset the
+legacy global allowance for one window. Security access-rule/emergency checks
+reread PostgreSQL without local allow caching and enforce approval, expiry, reason
+and current scope. AccessControlGuard remains an exported optional capability,
+not a globally mounted ordinary-route network ACL. No C1/C2/C3/D1/D2/D19 or general
+cache architecture implementation was absorbed.
+
+| Local B3 gate | Actual result |
+|---|---|
+| Runtime/dependencies | Node 22.23.2 / npm 10.9.8; accepted clean dependency artifact reused; unchanged package/lock; no fresh install claimed |
+| Q | Non-mutating lint 0 errors / same 5 inherited warnings; build, production/all-source types and both typecheck scripts exit 0 |
+| UNIT | 132 suites / 873 passed bodies; 0 failed/skipped/todo/setup errors. All 855 B2 contracts represented: 852 unchanged identities + 3 explicit owner D-26 strengthened failure assertions; 18 added bodies |
+| DISC / composition | 132 UNIT / 2 composition / 3 INT / 5 E2E; composition 2 suites / 7 passed bodies |
+| INT | 3 suites / 22 passed bodies, including unchanged 9 tenant and 4 security-store bodies plus 9 real two-process admission cases |
+| B3 affected E2E | test/e2e/admission-controls.e2e.spec.ts: 37/37 actual-app bodies pass; no test guard/provider bypass |
+| Broader E2E | 5 suites / 75 bodies: 73 passed, 2 unchanged D1/D2 failures; B2 31/31, root 2/2 and B3 37/37 pass; 0 setup/skipped/todo |
+| TWO / CONC | Separate API PIDs share migrated PG17/pgvector and Redis7.4; alternating requests consume one 10-request key budget; two keys retain independent buckets; three synchronized 20-request repetitions each admit 10/reject 10 with Redis counter 20 and finite TTL |
+| SEC / D-26 | Distinct key, cookie/origin, admin/emergency and proxy negatives; actual disconnect, ACL command denial, bounded Redis pause/timeout, corrupt/no-TTL state and authoritative PostgreSQL error/recovery tested |
+
+Evidence is append-only under
+`/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/b3/`.
+FINAL_GATES.json, UNIT_IDENTITY_RETENTION.json, B3_SECURITY_EVIDENCE.json and source
+hash manifests identify executed results and their limits; earlier failed attempts
+remain preserved. Independent review of the committed candidate and final owned
+fixture/process teardown are pending. Global D-24 and unchanged D1 OAuth session
+500/D2 encrypted accessToken response exposure still prevent VERIFIED. C1 still
+needs a true non-owner tenant fixture, bypass inventory and D-19 contract; D1 needs
+bounded D-17/D-24 containment; D2 depends on D1 and separate secret/key decisions.
+Do not start the next milestone automatically. Historical records below remain.
+
 ### P0-B2 local completion / independent acceptance (2026-10-06)
 
 **P0-B2 DONE/BLOCKED — SAFE TO ACCEPT AS P0-B2 DONE/BLOCKED.** Fresh

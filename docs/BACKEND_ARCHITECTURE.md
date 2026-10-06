@@ -726,6 +726,37 @@ Development sessions may be invalidated. No legacy JWT acceptance, dual-token
 period, claim fallback or migration window. Reopen only upon authoritative
 evidence of a deployed user/session estate.
 
+### D-26 — Shared-state admission and abuse failure policy (2026-10-06)
+
+Accepted owner decision: security-sensitive admission and abuse controls fail
+closed or explicitly unavailable when authoritative shared state cannot be
+determined. Failure must never silently broaden access, scope, privilege,
+emergency access, API-key admission or abuse allowance. Unavailable, disconnected,
+timed-out, corrupt or ambiguous security state is not absence, not revoked,
+not limited or allow.
+
+Authentication/token/password/account-security/API-key/admin/access-rule/emergency
+operations must not run unmetered during shared-state failure. Ordinary reads may
+degrade locally only when explicitly classified as non-security-sensitive, with
+no privilege/authorization bypass, no dependence on rate limiting as their primary
+security boundary, and bounded tested behavior fitting the existing architecture.
+When uncertain, return unavailable. Do not introduce a generic local allow cache.
+
+Recovery rereads authoritative state and respects persisted revocation/limits;
+stale local allow decisions must not survive. Statistics/diagnostics return actual
+values or explicit unavailable, never fabricated zeros or healthy sentinels.
+
+### D-24 — Local B3 fixture topology (2026-10-06)
+
+**D-24 LOCAL B3 FIXTURE APPROVED; GLOBAL D-24 REMAINS UNRESOLVED.** Owner
+authorizes isolated loopback fixtures with synthetic secrets, officially migrated
+PostgreSQL, shared Redis and explicitly controlled origins/proxy hops for B3 local
+implementation and gates. Record dynamically assigned ports/origins and exact
+trusted hops; infer no production proxy count.
+
+This does not certify staging, production proxies/TLS, managed Redis failover,
+public ingress, real client-IP topology, remote CI, branch protection or deployment.
+
 ---
 
 ## 27. Architecture review questions
