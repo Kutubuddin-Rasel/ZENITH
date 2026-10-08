@@ -18,6 +18,82 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### P0-C1 readiness and non-owner characterization (2026-10-08)
+
+**P0-C1 BLOCKED — D-19 DECISION REQUIRED.** Safe preparatory work is complete;
+C1.1/C1.2/C1.3 production enforcement is **NOT STARTED — hard gate respected**.
+No authoritative D19 owner approval was found. The recommendation below is not
+approval, and this record does not mark C1 DONE/VERIFIED.
+
+Local main fast-forwarded from accepted B2 `a010637f5ff1decda5514b868a12c3350638cf20`
+to B3 documentation HEAD `395d9d12ee92fdfee88425ef5c426ebd1851c9c4`, with exact
+reviewed backend tree `d322511c16bf28f9c3e41e8d26779b80ccd62a00` and production tree
+`5edf10ede98ef2d1aa6b1fcf2ee53a76c6f7b0bf`. B3 remains DONE/BLOCKED with independent
+technical acceptance complete. Work branch: `codex/p0-c1-tenant-isolation`.
+No backend source/test/config/lock/migration changed; no push/deployment.
+
+[Readiness record](plans/2026-10-08-c1-tenant-readiness.md) links the full caller
+matrix, privileged operations, real probes and exact owner decision packet.
+Source inventory: all 1055 production TS files, 83 entities, 3487 executable
+methods, 18086 call sites, 2015 persistence calls and 1743 indexed caller/ancestor
+methods; 15 processor classes, 11 crons, 12 system/helper methods and 51
+administrative/privilege-check candidates. These are inventory counts, not safety
+proof or a global refactor mandate. Only three production consumers construct the
+tenant wrapper; direct/common adapters require their own scope boundary.
+
+Owned PostgreSQL **17.11 / vector 0.8.7**, Redis **7.4.11**, unchanged official E1
+baseline migration; synchronize/migrationsRun/dropSchema false. Ordinary role
+`zenith_c1_app` owns no tables, has no superuser/BYPASSRLS/create-role/create-db or
+inherited role membership. Administrator used only for migration/role bootstrap.
+Linked A/B users/roles/collaborator/projects/issues/comments/attachments/memberships
+and report/audit data exercise actual production repositories and CLS identity.
+No RLS policy installed or C2 certification; no HTTP-auth certification inferred
+from repository-level tests.
+
+| Readiness check | Actual outcome |
+|---|---|
+| Source parity | All 1241 backend snapshot/checkout hashes identical; accepted backend/source trees unchanged |
+| Final before-fix probes | 43 executed; 13 security PASS / 30 FAIL; zero final setup/harness assertion failures; runner exit 0 is observations, not security acceptance |
+| Bound audit writer | 2 real Redis probes fail required-durability expectation: admission adds no PG audit row; ACL-denied write is swallowed and bypass opens |
+| CONC | 3 barrier repetitions, two independent overlapping PostgreSQL transactions/PIDs; tenant A/B reads and fresh nested throw cleanup PASS; nested/detached/unpaired bypass defects reproduced |
+| Mutation preservation | Foreign writes/deletes reproduced inside rollback-controlled fixture transactions; original B rows/relations restored; actual explicit-org denial rolls back prior A mutation |
+| Incidental constraints | Project hard deletes fail 23503 because referenced by issues; this is not tenant authorization. Actual foreign-comment/two-row indirect bulk deletion succeeds before fixture rollback |
+| DISC | Fresh exit 0: 132 UNIT owners / 2 composition / 3 INT / 5 E2E; accepted required tenant cases unchanged |
+| Phase E Q/UNIT/after-fix gates/review | NOT ENTERED; no fresh full-unit, after-fix security or independent C1 acceptance claim |
+| Schema / later scope | No forward migration, RLS, C3/C4/D1/D2 implementation; optional D1 source-only packet only |
+
+Observed read defects include missing scope, replaceable where/orWhere/parameters,
+unscoped common/indirect reads, raw manager access and audit aggregates whose
+where replaces tenant scope. Payload-only partial-ID/indirect/bulk writes and
+soft-delete helpers bypass ownership. Reports' Issue.organizationId predicate
+fails **42703** because actual ownership is through Project; it is an availability
+defect, not a successful foreign disclosure. Explicit foreign find options are
+silently rewritten to the current tenant instead of denied. Existing request SQL
+using tenantJoin and legitimate same-tenant/explicit-org-denial cases pass.
+
+Failed R1 DELETE-state harness probes and the initial replay-launch ordering
+failure are preserved; corrected final evidence supersedes them without hiding
+them. External characterizations are outside the accepted required test gate.
+Owned original fixture resources/recorded children were removed; complete replay
+and final teardown details are in the append-only evidence package.
+The corrected complete launcher also ran on a second fresh owned fixture: the
+same 43 cases (13 security PASS / 30 FAIL) plus two bound-audit failures, including
+actual TenantRepository access after audit refusal. Both fixtures' containers,
+networks, volumes and recorded child PIDs are absent.
+
+D19 packet proposes required PostgreSQL acceptance before protected privileged
+reads and atomic mutation+audit commit, truthful scoped system actors, denial on
+audit outage and no unaudited emergency mode. Existing audit_logs is reused;
+global SYSTEM scope/operation identity may require a bounded reviewed forward
+migration after approval. Retention/read access/recovery/replay/emergency values
+remain explicit owner questions; no arbitrary policy or new audit platform was
+implemented. Current fail-open pipeline does not satisfy the proposed contract.
+
+Evidence directory:
+`/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c1/`.
+Next action: **owner approve or revise D19_DECISION_PACKET.md**. D18/E1 and B1/B2/B3
+contracts remain intact; global D24/CI/later-milestone qualifications remain open.
+
 ### P0-B3 bounded admission controls (2026-10-06)
 
 **P0-B3 DONE/BLOCKED — SAFE TO ACCEPT AS P0-B3 DONE/BLOCKED.** Fresh independent
