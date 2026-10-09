@@ -133,17 +133,31 @@ export class TenantRepository<T extends TenantAwareEntity> {
     work: (repository: TenantRepository<T>) => Promise<R>,
   ): Promise<R> {
     this.providers.queryFilter.getCurrentTenantId();
-    if (this.repository.manager.queryRunner?.isTransactionActive)
-      return work(this);
-    return this.repository.manager.transaction(async (manager) =>
-      work(
-        new TenantRepository(
-          manager.getRepository<T>(this.repository.target),
-          this.providers,
-          this.tenantField,
+    try {
+      if (this.repository.manager.queryRunner?.isTransactionActive)
+        return await work(this);
+      return await this.repository.manager.transaction(async (manager) =>
+        work(
+          new TenantRepository(
+            manager.getRepository<T>(this.repository.target),
+            this.providers,
+            this.tenantField,
+          ),
         ),
-      ),
-    );
+      );
+    } catch (error: unknown) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        (String(error.code) === '23503' ||
+          (String(error.code) === '23505' &&
+            'constraint' in error &&
+            /^PK_/.test(String(error.constraint))))
+      )
+        throw new ForbiddenException('Database tenant ownership refused');
+      throw error;
+    }
   }
 
   forEntity<E extends TenantAwareEntity>(
@@ -360,6 +374,32 @@ export class TenantRepository<T extends TenantAwareEntity> {
         : input;
   }
 
+  private mutationIdentity(
+    criteria: FindOptionsWhere<T>,
+  ): FindOptionsWhere<T> | null {
+    const metadata = this.repository.metadata;
+    const groups = [
+      metadata.primaryColumns,
+      ...metadata.uniques.map((unique) => unique.columns),
+      ...metadata.indices
+        .filter((index) => index.isUnique)
+        .map((index) => index.columns),
+    ];
+    const columns = groups.find(
+      (group) =>
+        group.length &&
+        group.every((column) => criteria[column.propertyName] !== undefined),
+    );
+    return columns
+      ? (Object.fromEntries(
+          columns.map((column) => [
+            column.propertyName,
+            criteria[column.propertyName],
+          ]),
+        ) as FindOptionsWhere<T>)
+      : null;
+  }
+
   async update(
     input: string | string[] | FindOptionsWhere<T>,
     patch: QueryDeepPartialEntity<T>,
@@ -378,7 +418,19 @@ export class TenantRepository<T extends TenantAwareEntity> {
           ...row,
           ...patch,
         } as DeepPartial<T>);
-      if (!rows.length) return { affected: 0, raw: [], generatedMaps: [] };
+      if (!rows.length) {
+        const identity = scoped.mutationIdentity(this.criteria(input));
+        if (!identity) return { affected: 0, raw: [], generatedMaps: [] };
+        const visible = await scoped.findOneBy(identity);
+        if (visible) {
+          await this.providers.writeGuard.validatePersisted(
+            scoped.repository,
+            visible,
+          );
+          return { affected: 0, raw: [], generatedMaps: [] };
+        }
+        throw new ForbiddenException('Mutation target unavailable');
+      }
       return scoped.repository.update(
         rows.map((row) =>
           scoped.repository.metadata.getEntityIdMap(row),
@@ -401,7 +453,11 @@ export class TenantRepository<T extends TenantAwareEntity> {
         .getMany();
       for (const row of rows)
         await this.providers.writeGuard.validateRemoval(scoped.repository, row);
-      if (!rows.length) return { affected: 0, raw: [] };
+      if (!rows.length) {
+        if (!scoped.mutationIdentity(this.criteria(input)))
+          return { affected: 0, raw: [] };
+        throw new ForbiddenException('Mutation target unavailable');
+      }
       return scoped.repository.delete(
         rows.map((row) =>
           scoped.repository.metadata.getEntityIdMap(row),

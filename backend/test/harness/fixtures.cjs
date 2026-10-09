@@ -108,13 +108,16 @@ async function main() {
       TMPDIR: tmpdir(),
       TZ: 'UTC',
       NODE_ENV: 'test',
+      TS_NODE_PROJECT: join(workspace, 'tsconfig.json'),
       CI: 'true',
       TEST_DATABASE_URL: `postgresql://zenith_fixture:synthetic-a3-postgres@127.0.0.1:${pgPort}/zenith_test_a3`,
       TEST_REDIS_URL: `redis://:synthetic-a3-redis@127.0.0.1:${redisPort}/0`,
       DATABASE_HOST: '127.0.0.1',
       DATABASE_PORT: pgPort,
-      DATABASE_USER: 'zenith_fixture',
-      DATABASE_PASS: 'synthetic-a3-postgres',
+      DATABASE_USER: 'zenith_c2_owner',
+      DATABASE_RUNTIME_USER: 'zenith_c2_app',
+      DATABASE_RUNTIME_PASS: 'synthetic-c2-app-only',
+      DATABASE_PASS: 'synthetic-c2-owner-only',
       DATABASE_NAME: 'zenith_test_a3',
       REDIS_HOST: '127.0.0.1',
       REDIS_PORT: redisPort,
@@ -129,6 +132,9 @@ async function main() {
       GITHUB_CLIENT_SECRET: 'synthetic-a3-oauth-secret',
       CLICKHOUSE_HOST: 'http://127.0.0.1:65433',
       FRONTEND_URL: 'http://127.0.0.1:3001',
+      TRUSTED_PROXIES: '127.0.0.1/32',
+      REDIS_KEY_PREFIX: `${project}:`,
+      CACHE_KEY_PREFIX: `${project}:`,
       STORAGE_PROVIDER: 'local',
       API_GRACE_PERIOD_MS: '1',
     };
@@ -188,13 +194,21 @@ async function main() {
         { env },
       );
       // Failure is authoritative: E1 owns CLI/schema repair. Never fabricate schema.
-      await run('npm', ['run', 'migration:run'], { env });
       env.ZENITH_EVIDENCE_DIR = evidence;
-      await run(process.execPath, ['test/harness/tenant-role.cjs'], { env });
-      env.ZENITH_TEST_SETUP_DATABASE_URL = env.TEST_DATABASE_URL;
-      env.TEST_DATABASE_URL = `postgresql://zenith_c1_app:synthetic-c1-app-only@127.0.0.1:${pgPort}/zenith_test_a3`;
-      env.DATABASE_USER = 'zenith_c1_app';
-      env.DATABASE_PASS = 'synthetic-c1-app-only';
+      env.ZENITH_TEST_FIXTURE_DATABASE_URL = env.TEST_DATABASE_URL;
+      await run(
+        process.execPath,
+        ['test/harness/tenant-role.cjs', 'bootstrap'],
+        { env },
+      );
+      await run('npm', ['run', 'migration:run'], { env });
+      await run(process.execPath, ['test/harness/tenant-role.cjs', 'runtime'], {
+        env,
+      });
+      env.ZENITH_TEST_SETUP_DATABASE_URL = `postgresql://zenith_c2_owner:synthetic-c2-owner-only@127.0.0.1:${pgPort}/zenith_test_a3`;
+      env.TEST_DATABASE_URL = `postgresql://zenith_c2_app:synthetic-c2-app-only@127.0.0.1:${pgPort}/zenith_test_a3`;
+      env.DATABASE_USER = 'zenith_c2_owner';
+      env.DATABASE_PASS = 'synthetic-c2-owner-only';
       for (const group of selection === 'all'
         ? ['integration', 'e2e']
         : [selection])

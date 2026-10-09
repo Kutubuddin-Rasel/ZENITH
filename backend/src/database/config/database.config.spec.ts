@@ -10,18 +10,47 @@ class MetadataDataSource extends DataSource {
 }
 
 function config(values: Record<string, unknown> = {}): ConfigService {
-  return new ConfigService({
+  const service = new ConfigService({
     NODE_ENV: 'test',
     DATABASE_HOST: '127.0.0.1',
     DATABASE_PORT: '1',
     DATABASE_USER: 'synthetic',
     DATABASE_PASS: 'synthetic',
+    DATABASE_RUNTIME_USER: 'synthetic-runtime',
+    DATABASE_RUNTIME_PASS: 'synthetic-runtime-password',
     DATABASE_NAME: 'zenith_test_e1',
     ...values,
   });
+  return service;
 }
 
 describe('Database lifecycle configuration', () => {
+  it.each(['DATABASE_RUNTIME_USER', 'DATABASE_RUNTIME_PASS'])(
+    'requires explicit %s without using migration credentials',
+    (key) => {
+      const previous = process.env[key];
+      delete process.env[key];
+      try {
+        for (const value of [undefined, '', ' \t '])
+          expect(() => createDatabaseConfig(config({ [key]: value }))).toThrow(
+            key,
+          );
+      } finally {
+        if (previous !== undefined) process.env[key] = previous;
+      }
+    },
+  );
+
+  it('separates runtime credentials from the official migration target', () => {
+    const runtime = createDatabaseConfig(config());
+    const migration = createDatabaseConfig(config(), 'migration');
+    if (runtime.type !== 'postgres' || migration.type !== 'postgres')
+      throw new Error('Expected PostgreSQL');
+    expect(runtime.username).toBe('synthetic-runtime');
+    expect(runtime.password).toBe('synthetic-runtime-password');
+    expect(migration.username).toBe('synthetic');
+    expect(migration.password).toBe('synthetic');
+  });
   it.each(['test', 'development', 'production'])(
     'never synchronizes or applies migrations on %s startup',
     (environment) => {
@@ -132,10 +161,13 @@ describe('Database lifecycle configuration', () => {
     expect(new Set(source.entityMetadatas.map((m) => m.tablePath)).size).toBe(
       83,
     );
-    expect(source.migrations.map((migration) => migration.name)).toEqual([
-      'PreDeploymentBaseline1791072000000',
-    ]);
-    expect(new Set(source.migrations.map((m) => m.name)).size).toBe(1);
+    expect(source.migrations.map((migration) => migration.name).sort()).toEqual(
+      [
+        'PreDeploymentBaseline1791072000000',
+        'TenantRowLevelSecurity1791504000000',
+      ],
+    );
+    expect(new Set(source.migrations.map((m) => m.name)).size).toBe(2);
     expect(
       source.getMetadata('Invite').findColumnWithPropertyName('inviteeEmail')
         ?.type,

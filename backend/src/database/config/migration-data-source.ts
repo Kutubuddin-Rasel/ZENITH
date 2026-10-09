@@ -24,7 +24,7 @@ for (const key of [
 // Remove replication before constructing the driver, so no replica pool or
 // replication override can supersede the validated migration target.
 const { autoLoadEntities: _autoLoadEntities, ...options } =
-  createDatabaseConfig(config);
+  createDatabaseConfig(config, 'migration');
 export const AppDataSource = new DataSource({
   ...options,
   replication: undefined,

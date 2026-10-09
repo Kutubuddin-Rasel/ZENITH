@@ -14,6 +14,7 @@ export abstract class AuthUserRepository {
   abstract provisionRegistration(
     seed: Partial<User>,
     progress: Partial<OnboardingProgress>,
+    workspaceName?: string,
   ): Promise<User>;
 
   /** Lookup by primary key. Resolves to `null` when no row exists. */

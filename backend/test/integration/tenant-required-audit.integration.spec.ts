@@ -66,7 +66,7 @@ describe('C1 durable PostgreSQL required-audit contract', () => {
       securityFail: number;
       records: typeof records;
     };
-    expect(result.role).toBe('zenith_c1_app');
+    expect(result.role).toBe('zenith_c2_app');
     expect(result.executed).toBe(45 + cases.length);
     expect(result.securityFail).toBe(0);
     records = result.records;

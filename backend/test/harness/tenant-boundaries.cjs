@@ -29,20 +29,35 @@ const logger = {
 };
 const { createDatabaseConfig } = src('database/config/database.config.ts');
 const config = createDatabaseConfig(new ConfigService());
-const ds = new DataSource({
+const cls = new ClsService(new AsyncLocalStorage()),
+  { TenantContext } = src('core/tenant/tenant-context.service.ts'),
+  context = new TenantContext(cls);
+const { TenantDataSource } = src('database/tenant-data-source.ts');
+const ds = new TenantDataSource(
+  {
+    ...config,
+    replication: undefined,
+    synchronize: false,
+    migrationsRun: false,
+    dropSchema: false,
+    logging: ['query', 'error'],
+    logger,
+  },
+  context,
+);
+const fixtureUrl = new URL(process.env.ZENITH_TEST_FIXTURE_DATABASE_URL);
+assert.equal(fixtureUrl.username, 'zenith_fixture');
+assert.equal(fixtureUrl.hostname, '127.0.0.1');
+assert.equal(fixtureUrl.pathname, '/zenith_test_a3');
+const setupDs = new DataSource({
   ...config,
-  username: 'zenith_c1_app',
-  password: 'synthetic-c1-app-only',
+  username: 'zenith_fixture',
+  password: decodeURIComponent(fixtureUrl.password),
   replication: undefined,
   synchronize: false,
   migrationsRun: false,
   dropSchema: false,
-  logging: ['query', 'error'],
-  logger,
 });
-const cls = new ClsService(new AsyncLocalStorage()),
-  { TenantContext } = src('core/tenant/tenant-context.service.ts'),
-  context = new TenantContext(cls);
 const { TenantRepositoryFactory } = src(
   'core/tenant/tenant-repository.factory.ts',
 );
@@ -181,7 +196,7 @@ const noForeign = (o, e) =>
       (x) =>
         x.id === PB.id || x.id === IB.id || x.id === CB.id || x.id === AB.id,
     ));
-async function state(manager = ds.manager) {
+async function state(manager = setupDs.manager) {
   return {
     project: await manager.getRepository(Project).findOneBy({ id: PB.id }),
     comment: await manager.getRepository(Comment).findOneBy({ id: CB.id }),
@@ -210,6 +225,10 @@ async function mutation(fn) {
         };
       }
       inside = await state(m);
+      assert(
+        Object.values(inside).every((value) => value === null),
+        'RLS must hide foreign rows inside the runtime mutation transaction',
+      );
       throw sentinel;
     });
   } catch (e) {
@@ -224,7 +243,10 @@ async function mutation(fn) {
     inside,
     after,
     fixtureRollbackPreserved: true,
-    changedForeign: JSON.stringify(before) !== JSON.stringify(inside),
+    changedForeign: JSON.stringify(before) !== JSON.stringify(after),
+    foreignHiddenInsideRuntimeTransaction: Object.values(inside).every(
+      (value) => value === null,
+    ),
   };
 }
 const mutationDenied = (o) =>
@@ -240,13 +262,14 @@ const barrier = (n) => {
 };
 (async () => {
   await ds.initialize();
+  await setupDs.initialize();
   try {
     const identity = (
       await ds.query(
         'SELECT current_user,session_user,current_database(),r.rolsuper,r.rolbypassrls,r.rolcreaterole,r.rolcreatedb,r.rolinherit FROM pg_roles r WHERE rolname=current_user',
       )
     )[0];
-    assert.equal(identity.current_user, 'zenith_c1_app');
+    assert.equal(identity.current_user, 'zenith_c2_app');
     assert(
       !identity.rolsuper &&
         !identity.rolbypassrls &&
@@ -258,7 +281,7 @@ const barrier = (n) => {
     );
     assert(
       owners.length >= 83 &&
-        owners.every((x) => x.tableowner !== 'zenith_c1_app'),
+        owners.every((x) => x.tableowner !== 'zenith_c2_app'),
     );
     const membership = await ds.query(
       'SELECT * FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname=current_user)',
@@ -287,78 +310,82 @@ const barrier = (n) => {
       ),
     );
     const tag = randomUUID().slice(0, 8);
-    A = await ds.getRepository(Organization).save({ name: 'C1 synthetic A' });
-    B = await ds.getRepository(Organization).save({ name: 'C1 synthetic B' });
-    UA = await ds.getRepository(User).save({
+    A = await setupDs
+      .getRepository(Organization)
+      .save({ name: 'C1 synthetic A' });
+    B = await setupDs
+      .getRepository(Organization)
+      .save({ name: 'C1 synthetic B' });
+    UA = await setupDs.getRepository(User).save({
       name: 'A ordinary developer',
       email: 'c1-a-' + tag + '@example.invalid',
       passwordHash: 'synthetic-disabled-login',
       organizationId: A.id,
       isSuperAdmin: false,
     });
-    UB = await ds.getRepository(User).save({
+    UB = await setupDs.getRepository(User).save({
       name: 'B ordinary viewer',
       email: 'c1-b-' + tag + '@example.invalid',
       passwordHash: 'synthetic-disabled-login',
       organizationId: B.id,
       isSuperAdmin: false,
     });
-    CA = await ds.getRepository(User).save({
+    CA = await setupDs.getRepository(User).save({
       name: 'A collaborator',
       email: 'c1-c-' + tag + '@example.invalid',
       passwordHash: 'synthetic-disabled-login',
       organizationId: A.id,
       isSuperAdmin: false,
     });
-    raw = ds.getRepository(Project);
-    PA = await raw.save({
+    raw = setupDs.getRepository(Project);
+    PA = await setupDs.getRepository(Project).save({
       name: 'C1 project A ' + tag,
       key: 'C1A' + tag,
       organizationId: A.id,
     });
-    PB = await raw.save({
+    PB = await setupDs.getRepository(Project).save({
       name: 'C1 project B ' + tag,
       key: 'C1B' + tag,
       organizationId: B.id,
     });
-    await ds.getRepository(ProjectMember).save([
+    await setupDs.getRepository(ProjectMember).save([
       { projectId: PA.id, userId: UA.id, roleName: 'Developer' },
       { projectId: PA.id, userId: CA.id, roleName: 'Viewer' },
       { projectId: PB.id, userId: UB.id, roleName: 'Developer' },
     ]);
     assert.equal(
-      await ds
+      await setupDs
         .getRepository(ProjectMember)
         .countBy({ projectId: PB.id, userId: UA.id }),
       0,
     );
-    IA = await ds.getRepository(Issue).save({
+    IA = await setupDs.getRepository(Issue).save({
       projectId: PA.id,
       title: 'C1 issue A',
       status: 'Done',
       storyPoints: 2,
       reporterId: UA.id,
     });
-    IB = await ds.getRepository(Issue).save({
+    IB = await setupDs.getRepository(Issue).save({
       projectId: PB.id,
       title: 'C1 issue B',
       status: 'Done',
       storyPoints: 5,
       reporterId: UB.id,
     });
-    await ds
+    await setupDs
       .getRepository(Comment)
       .save({ issueId: IA.id, authorId: UA.id, content: 'A own comment' });
-    CB = await ds
+    CB = await setupDs
       .getRepository(Comment)
       .save({ issueId: IB.id, authorId: UB.id, content: 'B foreign comment' });
-    AB = await ds.getRepository(Attachment).save({
+    AB = await setupDs.getRepository(Attachment).save({
       issueId: IB.id,
       uploaderId: UB.id,
       filename: 'c1-b.txt',
       filepath: 'synthetic/c1-b.txt',
     });
-    await ds.getRepository(AuditLog).save([
+    await setupDs.getRepository(AuditLog).save([
       {
         organizationId: A.id,
         eventType: AuditEventType.DATA_EXPORT,
@@ -1111,6 +1138,7 @@ const barrier = (n) => {
     if (process.env.ZENITH_AUDIT_SELECTION === '1')
       await require('./tenant-audit-boundaries.cjs')({
         ds,
+        setupDs,
         factory,
         context,
         cls,
@@ -1127,6 +1155,7 @@ const barrier = (n) => {
     if (process.env.ZENITH_PERSISTENCE_SELECTION === '1')
       await require('./tenant-persistence-boundaries.cjs')({
         ds,
+        setupDs,
         factory,
         context,
         probe,
@@ -1176,6 +1205,7 @@ const barrier = (n) => {
     );
     console.log(JSON.stringify({ ...summary, records: undefined }));
   } finally {
+    await setupDs.destroy();
     await ds.destroy();
     assert(!cls.isActive());
   }

@@ -1,3 +1,4 @@
+import { withAuthScope } from '../../../database/tenant-auth-scope';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -31,26 +32,37 @@ export class PostgresLoginHistoryRepository implements LoginHistoryRepository {
       failureReason: attempt.failureReason,
       organizationId: attempt.organizationId,
     });
-    await this.repo.save(entry);
+    await withAuthScope(
+      this.repo.manager,
+      'user-id',
+      attempt.userId,
+      (manager) => manager.getRepository(LoginHistory).save(entry),
+    );
   }
 
   async findRecentForUser(
     userId: string,
     limit: number,
   ): Promise<ReadonlyArray<LoginHistoryEntry>> {
-    const entries = await this.repo.find({
-      where: { userId },
-      order: { timestamp: 'DESC' },
-      take: limit,
-      select: [
-        'ipAddress',
-        'userAgent',
-        'deviceFingerprint',
-        'timestamp',
-        'success',
-        'failureReason',
-      ],
-    });
+    const entries = await withAuthScope(
+      this.repo.manager,
+      'user-id',
+      userId,
+      (manager) =>
+        manager.getRepository(LoginHistory).find({
+          where: { userId },
+          order: { timestamp: 'DESC' },
+          take: limit,
+          select: [
+            'ipAddress',
+            'userAgent',
+            'deviceFingerprint',
+            'timestamp',
+            'success',
+            'failureReason',
+          ],
+        }),
+    );
     return entries;
   }
 }

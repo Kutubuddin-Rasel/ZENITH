@@ -2,10 +2,13 @@ const assert = require('node:assert/strict');
 const { randomUUID, createHash } = require('node:crypto');
 const { Client } = require('pg');
 const { createServer, connect } = require('node:net');
-const { DataSource } = require('typeorm');
+const { TenantDataSource } = require(
+  process.cwd() + '/src/database/tenant-data-source.ts',
+);
 
 module.exports = async function requiredAuditCases({
   ds,
+  setupDs,
   factory,
   context,
   cls,
@@ -72,14 +75,14 @@ module.exports = async function requiredAuditCases({
   await setup.connect();
   assert.notEqual(
     (await setup.query('SELECT current_user role')).rows[0].role,
-    'zenith_c1_app',
+    'zenith_c2_app',
   );
   const denyInsertion = async (work) => {
-    await setup.query('REVOKE INSERT ON audit_logs FROM zenith_c1_app');
+    await setup.query('REVOKE INSERT ON audit_logs FROM zenith_c2_app');
     try {
       return await work();
     } finally {
-      await setup.query('GRANT INSERT ON audit_logs TO zenith_c1_app');
+      await setup.query('GRANT INSERT ON audit_logs TO zenith_c2_app');
     }
   };
   const fails = async (work, status) => {
@@ -163,7 +166,7 @@ module.exports = async function requiredAuditCases({
           { mode: 'read', action: 'project.authorized-export' },
         );
         const observer = new Client({
-          connectionString: process.env.TEST_DATABASE_URL,
+          connectionString: process.env.ZENITH_TEST_FIXTURE_DATABASE_URL,
         });
         await observer.connect();
         try {
@@ -205,15 +208,18 @@ module.exports = async function requiredAuditCases({
     await checked(
       'D19-06 offline PostgreSQL audit authority denies',
       async () => {
-        const offline = new DataSource({
-          type: 'postgres',
-          host: '127.0.0.1',
-          port: 1,
-          username: 'zenith_c1_app',
-          password: 'synthetic-c1-app-only',
-          database: 'zenith_test_a3',
-          synchronize: false,
-        });
+        const offline = new TenantDataSource(
+          {
+            type: 'postgres',
+            host: '127.0.0.1',
+            port: 1,
+            username: 'zenith_c2_app',
+            password: 'synthetic-c2-app-only',
+            database: 'zenith_test_a3',
+            synchronize: false,
+          },
+          context,
+        );
         const unavailable = new PostgresRequiredAuditAdapter(
           offline,
           context,
@@ -409,7 +415,7 @@ module.exports = async function requiredAuditCases({
           expiresAt: expired,
           isRetained: true,
         });
-        const foreign = await logs.save({
+        const foreign = await setupDs.getRepository(AuditLog).save({
           organizationId: B.id,
           eventType: AuditEventType.DATA_EXPORT,
           description: 'foreign expiry',
@@ -424,7 +430,10 @@ module.exports = async function requiredAuditCases({
         ).cleanupExpiredLogs();
         assert.equal(await logs.countBy({ id: ordinary.id }), 0);
         assert.equal(await logs.countBy({ id: heldExpired.id }), 1);
-        assert.equal(await logs.countBy({ id: foreign.id }), 1);
+        assert.equal(
+          await setupDs.getRepository(AuditLog).countBy({ id: foreign.id }),
+          1,
+        );
         assert.equal(await logs.countBy({ id: accepted.operationId }), 1);
         return true;
       },
@@ -434,11 +443,15 @@ module.exports = async function requiredAuditCases({
       async () => {
         const request = intent({}, { mode: 'read' });
         await repo.findOneWithRequiredAudit(request, audit);
-        await raw.update(PA.id, { organizationId: B.id });
+        await setupDs
+          .getRepository(Project)
+          .update(PA.id, { organizationId: B.id });
         try {
           await fails(() => repo.findOneWithRequiredAudit(request, audit), 403);
         } finally {
-          await raw.update(PA.id, { organizationId: A.id });
+          await setupDs
+            .getRepository(Project)
+            .update(PA.id, { organizationId: A.id });
         }
         assert.equal(await logs.countBy({ id: request.operationId }), 1);
         return true;
@@ -460,7 +473,8 @@ module.exports = async function requiredAuditCases({
           let front = Buffer.alloc(0),
             back = Buffer.alloc(0),
             startup = true,
-            commit = false;
+            commit = false,
+            mutationSeen = false;
           const close = () => {
             client.destroy();
             backend.destroy();
@@ -482,9 +496,16 @@ module.exports = async function requiredAuditCases({
               front = front.subarray(size);
               if (
                 !startup &&
+                packet[0] === 80 &&
+                /UPDATE "projects"/i.test(packet.subarray(5).toString())
+              )
+                mutationSeen = true;
+              if (
+                !startup &&
                 packet[0] === 81 &&
                 /^COMMIT\b/i.test(packet.subarray(5).toString()) &&
                 armed &&
+                mutationSeen &&
                 !dropped
               )
                 commit = true;
@@ -509,12 +530,15 @@ module.exports = async function requiredAuditCases({
           });
         });
         await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve));
-        const proxyDs = new DataSource({
-          ...ds.options,
-          host: '127.0.0.1',
-          port: proxy.address().port,
-          replication: undefined,
-        });
+        const proxyDs = new TenantDataSource(
+          {
+            ...ds.options,
+            host: '127.0.0.1',
+            port: proxy.address().port,
+            replication: undefined,
+          },
+          context,
+        );
         try {
           await proxyDs.initialize();
           const proxied = factory.create(
@@ -560,43 +584,97 @@ module.exports = async function requiredAuditCases({
         return true;
       },
     );
-    await checked('D19-16 overlapping audit outages commit neither tenant mutation', async () => {
-      const before = await Promise.all([PA, PB].map(project => raw.findOneByOrFail({ id: project.id })));
-      const requests = [
-        intent({ id: PA.id, description: 'outage A' }),
-        intent({ id: PB.id, description: 'outage B' }, { actorId: UB.id, organizationId: B.id, resourceId: PB.id }),
-      ];
-      const runners = [ds.createQueryRunner(), ds.createQueryRunner()];
-      const pids = [];
-      let arrived = 0, release;
-      const barrier = new Promise(resolve => { release = resolve; });
-      try {
-        await denyInsertion(async () => {
-          const outcomes = await Promise.allSettled(runners.map((runner, index) => scoped(index === 0 ? UA : UB, async () => {
-            await runner.connect();
-            await runner.startTransaction();
-            pids[index] = (await runner.query('SELECT pg_backend_pid() pid'))[0].pid;
-            arrived++;
-            if (arrived === 2) release();
-            await barrier;
-            await factory.create(runner.manager.getRepository(Project), 'organizationId').saveWithRequiredAudit(
-              { id: index === 0 ? PA.id : PB.id, description: index === 0 ? 'outage A' : 'outage B' }, requests[index], audit,
-            );
-            await runner.commitTransaction();
-          })));
-          assert.equal(new Set(pids).size, 2);
-          assert(outcomes.every(outcome => outcome.status === 'rejected' && outcome.reason.getStatus?.() === 503));
+    await checked(
+      'D19-16 overlapping audit outages commit neither tenant mutation',
+      async () => {
+        const before = await Promise.all(
+          [PA, PB].map((project) =>
+            setupDs.getRepository(Project).findOneByOrFail({ id: project.id }),
+          ),
+        );
+        const requests = [
+          intent({ id: PA.id, description: 'outage A' }),
+          intent(
+            { id: PB.id, description: 'outage B' },
+            { actorId: UB.id, organizationId: B.id, resourceId: PB.id },
+          ),
+        ];
+        const runners = [ds.createQueryRunner(), ds.createQueryRunner()];
+        const pids = [];
+        let arrived = 0,
+          release;
+        const barrier = new Promise((resolve) => {
+          release = resolve;
         });
-      } finally {
-        await Promise.all(runners.map(async runner => {
-          if (runner.isTransactionActive) await runner.rollbackTransaction();
-          await runner.release();
-        }));
-      }
-      assert.deepEqual(await Promise.all([PA, PB].map(project => raw.findOneByOrFail({ id: project.id }))), before);
-      assert.equal(await logs.countBy({ id: require('typeorm').In(requests.map(request => request.operationId)) }), 0);
-      return true;
-    });
+        try {
+          await denyInsertion(async () => {
+            const outcomes = await Promise.allSettled(
+              runners.map((runner, index) =>
+                scoped(index === 0 ? UA : UB, async () => {
+                  await runner.connect();
+                  await runner.startTransaction();
+                  pids[index] = (
+                    await runner.query('SELECT pg_backend_pid() pid')
+                  )[0].pid;
+                  arrived++;
+                  if (arrived === 2) release();
+                  await barrier;
+                  await factory
+                    .create(
+                      runner.manager.getRepository(Project),
+                      'organizationId',
+                    )
+                    .saveWithRequiredAudit(
+                      {
+                        id: index === 0 ? PA.id : PB.id,
+                        description: index === 0 ? 'outage A' : 'outage B',
+                      },
+                      requests[index],
+                      audit,
+                    );
+                  await runner.commitTransaction();
+                }),
+              ),
+            );
+            assert.equal(new Set(pids).size, 2);
+            assert(
+              outcomes.every(
+                (outcome) =>
+                  outcome.status === 'rejected' &&
+                  outcome.reason.getStatus?.() === 503,
+              ),
+            );
+          });
+        } finally {
+          await Promise.all(
+            runners.map(async (runner) => {
+              if (runner.isTransactionActive)
+                await runner.rollbackTransaction();
+              await runner.release();
+            }),
+          );
+        }
+        assert.deepEqual(
+          await Promise.all(
+            [PA, PB].map((project) =>
+              setupDs
+                .getRepository(Project)
+                .findOneByOrFail({ id: project.id }),
+            ),
+          ),
+          before,
+        );
+        assert.equal(
+          await logs.countBy({
+            id: require('typeorm').In(
+              requests.map((request) => request.operationId),
+            ),
+          }),
+          0,
+        );
+        return true;
+      },
+    );
   } finally {
     await setup.end();
   }

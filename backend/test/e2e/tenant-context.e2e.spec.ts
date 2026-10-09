@@ -1,3 +1,4 @@
+import { setupDatabase, closeSetupDatabase } from '../harness/setup-database';
 import { BoardGateway } from '../../src/gateways/board.gateway';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DataSource } from 'typeorm';
@@ -44,11 +45,11 @@ describe('C1 whole application authenticated tenant context', () => {
     app = await createApplication({ webSockets: true });
     await app.listen(0, '127.0.0.1');
     url = await app.getUrl();
-    const db = app.get(DataSource);
-    const role = await db.query<Array<{ role: string }>>(
-      'SELECT current_user role',
-    );
-    expect(role[0].role).toBe('zenith_c1_app');
+    const db = await setupDatabase(app);
+    const role = await app
+      .get(DataSource)
+      .query<Array<{ role: string }>>('SELECT current_user role');
+    expect(role[0].role).toBe('zenith_c2_app');
     const a = await seedIdentity(app);
     const b = await seedIdentity(app);
     ownUser = a.user;
@@ -114,6 +115,7 @@ describe('C1 whole application authenticated tenant context', () => {
     sockets.clear();
   });
   afterAll(async () => {
+    await closeSetupDatabase(app);
     await app?.close();
   });
 
@@ -145,7 +147,7 @@ describe('C1 whole application authenticated tenant context', () => {
     expect(JSON.stringify(response.body)).not.toContain(foreign.name);
   });
   it('denies foreign password administration through the actual CSRF and tenant guards', async () => {
-    const db = app.get(DataSource);
+    const db = await setupDatabase(app);
     const before = await db
       .getRepository(User)
       .findOneByOrFail({ id: foreignUser.id });
@@ -209,7 +211,7 @@ describe('C1 whole application authenticated tenant context', () => {
     });
   });
   it('allows an owned session lock and denies a foreign lock with real CSRF', async () => {
-    const db = app.get(DataSource);
+    const db = await setupDatabase(app);
     const before = await db
       .getRepository(Session)
       .findOneByOrFail({ id: foreignSession.id });
@@ -252,7 +254,7 @@ describe('C1 whole application authenticated tenant context', () => {
     });
   });
   it('cleans up only current-tenant expired sessions through the actual admin route', async () => {
-    const db = app.get(DataSource);
+    const db = await setupDatabase(app);
     const before = await db
       .getRepository(Session)
       .findOneByOrFail({ id: foreignSession.id });

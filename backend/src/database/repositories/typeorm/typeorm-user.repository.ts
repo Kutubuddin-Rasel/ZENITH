@@ -1,4 +1,5 @@
 import { TenantRepositoryFactory } from '../../../core/tenant';
+import { withAuthScope } from '../../tenant-auth-scope';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -84,13 +85,19 @@ export class TypeOrmUserRepository extends UserRepository {
     token: string,
     verified: boolean,
   ): Promise<void> {
-    await this.repo.update(
-      { emailVerificationToken: token },
-      {
-        emailVerified: verified,
-        emailVerificationToken: null,
-        emailVerificationExpiry: null,
-      },
+    await withAuthScope(
+      this.repo.manager,
+      'verification-token',
+      token,
+      (manager) =>
+        manager.getRepository(User).update(
+          { emailVerificationToken: token },
+          {
+            emailVerified: verified,
+            emailVerificationToken: null,
+            emailVerificationExpiry: null,
+          },
+        ),
     );
   }
 
@@ -109,11 +116,18 @@ export class TypeOrmUserRepository extends UserRepository {
   }
 
   findByVerificationToken(token: string): Promise<User | null> {
-    return this.repo
-      .createQueryBuilder('user')
-      .addSelect('user.emailVerificationToken')
-      .where('user.emailVerificationToken = :token', { token })
-      .getOne();
+    return withAuthScope(
+      this.repo.manager,
+      'verification-token',
+      token,
+      (manager) =>
+        manager
+          .getRepository(User)
+          .createQueryBuilder('user')
+          .addSelect('user.emailVerificationToken')
+          .where('user.emailVerificationToken = :token', { token })
+          .getOne(),
+    );
   }
 
   async searchUsers(

@@ -137,15 +137,15 @@ export class PostgresRoleRepository extends AbstractRoleRepository {
       throw new ForbiddenException(
         'Only the fixed bootstrap role catalog is supported',
       );
-    return this.roleRepository.save(
-      this.roleRepository.create({
-        ...definition,
-        organizationId: null,
-        isSystemRole: true,
-        parentRoleId: null,
-        permissions: [...permissions],
-      }),
-    );
+    const existing = await this.roleRepository.findOne({
+      where: { legacyEnumValue, isSystemRole: true, organizationId: IsNull() },
+      relations: ['permissions'],
+    });
+    if (!existing)
+      throw new ForbiddenException(
+        'System role catalog requires the database migration',
+      );
+    return existing;
   }
 
   async create(input: RoleCreateInput): Promise<Role> {

@@ -14,6 +14,11 @@ import { Revision } from '../revisions/entities/revision.entity';
 import { User } from '../users/entities/user.entity';
 
 import { createDatabaseConfig } from './config/database.config';
+import { DataSourceOptions } from 'typeorm';
+import { TenantDataSource } from './tenant-data-source';
+import { TenantModule } from '../core/tenant/tenant.module';
+import { TENANT_CONTEXT_READER_TOKEN } from '../core/tenant/constants/tenant.tokens';
+import type { ITenantContextReader } from '../core/tenant/interfaces/tenant.interfaces';
 
 import { BoardRepository } from './repositories/board.repository';
 import { BoardColumnRepository } from './repositories/board-column.repository';
@@ -136,9 +141,28 @@ export class DatabaseModule {
       imports: [
         ConfigModule,
         TypeOrmModule.forRootAsync({
-          imports: [ConfigModule],
-          inject: [ConfigService],
-          useFactory: createDatabaseConfig,
+          imports: [ConfigModule, TenantModule],
+          inject: [ConfigService, TENANT_CONTEXT_READER_TOKEN],
+          useFactory: (
+            config: ConfigService,
+            reader: ITenantContextReader,
+          ) => ({
+            ...createDatabaseConfig(config),
+            tenantReader: reader,
+          }),
+          dataSourceFactory: (options) => {
+            const {
+              tenantReader,
+              autoLoadEntities: _autoLoadEntities,
+              ...database
+            } = options as DataSourceOptions & {
+              tenantReader: ITenantContextReader;
+              autoLoadEntities?: boolean;
+            };
+            return Promise.resolve(
+              new TenantDataSource(database as DataSourceOptions, tenantReader),
+            );
+          },
         }),
         TypeOrmModule.forFeature([
           Board,

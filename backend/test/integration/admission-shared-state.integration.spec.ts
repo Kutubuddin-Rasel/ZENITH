@@ -1,3 +1,4 @@
+import { setupDatabase, closeSetupDatabase } from '../harness/setup-database';
 import { ChildProcess, fork } from 'child_process';
 import { createHash, randomUUID } from 'crypto';
 import { openSync, closeSync, writeFileSync } from 'fs';
@@ -145,7 +146,7 @@ describe('Two independent API processes share authoritative admission state', ()
   const apis: ApiProcess[] = [];
   beforeAll(async () => {
     app = await createApplication(); // Fixture coordinator, never listens.
-    db = app.get(DataSource);
+    db = await setupDatabase(app);
     identity = await seedIdentity(app);
     project = await db.getRepository(Project).save({
       name: runId,
@@ -187,6 +188,7 @@ describe('Two independent API processes share authoritative admission state', ()
     try {
       for (const api of apis) await stop(api);
     } finally {
+      await closeSetupDatabase(app);
       await app?.close();
       await redis?.quit();
       writeFileSync(

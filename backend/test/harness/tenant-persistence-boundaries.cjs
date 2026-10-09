@@ -4,6 +4,7 @@ const { Brackets } = require('typeorm');
 const fs = require('node:fs');
 module.exports = async function persistenceCases({
   ds,
+  setupDs,
   factory,
   context,
   probe,
@@ -47,16 +48,16 @@ module.exports = async function persistenceCases({
       (error) => error.getStatus?.() === 403,
     );
   };
-  const boardA = await ds
+  const boardA = await setupDs
     .getRepository(Board)
     .save({ projectId: PA.id, name: 'C1 cascade A' });
-  const boardB = await ds
+  const boardB = await setupDs
     .getRepository(Board)
     .save({ projectId: PB.id, name: 'C1 cascade B' });
-  const columnA = await ds
+  const columnA = await setupDs
     .getRepository(BoardColumn)
     .save({ boardId: boardA.id, name: 'C1 column A' });
-  const columnB = await ds
+  const columnB = await setupDs
     .getRepository(BoardColumn)
     .save({ boardId: boardB.id, name: 'C1 column B' });
   let revisionId;
@@ -64,7 +65,7 @@ module.exports = async function persistenceCases({
     await checked(
       'C1P-01 foreign cascade cannot mutate or reparent a child',
       async () => {
-        const before = await ds
+        const before = await setupDs
           .getRepository(BoardColumn)
           .findOneByOrFail({ id: columnB.id });
         await rejects(() =>
@@ -74,7 +75,7 @@ module.exports = async function persistenceCases({
           }),
         );
         assert.deepEqual(
-          await ds
+          await setupDs
             .getRepository(BoardColumn)
             .findOneByOrFail({ id: columnB.id }),
           before,
@@ -109,8 +110,11 @@ module.exports = async function persistenceCases({
           }),
         );
         assert.equal(
-          (await ds.getRepository(Board).findOneByOrFail({ id: boardA.id }))
-            .projectId,
+          (
+            await setupDs
+              .getRepository(Board)
+              .findOneByOrFail({ id: boardA.id })
+          ).projectId,
           PA.id,
         );
         return true;
@@ -198,7 +202,7 @@ module.exports = async function persistenceCases({
           before,
         );
         assert.equal(
-          await ds.getRepository(PreferenceHistory).findOneBy({ id }),
+          await setupDs.getRepository(PreferenceHistory).findOneBy({ id }),
           null,
         );
         return true;
@@ -371,7 +375,7 @@ module.exports = async function persistenceCases({
     await checked(
       'C1P-17 shared system role reference remains readable and immutable',
       async () => {
-        const role = await ds.getRepository(Role).save({
+        const role = await setupDs.getRepository(Role).save({
           name: `C1 reference ${randomUUID()}`,
           isSystemRole: true,
           organizationId: null,
@@ -397,7 +401,7 @@ module.exports = async function persistenceCases({
             roleId: null,
           });
         } finally {
-          await ds.getRepository(Role).delete(role.id);
+          await setupDs.getRepository(Role).delete(role.id);
         }
         return true;
       },
@@ -406,7 +410,7 @@ module.exports = async function persistenceCases({
       'C1P-18 target owner lock serializes a competing ownership change',
       async () => {
         const transaction = ds.createQueryRunner(),
-          competitor = ds.createQueryRunner();
+          competitor = setupDs.createQueryRunner();
         await transaction.connect();
         await competitor.connect();
         await transaction.startTransaction();
@@ -433,7 +437,7 @@ module.exports = async function persistenceCases({
           let wait;
           for (let attempt = 0; attempt < 100; attempt++) {
             wait = (
-              await ds.query(
+              await setupDs.query(
                 'SELECT wait_event_type FROM pg_stat_activity WHERE pid=$1',
                 [secondPid],
               )
@@ -449,8 +453,11 @@ module.exports = async function persistenceCases({
             repo(Project).update(PA.id, { description: 'after transfer' }),
           );
           assert.equal(
-            (await ds.getRepository(Project).findOneByOrFail({ id: PA.id }))
-              .description,
+            (
+              await setupDs
+                .getRepository(Project)
+                .findOneByOrFail({ id: PA.id })
+            ).description,
             'locked current owner',
           );
         } finally {
@@ -461,7 +468,7 @@ module.exports = async function persistenceCases({
           if (competing) await competing.catch(() => {});
           await transaction.release();
           await competitor.release();
-          await ds
+          await setupDs
             .getRepository(Project)
             .update(PA.id, { organizationId: A.id });
         }
@@ -476,14 +483,12 @@ module.exports = async function persistenceCases({
         const { CustomFieldDefinition } = src(
           'custom-fields/entities/custom-field-definition.entity.ts',
         );
-        const parent = await ds
-          .getRepository(Project)
-          .save({
-            name: `C1 cascade ${randomUUID()}`,
-            key: `C1D${randomUUID().slice(0, 8)}`,
-            organizationId: A.id,
-          });
-        const foreign = await ds
+        const parent = await setupDs.getRepository(Project).save({
+          name: `C1 cascade ${randomUUID()}`,
+          key: `C1D${randomUUID().slice(0, 8)}`,
+          organizationId: A.id,
+        });
+        const foreign = await setupDs
           .getRepository(CustomFieldDefinition)
           .save({
             organizationId: B.id,
@@ -491,7 +496,7 @@ module.exports = async function persistenceCases({
             name: 'foreign malformed legacy child',
             type: 'text',
           });
-        const before = await ds
+        const before = await setupDs
           .getRepository(CustomFieldDefinition)
           .findOneByOrFail({ id: foreign.id });
         let error;
@@ -500,11 +505,11 @@ module.exports = async function persistenceCases({
         } catch (caught) {
           error = { status: caught.getStatus?.(), message: caught.message };
         }
-        const after = await ds
+        const after = await setupDs
           .getRepository(CustomFieldDefinition)
           .findOneBy({ id: foreign.id });
-        await ds.getRepository(CustomFieldDefinition).delete(foreign.id);
-        await ds.getRepository(Project).delete(parent.id);
+        await setupDs.getRepository(CustomFieldDefinition).delete(foreign.id);
+        await setupDs.getRepository(Project).delete(parent.id);
         return { before, after, error };
       },
       (value, error) =>
@@ -515,232 +520,570 @@ module.exports = async function persistenceCases({
     await checked(
       'C1P-20 same-tenant database cascade deletion remains available',
       async () => {
-        const parent = await ds.getRepository(Board).save({
-          projectId: PA.id, name: `C1 cascade ${randomUUID()}`,
+        const parent = await setupDs.getRepository(Board).save({
+          projectId: PA.id,
+          name: `C1 cascade ${randomUUID()}`,
         });
-        const child = await ds.getRepository(BoardColumn).save({
-          boardId: parent.id, name: 'same tenant child',
+        const child = await setupDs.getRepository(BoardColumn).save({
+          boardId: parent.id,
+          name: 'same tenant child',
         });
         await repo(Board).delete(parent.id);
-        assert.equal(await ds.getRepository(BoardColumn).findOneBy({ id: child.id }), null);
+        assert.equal(
+          await setupDs.getRepository(BoardColumn).findOneBy({ id: child.id }),
+          null,
+        );
         return true;
       },
     );
-    await checked('C1P-21 fresh registration bootstrap commits and rolls back atomically', async () => {
-      const { User } = src('users/entities/user.entity.ts');
-      const { OnboardingProgress } = src('onboarding/entities/onboarding-progress.entity.ts');
-      const { PostgresAuthUserRepository } = src('auth/repositories/concrete/postgres-auth-user.repository.ts');
-      const identities = new PostgresAuthUserRepository(ds.getRepository(User));
-      const before = await ds.getRepository(User).findOneByOrFail({ id: UB.id });
-      const email = `c1-fresh-${randomUUID()}@synthetic.invalid`;
-      const newUser = await scoped(null, () => identities.provisionRegistration({ email, name: 'Fresh registration', passwordHash: 'synthetic-non-login-hash' }, { currentStep: 'welcome', steps: [] }));
-      try {
-        assert.notEqual(newUser.id, UA.id);
-        assert.notEqual(newUser.id, UB.id);
-        assert.equal((await ds.getRepository(OnboardingProgress).findOneByOrFail({ userId: newUser.id })).currentStep, 'welcome');
-        const failedEmail = `c1-rollback-${randomUUID()}@synthetic.invalid`;
-        await assert.rejects(() => scoped(null, () => identities.provisionRegistration({ email: failedEmail, name: 'Must roll back', passwordHash: 'synthetic-non-login-hash' }, { currentStep: 'invalid-step', steps: [] })), error => error.code === '22P02');
-        assert.equal(await ds.getRepository(User).countBy({ email: failedEmail }), 0);
-        await rejects(() => identities.provisionRegistration({ id: UB.id, name: 'forged registration' }, { currentStep: 'welcome', steps: [] }));
-        assert.deepEqual(await ds.getRepository(User).findOneByOrFail({ id: UB.id }), before);
-      } finally {
-        await ds.getRepository(OnboardingProgress).delete({ userId: newUser.id });
-        await ds.getRepository(User).delete(newUser.id);
-      }
-      return true;
-    });
-    await checked('C1P-22 document retrieval uses persisted project before provider and SQL', async () => {
-      const { Document } = src('rag/entities/document.entity.ts');
-      const { DocumentSegment } = src('rag/entities/document-segment.entity.ts');
-      const { RetrievalService } = src('rag/services/retrieval.service.ts');
-      let providerCalls = 0;
-      const retrieval = new RetrievalService({ create: async () => { providerCalls++; return [1, 0, 0]; } }, ds, factory);
-      const documents = [];
-      try {
-        for (const project of [PA, PB]) {
-          const document = await ds.getRepository(Document).save({ projectId: project.id, path: `c1-${randomUUID()}`, hash: 'synthetic' });
-          documents.push(document.id);
-          await ds.getRepository(DocumentSegment).save({ documentId: document.id, content: project.id, embedding: [1, 0, 0], metadata: {} });
+    await checked(
+      'C1P-21 fresh registration bootstrap commits and rolls back atomically',
+      async () => {
+        const { User } = src('users/entities/user.entity.ts');
+        const { OnboardingProgress } = src(
+          'onboarding/entities/onboarding-progress.entity.ts',
+        );
+        const { PostgresAuthUserRepository } = src(
+          'auth/repositories/concrete/postgres-auth-user.repository.ts',
+        );
+        const identities = new PostgresAuthUserRepository(
+          ds.getRepository(User),
+        );
+        const before = await setupDs
+          .getRepository(User)
+          .findOneByOrFail({ id: UB.id });
+        const email = `c1-fresh-${randomUUID()}@synthetic.invalid`;
+        const newUser = await scoped(null, () =>
+          identities.provisionRegistration(
+            {
+              email,
+              name: 'Fresh registration',
+              passwordHash: 'synthetic-non-login-hash',
+            },
+            { currentStep: 'welcome', steps: [] },
+          ),
+        );
+        try {
+          assert.notEqual(newUser.id, UA.id);
+          assert.notEqual(newUser.id, UB.id);
+          assert.equal(
+            (
+              await setupDs
+                .getRepository(OnboardingProgress)
+                .findOneByOrFail({ userId: newUser.id })
+            ).currentStep,
+            'welcome',
+          );
+          const failedEmail = `c1-rollback-${randomUUID()}@synthetic.invalid`;
+          await assert.rejects(
+            () =>
+              scoped(null, () =>
+                identities.provisionRegistration(
+                  {
+                    email: failedEmail,
+                    name: 'Must roll back',
+                    passwordHash: 'synthetic-non-login-hash',
+                  },
+                  { currentStep: 'invalid-step', steps: [] },
+                ),
+              ),
+            (error) => error.code === '22P02',
+          );
+          assert.equal(
+            await setupDs.getRepository(User).countBy({ email: failedEmail }),
+            0,
+          );
+          await rejects(() =>
+            identities.provisionRegistration(
+              { id: UB.id, name: 'forged registration' },
+              { currentStep: 'welcome', steps: [] },
+            ),
+          );
+          assert.deepEqual(
+            await setupDs.getRepository(User).findOneByOrFail({ id: UB.id }),
+            before,
+          );
+        } finally {
+          await setupDs
+            .getRepository(OnboardingProgress)
+            .delete({ userId: newUser.id });
+          await setupDs.getRepository(User).delete(newUser.id);
         }
-        const result = await retrieval.query(PA.id, 'synthetic query');
-        assert(result.some(row => row.content === PA.id));
-        assert(result.every(row => row.content !== PB.id));
-        const calls = providerCalls;
-        await rejects(() => retrieval.query(PB.id, 'foreign query'));
-        assert.equal(providerCalls, calls);
-        await rejects(() => scoped(null, () => retrieval.query(PA.id, 'missing identity')));
-        assert.equal(providerCalls, calls);
-      } finally {
-        await ds.getRepository(DocumentSegment).delete({ documentId: require('typeorm').In(documents) });
-        await ds.getRepository(Document).delete(documents);
-      }
-      return true;
-    });
-    await checked('C1P-23 gamification cache counter and leaderboard retain current owners', async () => {
-      const Redis = require('ioredis');
-      const { UserAchievement } = src('gamification/entities/user-achievement.entity.ts');
-      const { Achievement } = src('gamification/entities/achievement.entity.ts');
-      const { GamificationService } = src('gamification/gamification.service.ts');
-      const redis = new Redis(process.env.TEST_REDIS_URL);
-      const keys = [`leaderboard:xp:${A.id}`, `leaderboard:xp:${B.id}`];
-      let cacheReads = 0;
-      const cache = { zscore: async (key, id) => { cacheReads++; const value = await redis.zscore(key, id); return value === null ? null : Number(value); }, zadd: (...args) => redis.zadd(...args.slice(0, 3)) };
-      const gamification = new GamificationService(ds.getRepository(Achievement), ds.getRepository(UserAchievement), ds.getRepository(AchievementProgress), { emit: () => true }, ds, cache, factory);
-      const slug = `c1-${randomUUID()}`;
-      try {
-        await redis.zadd(keys[0], 11, UA.id);
-        await redis.zadd(keys[1], 999, UA.id);
-        assert.equal(await gamification.getUserXp(UA.id), 11);
-        const reads = cacheReads;
-        await rejects(() => gamification.getUserXp(UB.id));
-        assert.equal(cacheReads, reads);
-        await Promise.all([gamification.incrementProgress(UA.id, slug, 1, 100), gamification.incrementProgress(UA.id, slug, 1, 100)]);
-        assert.equal((await ds.getRepository(AchievementProgress).findOneByOrFail({ userId: UA.id, achievementSlug: slug })).currentCount, 2);
-        await rejects(() => gamification.incrementProgress(UB.id, slug, 1, 100));
-        assert.equal(await ds.getRepository(AchievementProgress).countBy({ userId: UB.id, achievementSlug: slug }), 0);
-        const leaderboard = await gamification.getLeaderboard(100, UA.id);
-        assert(leaderboard.entries.every(row => row.userId !== UB.id));
-        await rejects(() => gamification.getLeaderboard(100, UB.id));
-      } finally {
-        await redis.del(...keys);
-        await redis.quit();
-        await ds.getRepository(AchievementProgress).delete({ achievementSlug: slug });
-      }
-      return true;
-    });
-    await checked('C1P-24 foreign custom role cannot be assigned through a scalar key', async () => {
-      const foreign = await ds.getRepository(Role).save({ name: `C1 foreign ${randomUUID()}`, organizationId: B.id });
-      const before = await ds.getRepository(ProjectMember).findOneByOrFail({ projectId: PA.id, userId: UA.id });
-      try {
-        await rejects(() => repo(ProjectMember).save({ projectId: PA.id, userId: UA.id, roleId: foreign.id }));
-        assert.deepEqual(await ds.getRepository(ProjectMember).findOneByOrFail({ projectId: PA.id, userId: UA.id }), before);
-      } finally { await ds.getRepository(Role).delete(foreign.id); }
-      return true;
-    });
-    await checked('C1P-25 transaction-bound command creates only owned boards and columns', async () => {
-      const { BoardCommandService } = src('boards/services/board-command.service.ts');
-      const { BoardAuthzService } = src('boards/services/board-authz.service.ts');
-      const { TypeOrmProjectRepository } = src('database/repositories/typeorm/typeorm-project.repository.ts');
-      const { PostgresProjectMemberRepository } = src('membership/repositories/postgres/postgres-project-member.repository.ts');
-      const members = new PostgresProjectMemberRepository(ds.getRepository(ProjectMember), factory);
-      const membership = await ds.getRepository(ProjectMember).findOneByOrFail({ projectId: PA.id, userId: UA.id });
-      await ds.getRepository(ProjectMember).update({ projectId: PA.id, userId: UA.id }, { roleName: 'ProjectLead' });
-      const authz = new BoardAuthzService({ getUserRole: async (projectId, userId) => (await members.findOne(projectId, userId))?.roleName ?? null });
-      const commands = new BoardCommandService({}, new TypeOrmProjectRepository(ds.getRepository(Project), factory), authz, ds, { emit: () => true }, { invalidateByTags: async () => {} }, { create: value => value }, factory);
-      const own = await commands.create(PA.id, UA.id, { name: `C1 command ${randomUUID()}`, type: 'kanban' });
-      try {
-        assert.equal(own.projectId, PA.id);
-        assert.equal(await repo(BoardColumn).count({ where: { boardId: own.id } }), 3);
-        await assert.rejects(() => commands.create(PB.id, UA.id, { name: 'foreign command', type: 'kanban' }), error => error.getStatus?.() === 404);
-      } finally {
-        await ds.getRepository(BoardColumn).delete({ boardId: own.id });
-        await ds.getRepository(Board).delete(own.id);
-        await ds.getRepository(ProjectMember).update({ projectId: PA.id, userId: UA.id }, { roleName: membership.roleName });
-      }
-      return true;
-    });
-    await checked('C1P-26 administrator classification grants no 2FA population authority', async () => {
-      const { TwoFactorAdminService } = src('auth/services/strategies/two-factor/two-factor-admin.service.ts');
-      const service = new TwoFactorAdminService();
-      await assert.rejects(() => service.reset(UB.id, UA.id, 'emergency'), error => error.getStatus?.() === 503);
-      await assert.rejects(() => service.getStatusFor(UB.id), error => error.getStatus?.() === 503);
-      return true;
-    });
-    await checked('C1P-27 job tenant IDs and administrator context grant no system authority', async () => {
-      const { UnrecoverableError } = require('bullmq');
-      const constructors = [
-        src('projects/processors/project-generation.processor.ts').ProjectGenerationProcessor,
-        src('ai/workers/vector-sync.worker.ts').VectorSyncWorker,
-        src('integrations/processors/integration-sync.processor.ts').IntegrationSyncProcessor,
-        src('scheduled-tasks/purge.processor.ts').ProjectPurgeProcessor,
-        src('telemetry/telemetry-flush.processor.ts').TelemetryFlushProcessor,
-        src('telemetry/telemetry.processor.ts').TelemetryProcessor,
-      ];
-      for (const Processor of constructors) {
-        const processor = new Processor();
-        const job = { id: randomUUID(), data: { organizationId: B.id, projectId: PB.id, actorId: UA.id, bypass: true, reason: 'emergency' } };
-        await assert.rejects(() => processor.process(job), error => error instanceof UnrecoverableError);
-        await assert.rejects(() => scoped(null, () => processor.process(job)), error => error instanceof UnrecoverableError);
-      }
-      return true;
-    });
-    await checked('C1P-28 credential rotation follows current owner and preserves CAS', async () => {
-      const { User } = src('users/entities/user.entity.ts');
-      const { TypeOrmUserRepository } = src('database/repositories/typeorm/typeorm-user.repository.ts');
-      const users = new TypeOrmUserRepository(ds.getRepository(User), factory);
-      const before = await ds.getRepository(User).findOneByOrFail({ id: UA.id });
-      const foreign = await ds.getRepository(User).findOneByOrFail({ id: UB.id });
-      try {
-        assert.equal(await users.findById(UB.id), null);
-        assert.equal(await users.findByEmail(foreign.email), null);
-        await rejects(() => users.rotatePassword(UB.id, foreign.passwordVersion, 'forged foreign hash'));
-        await rejects(() => scoped(null, () => users.rotatePassword(UA.id, before.passwordVersion, 'missing identity')));
-        assert(await users.rotatePassword(UA.id, before.passwordVersion, 'authorized synthetic CAS'));
-        assert.equal(await users.rotatePassword(UA.id, before.passwordVersion, 'stale CAS'), false);
-        const current = await ds.getRepository(User).findOneByOrFail({ id: UA.id });
-        assert.equal(current.passwordHash, 'authorized synthetic CAS');
-        assert.equal(current.passwordVersion, before.passwordVersion + 1);
-        assert.deepEqual(await ds.getRepository(User).findOneByOrFail({ id: UB.id }), foreign);
-      } finally {
-        await ds.getRepository(User).update(UA.id, { passwordHash: before.passwordHash, passwordVersion: before.passwordVersion });
-      }
-      return true;
-    });
-    await checked('C1P-29 warm report caches require current persisted project ownership', async () => {
-      const Redis = require('ioredis');
-      const { ReportQueryService } = src('reports/services/report-query.service.ts');
-      const { PostgresReportsReadRepository } = src('reports/repositories/postgres/postgres-reports-read.repository.ts');
-      const { Issue } = src('issues/entities/issue.entity.ts');
-      const { SprintIssue } = src('sprints/entities/sprint-issue.entity.ts');
-      const model = new PostgresReportsReadRepository(ds.getRepository(Issue), ds.getRepository(SprintIssue), ds.getRepository(Project), factory);
-      const redis = new Redis(process.env.TEST_REDIS_URL);
-      const prefix = `c1-report-probe:${randomUUID()}:`;
-      const keys = [];
-      let cacheReads = 0;
-      const cache = {
-        get: async key => {
-          cacheReads++;
-          const value = await redis.get(prefix + key);
-          return value === null ? undefined : JSON.parse(value);
-        },
-        set: async (key, value) => {
-          keys.push(prefix + key);
-          await redis.set(prefix + key, JSON.stringify(value), 'EX', 60);
-        },
-      };
-      const service = new ReportQueryService(undefined, model, cache, context);
-      const routes = [
-        ['getVelocity', 'velocity', ''],
-        ['getCumulativeFlow', 'cfd', ':30'],
-        ['getEpicProgress', 'epic-progress', ''],
-        ['getIssueBreakdown', 'breakdown', ''],
-      ];
-      try {
-        const actual = await service.getIssueBreakdown({ projectId: PA.id, userId: UA.id });
-        assert.equal(actual.totalIssues, 1);
-        for (const [method, segment, suffix] of routes) {
-          const expected = segment === 'breakdown' ? actual : [{ marker: 'authorized cached report' }];
-          await cache.set(`reports:${segment}:${A.id}:${PA.id}${suffix}`, expected);
-          await cache.set(`reports:${segment}:${B.id}:${PB.id}${suffix}`, { marker: 'foreign cached report' });
-          await cache.set(`reports:${segment}:${PB.id}${suffix}`, { marker: 'legacy foreign cached report' });
-          assert.deepEqual(await service[method]({ projectId: PA.id, userId: UA.id }), expected);
+        return true;
+      },
+    );
+    await checked(
+      'C1P-22 document retrieval uses persisted project before provider and SQL',
+      async () => {
+        const { Document } = src('rag/entities/document.entity.ts');
+        const { DocumentSegment } = src(
+          'rag/entities/document-segment.entity.ts',
+        );
+        const { RetrievalService } = src('rag/services/retrieval.service.ts');
+        let providerCalls = 0;
+        const retrieval = new RetrievalService(
+          {
+            create: async () => {
+              providerCalls++;
+              return [1, 0, 0];
+            },
+          },
+          ds,
+          factory,
+        );
+        const documents = [];
+        try {
+          for (const project of [PA, PB]) {
+            const document = await setupDs
+              .getRepository(Document)
+              .save({
+                projectId: project.id,
+                path: `c1-${randomUUID()}`,
+                hash: 'synthetic',
+              });
+            documents.push(document.id);
+            await setupDs
+              .getRepository(DocumentSegment)
+              .save({
+                documentId: document.id,
+                content: project.id,
+                embedding: [1, 0, 0],
+                metadata: {},
+              });
+          }
+          const result = await retrieval.query(PA.id, 'synthetic query');
+          assert(result.some((row) => row.content === PA.id));
+          assert(result.every((row) => row.content !== PB.id));
+          const calls = providerCalls;
+          await rejects(() => retrieval.query(PB.id, 'foreign query'));
+          assert.equal(providerCalls, calls);
+          await rejects(() =>
+            scoped(null, () => retrieval.query(PA.id, 'missing identity')),
+          );
+          assert.equal(providerCalls, calls);
+        } finally {
+          await setupDs
+            .getRepository(DocumentSegment)
+            .delete({ documentId: require('typeorm').In(documents) });
+          await setupDs.getRepository(Document).delete(documents);
+        }
+        return true;
+      },
+    );
+    await checked(
+      'C1P-23 gamification cache counter and leaderboard retain current owners',
+      async () => {
+        const Redis = require('ioredis');
+        const { UserAchievement } = src(
+          'gamification/entities/user-achievement.entity.ts',
+        );
+        const { Achievement } = src(
+          'gamification/entities/achievement.entity.ts',
+        );
+        const { GamificationService } = src(
+          'gamification/gamification.service.ts',
+        );
+        const redis = new Redis(process.env.TEST_REDIS_URL);
+        const keys = [`leaderboard:xp:${A.id}`, `leaderboard:xp:${B.id}`];
+        let cacheReads = 0;
+        const cache = {
+          zscore: async (key, id) => {
+            cacheReads++;
+            const value = await redis.zscore(key, id);
+            return value === null ? null : Number(value);
+          },
+          zadd: (...args) => redis.zadd(...args.slice(0, 3)),
+        };
+        const gamification = new GamificationService(
+          ds.getRepository(Achievement),
+          ds.getRepository(UserAchievement),
+          ds.getRepository(AchievementProgress),
+          { emit: () => true },
+          ds,
+          cache,
+          factory,
+        );
+        const slug = `c1-${randomUUID()}`;
+        try {
+          await redis.zadd(keys[0], 11, UA.id);
+          await redis.zadd(keys[1], 999, UA.id);
+          assert.equal(await gamification.getUserXp(UA.id), 11);
+          const reads = cacheReads;
+          await rejects(() => gamification.getUserXp(UB.id));
+          assert.equal(cacheReads, reads);
+          await Promise.all([
+            gamification.incrementProgress(UA.id, slug, 1, 100),
+            gamification.incrementProgress(UA.id, slug, 1, 100),
+          ]);
+          assert.equal(
+            (
+              await setupDs
+                .getRepository(AchievementProgress)
+                .findOneByOrFail({ userId: UA.id, achievementSlug: slug })
+            ).currentCount,
+            2,
+          );
+          await rejects(() =>
+            gamification.incrementProgress(UB.id, slug, 1, 100),
+          );
+          assert.equal(
+            await setupDs
+              .getRepository(AchievementProgress)
+              .countBy({ userId: UB.id, achievementSlug: slug }),
+            0,
+          );
+          const leaderboard = await gamification.getLeaderboard(100, UA.id);
+          assert(leaderboard.entries.every((row) => row.userId !== UB.id));
+          await rejects(() => gamification.getLeaderboard(100, UB.id));
+        } finally {
+          await redis.del(...keys);
+          await redis.quit();
+          await setupDs
+            .getRepository(AchievementProgress)
+            .delete({ achievementSlug: slug });
+        }
+        return true;
+      },
+    );
+    await checked(
+      'C1P-24 foreign custom role cannot be assigned through a scalar key',
+      async () => {
+        const foreign = await setupDs
+          .getRepository(Role)
+          .save({ name: `C1 foreign ${randomUUID()}`, organizationId: B.id });
+        const before = await setupDs
+          .getRepository(ProjectMember)
+          .findOneByOrFail({ projectId: PA.id, userId: UA.id });
+        try {
+          await rejects(() =>
+            repo(ProjectMember).save({
+              projectId: PA.id,
+              userId: UA.id,
+              roleId: foreign.id,
+            }),
+          );
+          assert.deepEqual(
+            await setupDs
+              .getRepository(ProjectMember)
+              .findOneByOrFail({ projectId: PA.id, userId: UA.id }),
+            before,
+          );
+        } finally {
+          await setupDs.getRepository(Role).delete(foreign.id);
+        }
+        return true;
+      },
+    );
+    await checked(
+      'C1P-25 transaction-bound command creates only owned boards and columns',
+      async () => {
+        const { BoardCommandService } = src(
+          'boards/services/board-command.service.ts',
+        );
+        const { BoardAuthzService } = src(
+          'boards/services/board-authz.service.ts',
+        );
+        const { TypeOrmProjectRepository } = src(
+          'database/repositories/typeorm/typeorm-project.repository.ts',
+        );
+        const { PostgresProjectMemberRepository } = src(
+          'membership/repositories/postgres/postgres-project-member.repository.ts',
+        );
+        const members = new PostgresProjectMemberRepository(
+          ds.getRepository(ProjectMember),
+          factory,
+        );
+        const membership = await setupDs
+          .getRepository(ProjectMember)
+          .findOneByOrFail({ projectId: PA.id, userId: UA.id });
+        await setupDs
+          .getRepository(ProjectMember)
+          .update(
+            { projectId: PA.id, userId: UA.id },
+            { roleName: 'ProjectLead' },
+          );
+        const authz = new BoardAuthzService({
+          getUserRole: async (projectId, userId) =>
+            (await members.findOne(projectId, userId))?.roleName ?? null,
+        });
+        const commands = new BoardCommandService(
+          {},
+          new TypeOrmProjectRepository(ds.getRepository(Project), factory),
+          authz,
+          ds,
+          { emit: () => true },
+          { invalidateByTags: async () => {} },
+          { create: (value) => value },
+          factory,
+        );
+        const own = await commands.create(PA.id, UA.id, {
+          name: `C1 command ${randomUUID()}`,
+          type: 'kanban',
+        });
+        try {
+          assert.equal(own.projectId, PA.id);
+          assert.equal(
+            await repo(BoardColumn).count({ where: { boardId: own.id } }),
+            3,
+          );
+          await assert.rejects(
+            () =>
+              commands.create(PB.id, UA.id, {
+                name: 'foreign command',
+                type: 'kanban',
+              }),
+            (error) => error.getStatus?.() === 404,
+          );
+        } finally {
+          await setupDs.getRepository(BoardColumn).delete({ boardId: own.id });
+          await setupDs.getRepository(Board).delete(own.id);
+          await setupDs
+            .getRepository(ProjectMember)
+            .update(
+              { projectId: PA.id, userId: UA.id },
+              { roleName: membership.roleName },
+            );
+        }
+        return true;
+      },
+    );
+    await checked(
+      'C1P-26 administrator classification grants no 2FA population authority',
+      async () => {
+        const { TwoFactorAdminService } = src(
+          'auth/services/strategies/two-factor/two-factor-admin.service.ts',
+        );
+        const service = new TwoFactorAdminService();
+        await assert.rejects(
+          () => service.reset(UB.id, UA.id, 'emergency'),
+          (error) => error.getStatus?.() === 503,
+        );
+        await assert.rejects(
+          () => service.getStatusFor(UB.id),
+          (error) => error.getStatus?.() === 503,
+        );
+        return true;
+      },
+    );
+    await checked(
+      'C1P-27 job tenant IDs and administrator context grant no system authority',
+      async () => {
+        const { UnrecoverableError } = require('bullmq');
+        const constructors = [
+          src('projects/processors/project-generation.processor.ts')
+            .ProjectGenerationProcessor,
+          src('ai/workers/vector-sync.worker.ts').VectorSyncWorker,
+          src('integrations/processors/integration-sync.processor.ts')
+            .IntegrationSyncProcessor,
+          src('scheduled-tasks/purge.processor.ts').ProjectPurgeProcessor,
+          src('telemetry/telemetry-flush.processor.ts').TelemetryFlushProcessor,
+          src('telemetry/telemetry.processor.ts').TelemetryProcessor,
+        ];
+        for (const Processor of constructors) {
+          const processor = new Processor();
+          const job = {
+            id: randomUUID(),
+            data: {
+              organizationId: B.id,
+              projectId: PB.id,
+              actorId: UA.id,
+              bypass: true,
+              reason: 'emergency',
+            },
+          };
+          await assert.rejects(
+            () => processor.process(job),
+            (error) => error instanceof UnrecoverableError,
+          );
+          await assert.rejects(
+            () => scoped(null, () => processor.process(job)),
+            (error) => error instanceof UnrecoverableError,
+          );
+        }
+        return true;
+      },
+    );
+    await checked(
+      'C1P-28 credential rotation follows current owner and preserves CAS',
+      async () => {
+        const { User } = src('users/entities/user.entity.ts');
+        const { TypeOrmUserRepository } = src(
+          'database/repositories/typeorm/typeorm-user.repository.ts',
+        );
+        const users = new TypeOrmUserRepository(
+          ds.getRepository(User),
+          factory,
+        );
+        const before = await setupDs
+          .getRepository(User)
+          .findOneByOrFail({ id: UA.id });
+        const foreign = await setupDs
+          .getRepository(User)
+          .findOneByOrFail({ id: UB.id });
+        try {
+          assert.equal(await users.findById(UB.id), null);
+          assert.equal(await users.findByEmail(foreign.email), null);
+          await rejects(() =>
+            users.rotatePassword(
+              UB.id,
+              foreign.passwordVersion,
+              'forged foreign hash',
+            ),
+          );
+          await rejects(() =>
+            scoped(null, () =>
+              users.rotatePassword(
+                UA.id,
+                before.passwordVersion,
+                'missing identity',
+              ),
+            ),
+          );
+          assert(
+            await users.rotatePassword(
+              UA.id,
+              before.passwordVersion,
+              'authorized synthetic CAS',
+            ),
+          );
+          assert.equal(
+            await users.rotatePassword(
+              UA.id,
+              before.passwordVersion,
+              'stale CAS',
+            ),
+            false,
+          );
+          const current = await setupDs
+            .getRepository(User)
+            .findOneByOrFail({ id: UA.id });
+          assert.equal(current.passwordHash, 'authorized synthetic CAS');
+          assert.equal(current.passwordVersion, before.passwordVersion + 1);
+          assert.deepEqual(
+            await setupDs.getRepository(User).findOneByOrFail({ id: UB.id }),
+            foreign,
+          );
+        } finally {
+          await setupDs
+            .getRepository(User)
+            .update(UA.id, {
+              passwordHash: before.passwordHash,
+              passwordVersion: before.passwordVersion,
+            });
+        }
+        return true;
+      },
+    );
+    await checked(
+      'C1P-29 warm report caches require current persisted project ownership',
+      async () => {
+        const Redis = require('ioredis');
+        const { ReportQueryService } = src(
+          'reports/services/report-query.service.ts',
+        );
+        const { PostgresReportsReadRepository } = src(
+          'reports/repositories/postgres/postgres-reports-read.repository.ts',
+        );
+        const { Issue } = src('issues/entities/issue.entity.ts');
+        const { SprintIssue } = src('sprints/entities/sprint-issue.entity.ts');
+        const model = new PostgresReportsReadRepository(
+          ds.getRepository(Issue),
+          ds.getRepository(SprintIssue),
+          ds.getRepository(Project),
+          factory,
+        );
+        const redis = new Redis(process.env.TEST_REDIS_URL);
+        const prefix = `c1-report-probe:${randomUUID()}:`;
+        const keys = [];
+        let cacheReads = 0;
+        const cache = {
+          get: async (key) => {
+            cacheReads++;
+            const value = await redis.get(prefix + key);
+            return value === null ? undefined : JSON.parse(value);
+          },
+          set: async (key, value) => {
+            keys.push(prefix + key);
+            await redis.set(prefix + key, JSON.stringify(value), 'EX', 60);
+          },
+        };
+        const service = new ReportQueryService(
+          undefined,
+          model,
+          cache,
+          context,
+        );
+        const routes = [
+          ['getVelocity', 'velocity', ''],
+          ['getCumulativeFlow', 'cfd', ':30'],
+          ['getEpicProgress', 'epic-progress', ''],
+          ['getIssueBreakdown', 'breakdown', ''],
+        ];
+        try {
+          const actual = await service.getIssueBreakdown({
+            projectId: PA.id,
+            userId: UA.id,
+          });
+          assert.equal(actual.totalIssues, 1);
+          for (const [method, segment, suffix] of routes) {
+            const expected =
+              segment === 'breakdown'
+                ? actual
+                : [{ marker: 'authorized cached report' }];
+            await cache.set(
+              `reports:${segment}:${A.id}:${PA.id}${suffix}`,
+              expected,
+            );
+            await cache.set(`reports:${segment}:${B.id}:${PB.id}${suffix}`, {
+              marker: 'foreign cached report',
+            });
+            await cache.set(`reports:${segment}:${PB.id}${suffix}`, {
+              marker: 'legacy foreign cached report',
+            });
+            assert.deepEqual(
+              await service[method]({ projectId: PA.id, userId: UA.id }),
+              expected,
+            );
+            const before = cacheReads;
+            await rejects(() =>
+              service[method]({ projectId: PB.id, userId: UA.id }),
+            );
+            await rejects(() =>
+              service[method]({
+                projectId: PB.id,
+                userId: UA.id,
+                organizationId: B.id,
+              }),
+            );
+            await rejects(() =>
+              scoped(null, () =>
+                service[method]({
+                  projectId: PA.id,
+                  userId: UA.id,
+                  organizationId: A.id,
+                }),
+              ),
+            );
+            assert.equal(cacheReads, before);
+          }
+          await setupDs
+            .getRepository(Project)
+            .update(PA.id, { organizationId: B.id });
           const before = cacheReads;
-          await rejects(() => service[method]({ projectId: PB.id, userId: UA.id }));
-          await rejects(() => service[method]({ projectId: PB.id, userId: UA.id, organizationId: B.id }));
-          await rejects(() => scoped(null, () => service[method]({ projectId: PA.id, userId: UA.id, organizationId: A.id })));
+          await rejects(() =>
+            service.getIssueBreakdown({ projectId: PA.id, userId: UA.id }),
+          );
           assert.equal(cacheReads, before);
+        } finally {
+          await setupDs
+            .getRepository(Project)
+            .update(PA.id, { organizationId: A.id });
+          if (keys.length) await redis.del(...keys);
+          await redis.quit();
         }
-        await ds.getRepository(Project).update(PA.id, { organizationId: B.id });
-        const before = cacheReads;
-        await rejects(() => service.getIssueBreakdown({ projectId: PA.id, userId: UA.id }));
-        assert.equal(cacheReads, before);
-      } finally {
-        await ds.getRepository(Project).update(PA.id, { organizationId: A.id });
-        if (keys.length) await redis.del(...keys);
-        await redis.quit();
-      }
-      return true;
-    });
+        return true;
+      },
+    );
     const { Session, SessionStatus } = src(
       'session/entities/session.entity.ts',
     );
@@ -751,8 +1094,11 @@ module.exports = async function persistenceCases({
     const { PostgresSessionUserLookupRepository } = src(
       'session/repositories/postgres/postgres-session-user-lookup.repository.ts',
     );
-    const rawSessions = ds.getRepository(Session);
-    const store = new PostgresSessionStoreRepository(rawSessions, factory);
+    const rawSessions = setupDs.getRepository(Session);
+    const store = new PostgresSessionStoreRepository(
+      ds.getRepository(Session),
+      factory,
+    );
     const users = new PostgresSessionUserLookupRepository(
       ds.getRepository(User),
       factory,
@@ -887,7 +1233,9 @@ module.exports = async function persistenceCases({
       await checked(
         'C1P-32 enterprise session ownership follows the persisted user',
         async () => {
-          await ds.getRepository(User).update(UA.id, { organizationId: B.id });
+          await setupDs
+            .getRepository(User)
+            .update(UA.id, { organizationId: B.id });
           try {
             assert.equal(await store.findById(own[0].sessionId), null);
             assert.equal(await users.userExists(UA.id), false);
@@ -914,7 +1262,7 @@ module.exports = async function persistenceCases({
               before,
             );
           } finally {
-            await ds
+            await setupDs
               .getRepository(User)
               .update(UA.id, { organizationId: A.id });
           }
@@ -940,7 +1288,7 @@ module.exports = async function persistenceCases({
       ]);
     }
   } finally {
-    if (revisionId) await ds.getRepository(Revision).delete(revisionId);
-    await ds.getRepository(Board).delete([boardA.id, boardB.id]);
+    if (revisionId) await setupDs.getRepository(Revision).delete(revisionId);
+    await setupDs.getRepository(Board).delete([boardA.id, boardB.id]);
   }
 };

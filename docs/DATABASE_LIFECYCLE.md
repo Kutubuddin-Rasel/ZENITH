@@ -38,7 +38,7 @@ fields before connection without echoing their contents. It composes the shared
 factory's options with replication removed before DataSource construction:
 migrations use one explicit target, never master/slave overrides or ambient
 `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` fallback. Those ambient
-variables are not deleted. Runtime production replication is unchanged. Shared
+variables are not deleted. Runtime queries currently use the primary pool so policy checks and protected statements share one connection. Replica/pooler behavior is not locally qualified. Shared
 numeric/boolean validation remains active, including rejection of malformed
 replication port settings even though the CLI never opens replica pools.
 Run/show/revert/generate all use this entry; migration:create is file-only.
@@ -51,8 +51,7 @@ entity discovery. Discovery does not depend on AppModule initialization.
 ## Baseline and supported states
 
 `PreDeploymentBaseline1791072000000` is one frozen SQL baseline. Supported states
-are an empty database and this baseline-applied database. There is no meaningful
-data-transforming forward migration or fictional legacy upgrade. The complete
+are an empty database, the E1 baseline-applied database, and the C2 policy-applied database. C2 adds a forward policy migration without transforming existing tenant rows. There is no fictional legacy upgrade. The complete
 14-file disposition, evidence and rationale are in
 [the E1 design record](plans/2026-10-04-e1-schema-lifecycle.md).
 
@@ -94,9 +93,9 @@ Redis is an A3 whole-app E2E dependency, not a migration dependency. From
 set the five explicit target fields without logging credentials:
 
 ```sh
-npm run migration:show  # one pending baseline
-npm run migration:run   # one applied baseline, exit 0
-npm run migration:show  # one applied baseline
+npm run migration:show  # baseline and C2 pending on an empty database
+npm run migration:run   # both migrations applied atomically, exit 0
+npm run migration:show  # both applied
 ```
 
 The official CLI creates the ledger. Never manually precreate application schema,
@@ -148,9 +147,9 @@ and preserves schema/data/ledger. Applied-state recovery uses a reviewed forward
 repair or a tested backup restored into a **new** empty database:
 
 ```sh
-pg_dump --format=custom --no-owner --no-privileges --dbname="$SOURCE_FIXTURE_URL" \
+pg_dump --format=custom --dbname="$SOURCE_FIXTURE_URL" \
   --file=synthetic.dump
-pg_restore --exit-on-error --no-owner --no-privileges \
+pg_restore --exit-on-error \
   --dbname="$NEW_RESTORE_FIXTURE_URL" synthetic.dump
 ```
 
@@ -160,3 +159,19 @@ catalog, ledger, relationships and application admission. Synthetic evidence doe
 not certify production backup operations. Dispose only owned fixtures and retain
 evidence. P0-E1 requires a separate independent candidate review before merge or
 VERIFIED status.
+
+## C2 role and policy lifecycle
+
+C2 installs `TenantRowLevelSecurity1791504000000` through the same explicit owner CLI and `all` transaction mode. E1's baseline remains unchanged. The 84-table catalog has 79 protected/mixed tables with four command policies each, four explicitly shared application tables, and the read-only runtime migration ledger. The migration adds only missing fixed reference roles, permissions/junctions and templates, preserving existing catalog and tenant rows. Applied C2 `down()` refuses; use a reviewed forward repair or restore to a new database.
+
+API/worker configuration requires `DATABASE_RUNTIME_USER` and `DATABASE_RUNTIME_PASS`; neither falls back to `DATABASE_USER`/`DATABASE_PASS`. The latter identify the separate migration owner. Runtime initialization rejects unsafe role attributes, memberships, application object/database ownership, CREATE/TEMP privileges, and absent/incomplete protected-table policies. Configure role grants explicitly after migration, before starting ordinary connections. The executable synthetic contract is `backend/test/harness/tenant-role.cjs`: schema USAGE, application DML, SELECT only on permissions and ledger, no sequence privilege, and EXECUTE on exactly the sixteen private helpers. No runtime schema CREATE, TRUNCATE, policy DDL or administrative role membership.
+
+The runtime role is non-owner/NOSUPERUSER/NOBYPASSRLS/NOINHERIT. The schema owner is separate NOSUPERUSER/NOBYPASSRLS after extension setup. Fresh local E1 fixtures temporarily grant extension installation authority to the schema owner for pgvector; that bootstrap is not ordinary API authority. Production extension installation and grants need their own reviewed deployment runbook.
+
+Seventy protected tables FORCE RLS. Nine tables use NO FORCE because twelve narrowly constrained SECURITY DEFINER functions must inspect current parent/auth relationships without recursive policy evaluation: users, api_keys, attachments, project_templates, roles, issues, workflows, releases, ip_access_rules. The owner can bypass its own nine tables, so its credentials must remain outside runtime. Helpers have fixed `pg_catalog` search_path, qualified tables, no PUBLIC EXECUTE, no arbitrary SQL, and exact row/parent selectors; the shared-template helper permits only a +1 usage counter on an existing fixed template. The ordinary non-owner runtime is enforced on all 79 tables regardless of FORCE.
+
+Every runtime statement uses a transaction on its actual QueryRunner connection with parameterized `set_config(..., true)` for trusted CLS tenant and transaction ID. Explicit/nested transactions retain identity; automatic queries create/commit their own boundary. Checks before and after statements reject changed/expired trusted identity and changed tenant/auth settings. Streams retain transaction ownership until consumption/close and release rolls back incomplete work. Pre-tenant authentication uses named exact selectors and fresh registration IDs, never an unrestricted auth role or an override of a bound tenant.
+
+Custom PostgreSQL GUCs are not unforgeable identity. The actual arbitrary-SQL/shared-role experiment can set tenant B and read B. C2 protects ordinary trusted application operations against omitted/replaced SQL tenant predicates and detects a setting replacement in a legitimate request. It does not protect against arbitrary SQL injection or stolen shared DB credentials. C1 authorization and ownership checks remain mandatory.
+
+Backup/restore must preserve object ownership, helper ownership and ACLs, or recreate and independently verify the exact approved topology before use. The example above therefore preserves owners and grants; destination roles must exist. C2's local rehearsal uses fixture-only backup authority, restores to a new database, verifies 289 rows, 316 policies, sixteen functions and sequence/ledger equality, then executes all 79 A/B visibility checks as the app role. PostgreSQL normalizes two existing CHECK array casts; permitted status/severity sets and invalid-value refusal are separately tested. Managed poolers, TLS, failover, deployment credentials, remote CI and production recovery are not certified here.

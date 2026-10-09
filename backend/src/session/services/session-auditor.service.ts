@@ -1,10 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { AuditService } from '../../audit/services/audit.service';
 import {
   AuditEventType,
   AuditSeverity,
 } from '../../audit/entities/audit-log.entity';
-import { SYSTEM_TENANT_ID } from '../../audit/audit.constants';
+import {
+  TENANT_CONTEXT_READER_TOKEN,
+  type ITenantContextReader,
+} from '../../core/tenant';
 import {
   ISessionAuditor,
   SessionCreatedAudit,
@@ -16,18 +19,28 @@ import {
 /**
  * {@link ISessionAuditor} adapter — wraps `AuditService` behind intent-named
  * methods, keeping the audit concretion (event types, severities,
- * SYSTEM_TENANT_ID) out of the application services. Payloads preserved
- * verbatim from the legacy SessionService.
+ * organization ownership) out of application services.
  */
 @Injectable()
 export class SessionAuditorService extends ISessionAuditor {
-  constructor(private readonly auditService: AuditService) {
+  constructor(
+    private readonly auditService: AuditService,
+    @Inject(TENANT_CONTEXT_READER_TOKEN)
+    private readonly reader: ITenantContextReader,
+  ) {
     super();
+  }
+
+  private organizationId(): string {
+    const tenant = this.reader.getTenantId();
+    if (!tenant || this.reader.isBypassEnabled())
+      throw new ForbiddenException('Tenant session audit required');
+    return tenant;
   }
 
   async sessionCreated(event: SessionCreatedAudit): Promise<void> {
     await this.auditService.log({
-      organizationId: event.organizationId || SYSTEM_TENANT_ID,
+      organizationId: this.organizationId(),
       eventType: AuditEventType.SESSION_CREATED,
       severity: AuditSeverity.LOW,
       description: 'User session created',
@@ -45,7 +58,7 @@ export class SessionAuditorService extends ISessionAuditor {
 
   async sessionTerminated(event: SessionTerminatedAudit): Promise<void> {
     await this.auditService.log({
-      organizationId: SYSTEM_TENANT_ID,
+      organizationId: this.organizationId(),
       eventType: AuditEventType.SESSION_TERMINATED,
       severity: AuditSeverity.MEDIUM,
       description: 'User session terminated',
@@ -62,7 +75,7 @@ export class SessionAuditorService extends ISessionAuditor {
 
   async suspiciousActivity(event: SuspiciousActivityAudit): Promise<void> {
     await this.auditService.log({
-      organizationId: SYSTEM_TENANT_ID,
+      organizationId: this.organizationId(),
       eventType: AuditEventType.SUSPICIOUS_ACTIVITY,
       severity: AuditSeverity.HIGH,
       description: 'Suspicious session activity detected',
@@ -82,7 +95,7 @@ export class SessionAuditorService extends ISessionAuditor {
 
   async sessionLocked(event: SessionLockedAudit): Promise<void> {
     await this.auditService.log({
-      organizationId: SYSTEM_TENANT_ID,
+      organizationId: this.organizationId(),
       eventType: AuditEventType.SESSION_LOCKED,
       severity: AuditSeverity.HIGH,
       description: 'Session locked due to suspicious activity',

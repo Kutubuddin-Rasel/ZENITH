@@ -1,3 +1,4 @@
+import { withAuthScope } from '../../../database/tenant-auth-scope';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
@@ -22,15 +23,30 @@ export class PostgresUserSessionRepository implements UserSessionRepository {
   }
 
   save(session: UserSession): Promise<UserSession> {
-    return this.repo.save(session);
+    return withAuthScope(
+      this.repo.manager,
+      'user-id',
+      session.userId,
+      (manager) => manager.getRepository(UserSession).save(session),
+    );
   }
 
   async touchByTokenHash(tokenHash: string, lastUsedAt: Date): Promise<void> {
-    await this.repo.update({ tokenHash }, { lastUsedAt });
+    await withAuthScope(
+      this.repo.manager,
+      'session-token',
+      tokenHash,
+      (manager) =>
+        manager
+          .getRepository(UserSession)
+          .update({ tokenHash }, { lastUsedAt }),
+    );
   }
 
   findById(id: string): Promise<UserSession | null> {
-    return this.repo.findOne({ where: { id } });
+    return withAuthScope(this.repo.manager, 'session-id', id, (manager) =>
+      manager.getRepository(UserSession).findOne({ where: { id } }),
+    );
   }
 
   async rotateTokenHash(
@@ -40,38 +56,60 @@ export class PostgresUserSessionRepository implements UserSessionRepository {
     nextHash: string,
     expiresAt: Date,
   ): Promise<boolean> {
-    const result = await this.repo.update(
-      { id, userId, tokenHash: previousHash },
-      { tokenHash: nextHash, expiresAt, lastUsedAt: new Date() },
+    const result = await withAuthScope(
+      this.repo.manager,
+      'user-id',
+      userId,
+      (manager) =>
+        manager
+          .getRepository(UserSession)
+          .update(
+            { id, userId, tokenHash: previousHash },
+            { tokenHash: nextHash, expiresAt, lastUsedAt: new Date() },
+          ),
     );
     return result.affected === 1;
   }
 
   findByTokenHash(tokenHash: string): Promise<UserSession | null> {
-    return this.repo.findOne({ where: { tokenHash } });
+    return withAuthScope(
+      this.repo.manager,
+      'session-token',
+      tokenHash,
+      (manager) =>
+        manager.getRepository(UserSession).findOne({ where: { tokenHash } }),
+    );
   }
 
   listForUserWithDeviceInfo(userId: string): Promise<UserSession[]> {
-    return this.repo.find({
-      where: { userId },
-      order: { lastUsedAt: 'DESC' },
-      select: [
-        'id',
-        'deviceType',
-        'browser',
-        'os',
-        'ipAddress',
-        'location',
-        'createdAt',
-        'lastUsedAt',
-        'tokenHash',
-        'expiresAt',
-      ],
-    });
+    return withAuthScope(this.repo.manager, 'user-id', userId, (manager) =>
+      manager.getRepository(UserSession).find({
+        where: { userId },
+        order: { lastUsedAt: 'DESC' },
+        select: [
+          'id',
+          'deviceType',
+          'browser',
+          'os',
+          'ipAddress',
+          'location',
+          'createdAt',
+          'lastUsedAt',
+          'tokenHash',
+          'expiresAt',
+        ],
+      }),
+    );
   }
 
   async deleteByIdForUser(sessionId: string, userId: string): Promise<number> {
-    const result = await this.repo.delete({ id: sessionId, userId });
+    const result = await withAuthScope(
+      this.repo.manager,
+      'user-id',
+      userId,
+      (manager) =>
+        manager.getRepository(UserSession).delete({ id: sessionId, userId }),
+    );
     return result.affected ?? 0;
   }
 
@@ -79,12 +117,25 @@ export class PostgresUserSessionRepository implements UserSessionRepository {
     userId: string,
     exceptId: string,
   ): Promise<number> {
-    const result = await this.repo.delete({ userId, id: Not(exceptId) });
+    const result = await withAuthScope(
+      this.repo.manager,
+      'user-id',
+      userId,
+      (manager) =>
+        manager
+          .getRepository(UserSession)
+          .delete({ userId, id: Not(exceptId) }),
+    );
     return result.affected ?? 0;
   }
 
   async deleteAllForUser(userId: string): Promise<number> {
-    const result = await this.repo.delete({ userId });
+    const result = await withAuthScope(
+      this.repo.manager,
+      'user-id',
+      userId,
+      (manager) => manager.getRepository(UserSession).delete({ userId }),
+    );
     return result.affected ?? 0;
   }
 
@@ -98,6 +149,8 @@ export class PostgresUserSessionRepository implements UserSessionRepository {
   }
 
   countForUser(userId: string): Promise<number> {
-    return this.repo.count({ where: { userId } });
+    return withAuthScope(this.repo.manager, 'user-id', userId, (manager) =>
+      manager.getRepository(UserSession).count({ where: { userId } }),
+    );
   }
 }

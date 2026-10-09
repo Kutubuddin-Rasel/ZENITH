@@ -15,6 +15,9 @@ import { PasswordService } from '../../src/auth/services/password.service';
 import { fixtureUrl, requirePostgres, requireRedis } from './dependencies';
 import { ClsService } from 'nestjs-cls';
 import { TenantContext } from '../../src/core/tenant/tenant-context.service';
+import { TenantDataSource } from '../../src/database/tenant-data-source';
+import { AuthUserRepository } from '../../src/auth/repositories/abstract/auth-user.repository.abstract';
+import { OnboardingService } from '../../src/onboarding/services/onboarding.service';
 
 /** Trusted fixture setup only; transport assertions still use the actual global guards. */
 export async function withTenantScope<T>(
@@ -22,12 +25,9 @@ export async function withTenantScope<T>(
   identity: User,
   work: () => Promise<T>,
 ): Promise<T> {
-  const persisted = await app
-    .get(DataSource)
-    .getRepository(User)
-    .findOneByOrFail({ id: identity.id });
+  const persisted = await app.get(AuthUserRepository).findById(identity.id);
   if (
-    !persisted.organizationId ||
+    !persisted?.organizationId ||
     persisted.organizationId !== identity.organizationId
   )
     throw new Error('Fixture identity has no matching persisted tenant');
@@ -51,8 +51,8 @@ export async function denyFixtureSelect<T>(
   const application = fixtureUrl('TEST_DATABASE_URL');
   const setup = new URL(process.env.ZENITH_TEST_SETUP_DATABASE_URL || '');
   if (
-    application.username !== 'zenith_c1_app' ||
-    setup.username !== 'zenith_fixture' ||
+    application.username !== 'zenith_c2_app' ||
+    setup.username !== 'zenith_c2_owner' ||
     setup.hostname !== application.hostname ||
     setup.port !== application.port ||
     setup.pathname !== application.pathname ||
@@ -68,11 +68,11 @@ export async function denyFixtureSelect<T>(
   });
   await db.initialize();
   try {
-    await db.query(`REVOKE SELECT ON "${table}" FROM zenith_c1_app`);
+    await db.query(`REVOKE SELECT ON "${table}" FROM zenith_c2_app`);
     try {
       return await work();
     } finally {
-      await db.query(`GRANT SELECT ON "${table}" TO zenith_c1_app`);
+      await db.query(`GRANT SELECT ON "${table}" TO zenith_c2_app`);
     }
   } finally {
     await db.destroy();
@@ -93,8 +93,8 @@ export async function createApplication(
   Object.assign(process.env, {
     DATABASE_HOST: database.hostname,
     DATABASE_PORT: database.port || '5432',
-    DATABASE_USER: decodeURIComponent(database.username),
-    DATABASE_PASS: decodeURIComponent(database.password),
+    DATABASE_RUNTIME_USER: decodeURIComponent(database.username),
+    DATABASE_RUNTIME_PASS: decodeURIComponent(database.password),
     DATABASE_NAME: database.pathname.slice(1),
     REDIS_HOST: redis.hostname,
     REDIS_PORT: redis.port || '6379',
@@ -110,13 +110,7 @@ export async function createApplication(
   const { autoLoadEntities: _auto, ...options } = createDatabaseConfig(
     new ConfigService(),
   );
-  const db = new DataSource({
-    ...options,
-    entities: [join(__dirname, '../../src/**/*.entity.ts')],
-    synchronize: false,
-    migrationsRun: false,
-    dropSchema: false,
-  } as DataSourceOptions);
+  let db: TenantDataSource | undefined;
   let app: NestExpressApplication | undefined;
   let adapter: RedisIoAdapter | undefined;
   try {
@@ -124,7 +118,22 @@ export async function createApplication(
       // Actual PostgreSQL DataSource, not a fake repository or security control.
       // Runtime test default synchronize is forbidden; schema is migration-owned.
       .overrideProvider(DataSource)
-      .useFactory({ factory: () => db.initialize() })
+      .useFactory({
+        inject: [ClsService],
+        factory: async (cls: ClsService) => {
+          db = new TenantDataSource(
+            {
+              ...options,
+              entities: [join(__dirname, '../../src/**/*.entity.ts')],
+              synchronize: false,
+              migrationsRun: false,
+              dropSchema: false,
+            } as DataSourceOptions,
+            new TenantContext(cls),
+          );
+          return db.initialize();
+        },
+      })
       .compile();
     app = module.createNestApplication<NestExpressApplication>();
     configureApplication(app);
@@ -140,7 +149,7 @@ export async function createApplication(
       await app?.close();
       if (!app && adapter) await adapter.close();
     } finally {
-      if (db.isInitialized) await db.destroy();
+      if (db?.isInitialized) await db.destroy();
     }
     throw error;
   }
@@ -150,21 +159,26 @@ export async function seedIdentity(
   app: NestExpressApplication,
   isSuperAdmin = false,
 ) {
-  const db = app.get(DataSource);
-  const organization = await db
-    .getRepository(Organization)
-    .save({ name: `Synthetic A3 ${randomUUID()}` });
   const password = 'Synthetic-A3-only-password-42!';
-  const user = await db.getRepository(User).save({
-    email: `a3-${randomUUID()}@example.invalid`,
-    name: 'Synthetic A3',
-    passwordHash: await app.get(PasswordService).hash(password),
-    organizationId: organization.id,
-    isSuperAdmin,
-    isActive: true,
-    emailVerified: true,
-    passwordVersion: 3,
-  });
+  const user = await app.get(AuthUserRepository).provisionRegistration(
+    {
+      email: `a3-${randomUUID()}@example.invalid`,
+      name: 'Synthetic A3',
+      passwordHash: await app.get(PasswordService).hash(password),
+      isSuperAdmin,
+      isActive: true,
+      emailVerified: true,
+      passwordVersion: 3,
+    },
+    app.get(OnboardingService).createInitialProgress(),
+    `Synthetic A3 ${randomUUID()}`,
+  );
+  const organization = await withTenantScope(app, user, () =>
+    app
+      .get(DataSource)
+      .getRepository(Organization)
+      .findOneByOrFail({ id: user.organizationId }),
+  );
   return { user, organization, password };
 }
 

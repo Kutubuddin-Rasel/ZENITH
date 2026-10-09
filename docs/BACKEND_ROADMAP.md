@@ -18,6 +18,52 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### P0-C2 implementation (2026-10-09)
+
+**P0-C2 DONE/BLOCKED — INDEPENDENT REVIEW PENDING.** Owner handoff authorizes bounded
+pre-deployment separated roles, trusted transaction-local scope and real RLS.
+Local main fast-forwarded to C1 documentation HEAD `f22ce00`; C2 branch is
+`codex/p0-c2-database-tenant-enforcement`. C1 remains DONE/BLOCKED, independently
+accepted. No push, deployment, SYSTEM restoration or VERIFIED claim.
+
+Forward `TenantRowLevelSecurity1791504000000` protects all 79 tenant-owned/mixed
+physical tables among 84 total, with 316 actual command policies, 70 FORCE and
+nine narrow owner-helper exceptions. Runtime requires separate credentials,
+uses its actual pooled QueryRunner/transaction and rejects unsafe role privileges
+or absent/incomplete policies. Owned actual PG17 catalog proves non-owner app
+NOSUPERUSER/NOBYPASSRLS, zero memberships, exact table/function grants.
+
+Local gates pass: lint (zero errors/five inherited warnings), build, both typechecks,
+discovery, UNIT **135 suites/894 tests** retaining all **882** prior instances,
+composition **2/7**, full RLS-enabled INT **7/130** retaining all **115** C1 identities,
+SEC **89 groups/3,693 SQL records**, three complete native repetitions **279/279**
+and three physical-pool repetitions **45/45**. Affected whole-App HTTP/WS/security
+E2E **78/78**; broader suite **83/85**, only unchanged D1/D2. Official fresh fixture
+launcher applies E1+C2, grants separated roles, passes composition/full INT and
+tears down naturally. Fixture corrections pin copied tsconfig and explicitly
+trusted synthetic IPv4 proxy. No assertion weakened to obtain these results.
+
+MIG passes empty baseline upgrade, populated all-table upgrade, exact ledger,
+discovery/no-op, deliberate mid-migration fault/complete rollback parity, forward
+rerun, preservation of all 162 original rows/constraints, actual pg_dump/restore,
+all 79 restored app-role A/B reads and restored no-op. Final 289 rows include only
+missing fixed catalogs/ledger additions. Two PostgreSQL-normalized existing CHECK
+casts retain every allowed value and reject invalid values; no constraint removal.
+
+[Full A–Z candidate record](plans/2026-10-09-c2-acceptance.md) links role/catalog,
+complete 84-table policy/caller matrix, direct SQL, exact command/exits/PIDs,
+source hashes and failed iterations. One fresh independent reviewer must still
+inspect exact candidate and all 27 owner categories. One late unit-test filename
+scope declaration is disclosed for reviewer disposition. No self-certification.
+
+Arbitrary SQL with shared runtime credentials can self-assert tenant B and read B;
+actual experiment is recorded. The approved claim covers trusted ordinary operations
+with omitted/replaced predicates and request setting replacement refusal, not
+unforgeable identity or arbitrary-SQL/stolen-credential resistance. D-24, pending
+D-19 operational authority/retention policy, production topology/TLS/pooler/failover/
+credentials/rollout, remote CI and unchanged D1/D2 remain open. No C3 started.
+Historical C1 entries below describe their earlier date.
+
 ### P0-C1 implementation (2026-10-09)
 
 **P0-C1 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.** Corrected executable

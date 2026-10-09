@@ -1,3 +1,4 @@
+import { withAuthScope } from '../../../database/tenant-auth-scope';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -18,11 +19,17 @@ export class PostgresTwoFactorAuthRepository implements TwoFactorAuthRepository 
   ) {}
 
   findByUserId(userId: string): Promise<TwoFactorAuth | null> {
-    return this.repo.findOne({ where: { userId } });
+    return withAuthScope(this.repo.manager, 'user-id', userId, (manager) =>
+      manager.getRepository(TwoFactorAuth).findOne({ where: { userId } }),
+    );
   }
 
   findEnabledByUserId(userId: string): Promise<TwoFactorAuth | null> {
-    return this.repo.findOne({ where: { userId, isEnabled: true } });
+    return withAuthScope(this.repo.manager, 'user-id', userId, (manager) =>
+      manager
+        .getRepository(TwoFactorAuth)
+        .findOne({ where: { userId, isEnabled: true } }),
+    );
   }
 
   create(seed: Partial<TwoFactorAuth>): TwoFactorAuth {
@@ -30,10 +37,14 @@ export class PostgresTwoFactorAuthRepository implements TwoFactorAuthRepository 
   }
 
   save(tfa: TwoFactorAuth): Promise<TwoFactorAuth> {
-    return this.repo.save(tfa);
+    return withAuthScope(this.repo.manager, 'user-id', tfa.userId, (manager) =>
+      manager.getRepository(TwoFactorAuth).save(tfa),
+    );
   }
 
   async remove(tfa: TwoFactorAuth): Promise<void> {
-    await this.repo.remove(tfa);
+    await withAuthScope(this.repo.manager, 'user-id', tfa.userId, (manager) =>
+      manager.getRepository(TwoFactorAuth).remove(tfa),
+    );
   }
 }

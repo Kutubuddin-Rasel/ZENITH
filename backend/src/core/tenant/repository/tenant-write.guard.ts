@@ -91,6 +91,19 @@ export class TenantWriteGuard {
           ]),
         ),
       );
+      if (
+        !persisted &&
+        metadata.primaryColumns.length === 1 &&
+        metadata.primaryColumns[0].isGenerated &&
+        metadata.columns.some(
+          (column) =>
+            !column.isNullable &&
+            !column.isGenerated &&
+            column.default === undefined &&
+            column.getEntityValue(input) === undefined,
+        )
+      )
+        throw new ForbiddenException('Persisted mutation identity unavailable');
       if (persisted) {
         const owned = await repository
           .createQueryBuilder('_owner')
@@ -216,13 +229,14 @@ export class TenantWriteGuard {
       const parentKey = column.referencedColumn?.propertyName;
       if (!parentKey)
         throw new ForbiddenException('Unresolved parent ownership');
-      const found = await parent
+      const parentQuery = parent
         .createQueryBuilder('_parent')
         .withDeleted()
         .where({ [parentKey]: id })
-        .andWhere(ownershipPredicate(parent.metadata, '_parent', tenantId))
-        .setLock('pessimistic_write')
-        .getOne();
+        .andWhere(ownershipPredicate(parent.metadata, '_parent', tenantId));
+      if (parent.metadata.tableName !== 'roles')
+        parentQuery.setLock('pessimistic_write');
+      const found = await parentQuery.getOne();
       if (!found)
         throw new ForbiddenException('Foreign or missing parent denied');
       if (
@@ -239,12 +253,13 @@ export class TenantWriteGuard {
       const id = value[edge.property];
       if (id == null) continue;
       const parent = repository.manager.getRepository(edge.parent.target);
-      const found = await parent
+      const scalarQuery = parent
         .createQueryBuilder('_scalar')
         .where({ id })
-        .andWhere(ownershipPredicate(edge.parent, '_scalar', tenantId))
-        .setLock('pessimistic_write')
-        .getOne();
+        .andWhere(ownershipPredicate(edge.parent, '_scalar', tenantId));
+      if (parent.metadata.tableName !== 'roles')
+        scalarQuery.setLock('pessimistic_write');
+      const found = await scalarQuery.getOne();
       if (!found)
         throw new ForbiddenException('Foreign or missing scalar parent denied');
       if (

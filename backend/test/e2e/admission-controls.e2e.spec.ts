@@ -1,3 +1,4 @@
+import { setupDatabase, closeSetupDatabase } from '../harness/setup-database';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
@@ -46,7 +47,7 @@ describe('Whole application browser and API-key admission', () => {
   beforeAll(async () => {
     app = await createApplication();
     await app.listen(0, '127.0.0.1');
-    db = app.get(DataSource);
+    db = await setupDatabase(app);
     identity = await seedIdentity(app);
     project = await db.getRepository(Project).save({
       name: randomUUID(),
@@ -66,6 +67,7 @@ describe('Whole application browser and API-key admission', () => {
   });
   afterAll(async () => {
     console.log(JSON.stringify({ admissionMatrix: matrix }));
+    await closeSetupDatabase(app);
     await app?.close();
   });
   const http = () => request(app.getHttpServer() as App);
@@ -423,110 +425,111 @@ describe('Whole application browser and API-key admission', () => {
     expect(ordinary.status).toBe(403);
     expect(foreignResponse.status).toBe(403);
   });
-  it('valid emergency state expires, cannot cross tenant, and removal is authoritative immediately', async () => {
-    const repo = db.getRepository(IPAccessRule);
-    const rule = await repo.save({
-      name: 'Synthetic emergency',
-      ruleType: AccessRuleType.WHITELIST,
-      ipType: IPType.SINGLE,
-      ipAddress: '203.0.113.91',
-      organizationId: identity.organization.id,
-      createdBy: identity.user.id,
-      isEmergency: true,
-      emergencyReason: 'Synthetic bounded test',
-      expiresAt: new Date(Date.now() + 60000),
-      isActive: true,
-      status: AccessRuleStatus.ACTIVE,
-      requiresApproval: false,
-    });
-    await withTenantScope(app, identity.user, () =>
+  it('valid emergency state expires, cannot cross tenant, and removal is authoritative immediately', async () =>
+    withTenantScope(app, identity.user, async () => {
+      const repo = db.getRepository(IPAccessRule);
+      const rule = await repo.save({
+        name: 'Synthetic emergency',
+        ruleType: AccessRuleType.WHITELIST,
+        ipType: IPType.SINGLE,
+        ipAddress: '203.0.113.91',
+        organizationId: identity.organization.id,
+        createdBy: identity.user.id,
+        isEmergency: true,
+        emergencyReason: 'Synthetic bounded test',
+        expiresAt: new Date(Date.now() + 60000),
+        isActive: true,
+        status: AccessRuleStatus.ACTIVE,
+        requiresApproval: false,
+      });
+      await withTenantScope(app, identity.user, () =>
+        expect(
+          app
+            .get(IAccessRuleCommand)
+            .update(
+              rule.id,
+              { isActive: true },
+              { organizationId: randomUUID(), isSuperAdmin: false },
+            ),
+        ).rejects.toThrow('another organization'),
+      );
+      const checker = app.get(IAccessChecker);
       expect(
+        (
+          await checker.checkAccess(
+            rule.ipAddress,
+            identity.user.id,
+            '',
+            undefined,
+            undefined,
+            identity.organization.id,
+          )
+        ).allowed,
+      ).toBe(true);
+      expect(
+        (
+          await checker.checkAccess(
+            rule.ipAddress,
+            identity.user.id,
+            '',
+            undefined,
+            undefined,
+            randomUUID(),
+          )
+        ).allowed,
+      ).toBe(false);
+      await repo.update(rule.id, { expiresAt: new Date(0) });
+      expect(
+        (
+          await checker.checkAccess(
+            rule.ipAddress,
+            identity.user.id,
+            '',
+            undefined,
+            undefined,
+            identity.organization.id,
+          )
+        ).allowed,
+      ).toBe(false);
+      await repo.update(rule.id, {
+        expiresAt: new Date(Date.now() + 60000),
+        requiresApproval: true,
+      });
+      expect(
+        (
+          await checker.checkAccess(
+            rule.ipAddress,
+            identity.user.id,
+            '',
+            undefined,
+            undefined,
+            identity.organization.id,
+          )
+        ).allowed,
+      ).toBe(false);
+      await withTenantScope(app, identity.user, () =>
         app
           .get(IAccessRuleCommand)
           .update(
             rule.id,
-            { isActive: true },
-            { organizationId: randomUUID(), isSuperAdmin: false },
+            { status: AccessRuleStatus.INACTIVE, isActive: false },
+            { organizationId: identity.organization.id, isSuperAdmin: false },
           ),
-      ).rejects.toThrow('another organization'),
-    );
-    const checker = app.get(IAccessChecker);
-    expect(
-      (
-        await checker.checkAccess(
-          rule.ipAddress,
-          identity.user.id,
-          '',
-          undefined,
-          undefined,
-          identity.organization.id,
-        )
-      ).allowed,
-    ).toBe(true);
-    expect(
-      (
-        await checker.checkAccess(
-          rule.ipAddress,
-          identity.user.id,
-          '',
-          undefined,
-          undefined,
-          randomUUID(),
-        )
-      ).allowed,
-    ).toBe(false);
-    await repo.update(rule.id, { expiresAt: new Date(0) });
-    expect(
-      (
-        await checker.checkAccess(
-          rule.ipAddress,
-          identity.user.id,
-          '',
-          undefined,
-          undefined,
-          identity.organization.id,
-        )
-      ).allowed,
-    ).toBe(false);
-    await repo.update(rule.id, {
-      expiresAt: new Date(Date.now() + 60000),
-      requiresApproval: true,
-    });
-    expect(
-      (
-        await checker.checkAccess(
-          rule.ipAddress,
-          identity.user.id,
-          '',
-          undefined,
-          undefined,
-          identity.organization.id,
-        )
-      ).allowed,
-    ).toBe(false);
-    await withTenantScope(app, identity.user, () =>
-      app
-        .get(IAccessRuleCommand)
-        .update(
-          rule.id,
-          { status: AccessRuleStatus.INACTIVE, isActive: false },
-          { organizationId: identity.organization.id, isSuperAdmin: false },
-        ),
-    );
-    await repo.delete(rule.id);
-    expect(
-      (
-        await checker.checkAccess(
-          rule.ipAddress,
-          identity.user.id,
-          '',
-          undefined,
-          undefined,
-          identity.organization.id,
-        )
-      ).allowed,
-    ).toBe(false);
-  });
+      );
+      await repo.delete(rule.id);
+      expect(
+        (
+          await checker.checkAccess(
+            rule.ipAddress,
+            identity.user.id,
+            '',
+            undefined,
+            undefined,
+            identity.organization.id,
+          )
+        ).allowed,
+      ).toBe(false);
+    }));
   it('emergency creation requires reason and a finite future expiry at the existing command boundary', async () => {
     const command = app.get(IAccessRuleCommand);
     for (const bad of [

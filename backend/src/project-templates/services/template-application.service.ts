@@ -329,8 +329,14 @@ export class TemplateApplicationService {
       }
 
       // 5. Increment template usage count
-      template.usageCount = (template.usageCount || 0) + 1;
-      await this.templateRepo.save(template);
+      if (template.isSystemTemplate) {
+        await this.templateRepo.manager.query(
+          'SELECT zenith_rls.increment_system_template_usage($1)',
+          [template.id],
+        );
+      } else {
+        await this.templateRepo.increment({ id: template.id }, 'usageCount', 1);
+      }
 
       this.logger.log(
         `Template "${template.name}" applied successfully to project ${projectId}`,

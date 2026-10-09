@@ -1,3 +1,4 @@
+import { withAuthScope } from '../../../database/tenant-auth-scope';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { QueryFailedError, Repository } from 'typeorm';
@@ -24,14 +25,16 @@ export class PostgresSessionPreferencesRepository implements SessionPreferencesR
   ) {}
 
   async findByUserId(userId: string): Promise<SessionPolicy | null> {
-    return this.repo.findOne({ where: { userId } });
+    return withAuthScope(this.repo.manager, 'user-id', userId, (manager) =>
+      manager.getRepository(SessionPolicy).findOne({ where: { userId } }),
+    );
   }
 
   async getOrCreate(
     userId: string,
     defaults: SessionPolicyDefaults,
   ): Promise<SessionPolicy> {
-    const existing = await this.repo.findOne({ where: { userId } });
+    const existing = await this.findByUserId(userId);
     if (existing) {
       return existing;
     }
@@ -44,14 +47,14 @@ export class PostgresSessionPreferencesRepository implements SessionPreferencesR
     });
 
     try {
-      return await this.repo.save(draft);
+      return await this.save(draft);
     } catch (err) {
       if (
         err instanceof QueryFailedError &&
         (err as QueryFailedError & { code?: string }).code ===
           POSTGRES_UNIQUE_VIOLATION
       ) {
-        const racedRow = await this.repo.findOne({ where: { userId } });
+        const racedRow = await this.findByUserId(userId);
         if (racedRow) {
           return racedRow;
         }
@@ -61,6 +64,11 @@ export class PostgresSessionPreferencesRepository implements SessionPreferencesR
   }
 
   async save(entity: SessionPolicy): Promise<SessionPolicy> {
-    return this.repo.save(entity);
+    return withAuthScope(
+      this.repo.manager,
+      'user-id',
+      entity.userId,
+      (manager) => manager.getRepository(SessionPolicy).save(entity),
+    );
   }
 }

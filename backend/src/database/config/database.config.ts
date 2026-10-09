@@ -1,6 +1,8 @@
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, DataSourceOptions } from 'typeorm';
+import { TenantDataSource } from '../tenant-data-source';
+import type { ITenantContextReader } from '../../core/tenant/interfaces/tenant.interfaces';
 import * as fs from 'fs';
 import { join } from 'path';
 
@@ -140,7 +142,11 @@ function getRequiredConfig<T>(
 ): T {
   const value = configService.get<T>(key);
 
-  if (value !== undefined && value !== null && value !== '') {
+  if (
+    value !== undefined &&
+    value !== null &&
+    (typeof value !== 'string' || value.trim().length > 0)
+  ) {
     return value;
   }
 
@@ -166,6 +172,7 @@ function getRequiredConfig<T>(
 
 export const createDatabaseConfig = (
   configService: ConfigService,
+  purpose: 'runtime' | 'migration' = 'runtime',
 ): TypeOrmModuleOptions => {
   const isProduction = configService.get('NODE_ENV') === 'production';
 
@@ -194,15 +201,15 @@ export const createDatabaseConfig = (
   const dbPort = integerConfig(configService, 'DATABASE_PORT', 5432, 1, 65535);
   const dbUser = getRequiredConfig(
     configService,
-    'DATABASE_USER',
-    'postgres',
-    isProduction,
+    purpose === 'runtime' ? 'DATABASE_RUNTIME_USER' : 'DATABASE_USER',
+    '',
+    true,
   );
   const dbPass = getRequiredConfig(
     configService,
-    'DATABASE_PASS',
-    'password',
-    isProduction,
+    purpose === 'runtime' ? 'DATABASE_RUNTIME_PASS' : 'DATABASE_PASS',
+    '',
+    true,
   );
   const dbName = getRequiredConfig(
     configService,
@@ -350,11 +357,11 @@ export const createDatabaseConfig = (
               65535,
             ),
             username: configService.get<string>(
-              'DATABASE_MASTER_USER',
+              'DATABASE_RUNTIME_MASTER_USER',
               baseUsername,
             ),
             password: configService.get<string>(
-              'DATABASE_MASTER_PASS',
+              'DATABASE_RUNTIME_MASTER_PASS',
               basePassword,
             ),
             database: configService.get<string>(
@@ -373,11 +380,11 @@ export const createDatabaseConfig = (
                 65535,
               ),
               username: configService.get<string>(
-                'DATABASE_SLAVE_USER',
+                'DATABASE_RUNTIME_SLAVE_USER',
                 baseUsername,
               ),
               password: configService.get<string>(
-                'DATABASE_SLAVE_PASS',
+                'DATABASE_RUNTIME_SLAVE_PASS',
                 basePassword,
               ),
               database: configService.get<string>(
@@ -401,6 +408,12 @@ function toDataSourceOptions(options: TypeOrmModuleOptions): DataSourceOptions {
   return rest as DataSourceOptions;
 }
 
-export function createDatabaseDataSource(config: ConfigService): DataSource {
-  return new DataSource(toDataSourceOptions(createDatabaseConfig(config)));
+export function createDatabaseDataSource(
+  config: ConfigService,
+  reader: ITenantContextReader,
+): DataSource {
+  return new TenantDataSource(
+    toDataSourceOptions(createDatabaseConfig(config)),
+    reader,
+  );
 }

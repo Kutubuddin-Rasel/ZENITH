@@ -321,6 +321,14 @@ Tenant context may be available globally, but repositories/read models must stil
 
 ---
 
+### P0-C2 local implementation contract
+
+Database defense in depth uses a runtime-only PostgreSQL DataSource/QueryRunner with trusted transaction-local CLS identity on the same physical connection. Every ordinary ORM/raw statement receives the boundary; migration CLI connections retain the separate schema owner. Runtime credentials are mandatory and cannot fall back to owner credentials. Startup refuses unsafe privileges or absent/incomplete RLS.
+
+All 79 tenant-owned/mixed physical tables have SELECT/INSERT/UPDATE/DELETE policies; INSERT and UPDATE validate proposed parents, while reads/current-row mutations follow persisted owners. Shared catalogs and pre-tenant admission are explicitly limited. Nine documented NO FORCE tables support narrow owner functions; the non-owner/NOBYPASSRLS runtime remains subject to all policies. C1 ownership, authorization, locks, audit-before-release and atomic required receipts remain in force. No SYSTEM authority is restored.
+
+The approved claim covers ordinary trusted operations with missing/replaced tenant predicates. Arbitrary SQL or stolen shared runtime credentials can self-assert a different GUC; database tenant identity is not cryptographic. Production roles, TLS, managed pooler mode, failover, credentials and rollout remain unqualified. Exact lifecycle and grants live in [DATABASE_LIFECYCLE.md](DATABASE_LIFECYCLE.md).
+
 ## 11. Authorization architecture
 
 Authorization may use:

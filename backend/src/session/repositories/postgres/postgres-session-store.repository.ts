@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   DeepPartial,
@@ -8,6 +8,7 @@ import {
   Not,
   Repository,
 } from 'typeorm';
+import { User } from '../../../users/entities/user.entity';
 import { Session, SessionStatus } from '../../entities/session.entity';
 import { ISessionStore } from '../abstract/session-store.repository';
 import {
@@ -65,10 +66,16 @@ export class PostgresSessionStoreRepository extends ISessionStore {
     userId: string,
     patch: Partial<Session>,
   ): Promise<void> {
-    await this.repo.update(
-      { userId, status: SessionStatus.ACTIVE },
-      patch as Parameters<Repository<Session>['update']>[1],
-    );
+    await this.repo.transaction(async (sessions) => {
+      if (!(await sessions.forEntity(User).exists({ where: { id: userId } })))
+        throw new ForbiddenException(
+          'Session user unavailable in the current tenant',
+        );
+      await sessions.update(
+        { userId, status: SessionStatus.ACTIVE },
+        patch as Parameters<Repository<Session>['update']>[1],
+      );
+    });
   }
 
   findActiveByUser(

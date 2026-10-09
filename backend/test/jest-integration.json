@@ -1,5 +1,10 @@
 {
-  "moduleFileExtensions": ["js", "json", "ts", "cjs"],
+  "moduleFileExtensions": [
+    "js",
+    "json",
+    "ts",
+    "cjs"
+  ],
   "rootDir": "..",
   "testEnvironment": "<rootDir>/test/harness/environment.cjs",
   "transform": {
@@ -8,14 +13,17 @@
   "moduleNameMapper": {
     "^src/(.*)$": "<rootDir>/src/$1"
   },
-  "setupFilesAfterEnv": ["<rootDir>/test/harness/assertions.ts"],
+  "setupFilesAfterEnv": [
+    "<rootDir>/test/harness/assertions.ts"
+  ],
   "testMatch": [
     "<rootDir>/test/tenant-isolation.e2e-spec.ts",
     "<rootDir>/test/integration/security-store.integration.spec.ts",
     "<rootDir>/test/integration/admission-shared-state.integration.spec.ts",
     "<rootDir>/test/integration/tenant-boundaries.integration.spec.ts",
     "<rootDir>/test/integration/tenant-required-audit.integration.spec.ts",
-    "<rootDir>/test/integration/tenant-persistence.integration.spec.ts"
+    "<rootDir>/test/integration/tenant-persistence.integration.spec.ts",
+    "<rootDir>/test/integration/tenant-rls.integration.spec.ts"
   ],
   "testTimeout": 30000
 }

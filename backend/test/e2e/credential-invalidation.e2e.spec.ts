@@ -1,3 +1,4 @@
+import { setupDatabase, closeSetupDatabase } from '../harness/setup-database';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -66,7 +67,7 @@ describe('Whole application credential and invalidation matrix', () => {
     app = await createApplication({ webSockets: true });
     await app.listen(0, '127.0.0.1');
     url = await app.getUrl();
-    db = app.get(DataSource);
+    db = await setupDatabase(app);
     service = app.get(TokenService);
     redis = app.get<Redis>(CACHE_CLIENT_TOKEN);
     identity = await seedIdentity(app, true);
@@ -105,6 +106,7 @@ describe('Whole application credential and invalidation matrix', () => {
   });
   afterAll(async () => {
     console.log(JSON.stringify({ securityCredentialMatrix: matrix }));
+    await closeSetupDatabase(app);
     await app?.close();
   });
   async function socket(namespace: string, credential = token) {

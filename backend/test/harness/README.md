@@ -28,7 +28,7 @@ The launcher supplies only synthetic values and dynamic loopback ports. Set
 `ZENITH_EVIDENCE_DIR` to preserve fixture job JSON in a unique project subdirectory
 outside temporary workspace; repeated fixture runs do not overwrite earlier JSON.
 Containers/network/tmpfs are unique to the run and removed in `finally`, including
-handled SIGINT/SIGTERM. Do not use this fixture as staging/production/RLS proof.
+handled SIGINT/SIGTERM. Local C2 certification uses this owned topology; it does not qualify staging/production.
 
 E2E retains real guards, interceptors, filters, validation and repositories. Only
 the real DataSource configuration is replaced to enforce migration-owned schema
@@ -39,11 +39,10 @@ from actual password login; fixture identities are real database rows.
 
 E1 repaired the migration baseline. C1 adds real repository/query, persisted
 ownership and required PostgreSQL audit probes, plus whole-app HTTP/WebSocket
-context checks. Ordinary probes use `zenith_c1_app`, a non-owner role without
+context checks. Ordinary probes now use `zenith_c2_app`, a non-owner role without
 superuser, BYPASSRLS or role membership. `ZENITH_TEST_SETUP_DATABASE_URL` identifies
 the separate fixture owner used only for bounded fault injection (REVOKE/GRANT
-on fixed fixture tables, restored in `finally`). It never supplies ordinary reads
-or mutations. Direct C1 INT/E2E runs need both URLs against the same disposable
+on fixed fixture tables, restored in `finally`). It never supplies subject reads or mutations. `ZENITH_TEST_FIXTURE_DATABASE_URL` is separate fixture-only bootstrap authority for synthetic preparation and independent persisted after-state observation; it is never injected into AppModule or subject adapters. Direct C2 INT/E2E runs need all three explicit URLs against the same disposable
 loopback fixture; `test:fixtures` provisions these roles itself.
 
 Fixture-only `withTenantScope` validates the actual persisted fixture user before
@@ -55,3 +54,7 @@ one another's password rate-limit window. No durable security control is mocked.
 Local C1 gates do not qualify production rollout or remote CI. Broader E2E still
 characterizes the separately owned D1 OAuth and D2 credential-response defects.
 Do not substitute schema, fake guards or skipped tests to make those jobs green.
+
+C2 adds fifteen real pool/transaction integration bodies and standalone native SQL/migration probes. `tenant-rls-fixtures.cjs` prepares A/B rows for every protected physical table using fixture authority. `tenant-rls-security.cjs` executes the full negative/positive matrix as the actual app role and preserves SQL/results; custom GUC spoofing is deliberately reproduced and disclosed. `tenant-rls.cjs` records PostgreSQL backend PIDs, nested transactions, replacement refusal, commit/rollback/error/reuse, parallel ORM statements and stream cleanup. `tenant-rls-migration.cjs` captures complete synthetic rows/catalogs and verifies populated-upgrade preservation. Official migration CLI, deliberate transactional failure, forward rerun and pg_dump/restore remain required external evidence gates; filenames alone do not certify policies.
+
+Runtime requires distinct `DATABASE_RUNTIME_USER/PASS`. The fixture launcher provisions owner/app roles, runs the official E1+C2 migration path, then removes owner superuser capability and installs exact runtime grants. No administrative connection supplies ordinary certification. The fixture bootstrap role retains backup/preparation authority solely inside disposable synthetic databases. No deployment credential is accepted by these helpers.

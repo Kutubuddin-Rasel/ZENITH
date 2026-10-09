@@ -20,8 +20,6 @@ import type {
 } from '../../../invites/interfaces/invites.interfaces';
 import { InviteStatus } from '../../../invites/enums/invite-status.enum';
 import { OnboardingService } from '../../../onboarding/services/onboarding.service';
-import { IOrganizationWriter } from '../../../organizations/interfaces/organization.interfaces';
-import { ORG_WRITER_TOKEN } from '../../../organizations/constants/organization.tokens';
 import { PasswordService } from '../password.service';
 import { PasswordPolicyService } from '../password-policy.service';
 import { PasswordBreachService } from '../password-breach.service';
@@ -61,8 +59,6 @@ export class RegistrationService {
     private readonly passwordPolicyService: PasswordPolicyService,
     private readonly passwordBreachService: PasswordBreachService,
     private readonly onboardingService: OnboardingService,
-    @Inject(ORG_WRITER_TOKEN)
-    private readonly orgWriter: IOrganizationWriter,
     private readonly loginCoordinator: LoginCoordinator,
     private readonly eventEmitter: EventEmitter2,
   ) {}
@@ -104,30 +100,19 @@ export class RegistrationService {
       Date.now() + EMAIL_VERIFICATION_TTL_MS,
     );
 
-    let organizationId: string | undefined;
-    let isSuperAdmin = false;
-
-    if (dto.workspaceName) {
-      const organization = await this.orgWriter.create({
-        name: dto.workspaceName,
-      });
-      organizationId = organization.id;
-      isSuperAdmin = true; // First user of a workspace is its Super Admin.
-    }
-
     const user = await this.identityUsers.provisionRegistration(
       {
         email: dto.email.toLowerCase(),
         passwordHash: hash,
         name: dto.name,
-        isSuperAdmin,
-        organizationId,
+        isSuperAdmin: Boolean(dto.workspaceName),
         passwordVersion: ARGON2ID_VERSION,
         emailVerified: false,
         emailVerificationToken,
         emailVerificationExpiry,
       },
       this.onboardingService.createInitialProgress(),
+      dto.workspaceName,
     );
 
     // Hand off delivery to the `email` module. Emitted AFTER the user write

@@ -1,4 +1,5 @@
 import { TenantRepositoryFactory } from '../../../core/tenant';
+import { withAuthScope } from '../../../database/tenant-auth-scope';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, LessThan, Repository } from 'typeorm';
@@ -76,9 +77,16 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
     issueId: string,
     organizationId: string,
   ): Promise<boolean> {
-    const rows: Array<{ owned: boolean }> = await this.dataSource.query(
-      'SELECT EXISTS (SELECT 1 FROM projects p JOIN issues i ON i."projectId" = p.id WHERE p.id = $1 AND i.id = $2 AND p."organizationId" = $3) AS owned',
-      [projectId, issueId, organizationId],
+    const rows: Array<{ owned: boolean }> = await withAuthScope(
+      this.dataSource.manager,
+      'heartbeat',
+      issueId,
+      (manager) =>
+        manager.query(
+          'SELECT EXISTS (SELECT 1 FROM projects p JOIN issues i ON i."projectId" = p.id WHERE p.id = $1 AND i.id = $2 AND p."organizationId" = $3) AS owned',
+          [projectId, issueId, organizationId],
+        ),
+      `${projectId}:${organizationId}`,
     );
     if (rows.length !== 1 || typeof rows[0].owned !== 'boolean')
       throw new Error('Ambiguous target ownership');
@@ -118,10 +126,16 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
   }
 
   async findByKeyPrefixActive(keyPrefix: string): Promise<ApiKey[]> {
-    return this.apiKeyRepo.find({
-      where: { keyPrefix, isActive: true },
-      relations: ['user', 'project'],
-    });
+    return withAuthScope(
+      this.apiKeyRepo.manager,
+      'api-prefix',
+      keyPrefix,
+      (manager) =>
+        manager.getRepository(ApiKey).find({
+          where: { keyPrefix, isActive: true },
+          relations: ['user', 'project'],
+        }),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -194,7 +208,9 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
   }
 
   async updateLastUsed(id: string, timestamp: Date): Promise<void> {
-    await this.apiKeyRepo.update(id, { lastUsedAt: timestamp });
+    await withAuthScope(this.apiKeyRepo.manager, 'api-id', id, (manager) =>
+      manager.getRepository(ApiKey).update(id, { lastUsedAt: timestamp }),
+    );
   }
 
   async markUnusedNotified(id: string, timestamp: Date): Promise<void> {

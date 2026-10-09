@@ -91,7 +91,7 @@ describe('C1 original tenant and supplementary-audit regressions', () => {
       securityFail: number;
       records: typeof records;
     };
-    expect(result.role).toBe('zenith_c1_app');
+    expect(result.role).toBe('zenith_c2_app');
     expect(result.executed).toBe(cases.length);
     expect(result.securityFail).toBe(0);
     records = result.records;

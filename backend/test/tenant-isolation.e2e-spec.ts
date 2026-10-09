@@ -1,3 +1,5 @@
+import { setupDatabase, closeSetupDatabase } from './harness/setup-database';
+import { TenantDataSource } from '../src/database/tenant-data-source';
 /**
  * Tenant Isolation E2E Test - "Red Team" Verification
  *
@@ -39,6 +41,7 @@ describe('Tenant Isolation (Red Team Test)', () => {
   let app: INestApplication;
   let dataSource: DataSource;
   let projectRepo: Repository<TestProject>;
+  let fixture: DataSource;
   let orgRepo: Repository<TestOrganization>;
   let tenantContext: TenantContext;
   let tenantRepoFactory: TenantRepositoryFactory;
@@ -73,7 +76,23 @@ describe('Tenant Isolation (Red Team Test)', () => {
         TypeOrmModule.forFeature([TestProject, TestOrganization]),
         TenantModule,
       ],
-    }).compile();
+    })
+      .overrideProvider(DataSource)
+      .useFactory({
+        inject: [ClsService],
+        factory: (cls: ClsService) =>
+          new TenantDataSource(
+            {
+              type: 'postgres',
+              url: testDbUrl,
+              entities: [TestProject, TestOrganization],
+              synchronize: false,
+              logging: false,
+            },
+            new TenantContext(cls),
+          ).initialize(),
+      })
+      .compile();
 
     app = moduleFixture.createNestApplication();
     await app.init();
@@ -91,6 +110,7 @@ describe('Tenant Isolation (Red Team Test)', () => {
     );
     clsService = moduleFixture.get<ClsService>(ClsService);
 
+    fixture = await setupDatabase(app);
     // Setup test data
     await setupTestData();
   }, 60000);
@@ -98,13 +118,14 @@ describe('Tenant Isolation (Red Team Test)', () => {
   afterAll(async () => {
     try {
       if (dataSource?.isInitialized && projectInTenantA) {
-        await projectRepo.delete(projectInTenantA.id);
+        await fixture.getRepository(TestProject).delete(projectInTenantA.id);
       }
       if (dataSource?.isInitialized && tenantA)
-        await orgRepo.delete(tenantA.id);
+        await fixture.getRepository(TestOrganization).delete(tenantA.id);
       if (dataSource?.isInitialized && tenantB)
-        await orgRepo.delete(tenantB.id);
+        await fixture.getRepository(TestOrganization).delete(tenantB.id);
     } finally {
+      await closeSetupDatabase(app);
       await app?.close();
     }
   });
@@ -112,11 +133,11 @@ describe('Tenant Isolation (Red Team Test)', () => {
   async function setupTestData() {
     // Create Tenant A (Acme Corp)
     tenantA = orgRepo.create({ name: 'Acme Corp' });
-    tenantA = await orgRepo.save(tenantA);
+    tenantA = await fixture.getRepository(TestOrganization).save(tenantA);
 
     // Create Tenant B (Globex Corp)
     tenantB = orgRepo.create({ name: 'Globex Corp' });
-    tenantB = await orgRepo.save(tenantB);
+    tenantB = await fixture.getRepository(TestOrganization).save(tenantB);
 
     // Create Project in Tenant A
     projectInTenantA = projectRepo.create({
@@ -125,7 +146,9 @@ describe('Tenant Isolation (Red Team Test)', () => {
       organizationId: tenantA.id,
       isArchived: false,
     });
-    projectInTenantA = await projectRepo.save(projectInTenantA);
+    projectInTenantA = await fixture
+      .getRepository(TestProject)
+      .save(projectInTenantA);
   }
 
   /**
