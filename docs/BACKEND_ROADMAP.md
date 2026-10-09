@@ -20,7 +20,7 @@ Do not mark a milestone `VERIFIED` based only on code review.
 
 ### P0-C2 implementation (2026-10-09)
 
-**P0-C2 DONE/BLOCKED — INDEPENDENT REVIEW PENDING.** Owner handoff authorizes bounded
+**P0-C2 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.** Owner handoff authorizes bounded
 pre-deployment separated roles, trusted transaction-local scope and real RLS.
 Local main fast-forwarded to C1 documentation HEAD `f22ce00`; C2 branch is
 `codex/p0-c2-database-tenant-enforcement`. C1 remains DONE/BLOCKED, independently
@@ -52,9 +52,19 @@ casts retain every allowed value and reject invalid values; no constraint remova
 
 [Full A–Z candidate record](plans/2026-10-09-c2-acceptance.md) links role/catalog,
 complete 84-table policy/caller matrix, direct SQL, exact command/exits/PIDs,
-source hashes and failed iterations. One fresh independent reviewer must still
-inspect exact candidate and all 27 owner categories. One late unit-test filename
-scope declaration is disclosed for reviewer disposition. No self-certification.
+source hashes and failed iterations. One fresh independent reviewer inspected exact candidate
+`525b4465f71a8fc5499cdd4f6818a46fa0ad08d8` and all 27 owner categories: **SAFE TO
+ACCEPT AS P0-C2 DONE/BLOCKED**, no material finding. It executed **95/95 fresh
+groups**, **3,083 direct + 354 runtime SQL records**, including all 79 tables,
+111 foreign-parent refusals, twelve overlapping A/B pairs and restored visibility.
+It verified all 542 indexed artifact hashes, all 316 live expressions, source/
+identity retention and MIG evidence. Bare-GUC scope is explicitly qualified.
+One late unit-test filename declaration is disclosed and accepted as non-blocking.
+The same fresh context resumed after a usage-limit interruption; no source changes
+or additional reviewer. Owned six containers/three networks removed after review;
+backup/evidence preserved. Final documentation HEAD retains exact reviewed backend
+`518d6863d99a90e85e7ffea4d8b3f67ebbbc5d5e` and production
+`e84eeaf6d910204b21eb7857a827aa202a37df9b`. No self-certification.
 
 Arbitrary SQL with shared runtime credentials can self-assert tenant B and read B;
 actual experiment is recorded. The approved claim covers trusted ordinary operations

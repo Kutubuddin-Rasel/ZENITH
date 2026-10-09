@@ -1,6 +1,6 @@
-# P0-C2 A–Z acceptance record — 2026-10-09
+# P0-C2 A–Z acceptance record — candidate 2026-10-09, accepted 2026-10-10
 
-**P0-C2 DONE/BLOCKED — INDEPENDENT REVIEW PENDING.** Local implementation and completed gates below are ready for the one fresh security review. This record does not mark VERIFIED. Exact candidate commit/trees will be recorded in CANDIDATE_R1.json before dispatch; independent verdict and final documentation provenance follow separately.
+**P0-C2 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.** The one fresh reviewer returned **SAFE TO ACCEPT AS P0-C2 DONE/BLOCKED** for implementation `525b4465f71a8fc5499cdd4f6818a46fa0ad08d8`, backend `518d6863d99a90e85e7ffea4d8b3f67ebbbc5d5e`, production `e84eeaf6d910204b21eb7857a827aa202a37df9b`. No material finding remains. This record does not mark VERIFIED or grant deployment approval. The final documentation-only HEAD and source/tree parity are recorded in FINAL_STATE_R1.json.
 
 Evidence root: /Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c2-implementation. All links below are local append-only artifacts. Failed iterations remain available and are not acceptance evidence.
 
@@ -102,11 +102,15 @@ Initial IMPLEMENTATION_MANIFEST_R1.json and later bounded addenda capture before
 
 ## Y. Independent review
 
-Pending the one fresh independent context, dispatched only after local candidate gates complete. Reviewer must inspect exact f22-to-candidate diff and all 27 handoff categories, execute/inspect actual non-owner SQL, and explicitly assess bare-GUC threat qualification. Implementer cannot award independent acceptance. Any finding permits only bounded correction and the same reviewer's focused follow-up. Exact review SHA/verdict will be recorded here and in independent evidence.
+One fresh context `/root/c2_final_independent_security_review`, separate from implementation, reviewed exact f22-to-`525b4465f71a8fc5499cdd4f6818a46fa0ad08d8` and all 27 owner categories. Its initial turn hit a usage limit before a verdict; the same context resumed after the owner's continue instruction. It changed no source and spawned no further reviewer.
+
+Verdict: **SAFE TO ACCEPT AS P0-C2 DONE/BLOCKED**, no material acceptance findings. Fresh independent evidence: **95/95 groups**, **3,083 direct SQL records**, **354 actual runtime SQL records**, all 79 protected tables, 111 foreign-parent refusals, twelve overlapping A/B pairs on distinct PIDs, pool/stream cleanup, helpers, pre-tenant selection and live restored 79-table reads. It recomputed all 542 indexed artifact hashes, compared all 316 actual policy expressions, verified source parity and UNIT/INT identity retention, and independently checked rollback/preservation/restore evidence. It explicitly accepts the qualified bare-GUC threat limit under the handoff. The late SessionAuditor test declaration is a disclosed, non-blocking process deviation, not perfect predeclaration.
+
+The reviewer did not independently rerun every author gate or the migration recovery rehearsal; it inspected their executable artifacts and ran the bounded fresh probes. [Independent review](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c2-implementation/independent-review-r1/REVIEW_R1.md) and [machine-readable review](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c2-implementation/independent-review-r1/REVIEW_R1.json) retain exact SHA, category assessments, qualifications and SQL sources/results.
 
 ## Z. Status and next step
 
-**P0-C2 DONE/BLOCKED — INDEPENDENT REVIEW PENDING.** Local implementation is complete with actual role/policy/SQL proof. Final fresh review remains required. Unresolved: production topology/credentials/TLS/managed pooler/failover/rollout, remote CI, global D-24, D-19 operational retention/authority policy, unchanged D1/D2. No VERIFIED claim, push, deployment or C3. Owned fixtures remain available for the reviewer and will be removed after final evidence is captured.
+**P0-C2 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.** Local implementation is complete and independently accepted with actual role/policy/SQL proof. Unresolved: production topology/credentials/TLS/managed pooler/failover/rollout, remote CI, global D-24, D-19 operational retention/authority policy, unchanged D1/D2. No VERIFIED claim, push, deployment or C3. All six containers and three networks in the three uniquely owned C2 fixture projects were removed after review; backup and append-only evidence are preserved. All recorded implementation host processes exited. Old PID57833 was reused by an unrelated system process and was not signaled. CLEANUP_R1.json records natural zero exits and empty owned-resource queries. Local main remains f22; C2 stays on its integration-ready branch. No C3 starts automatically.
 
 ## Physical policy annex
 
@@ -200,3 +204,5 @@ For every protected row, the four policy names in F apply; exact USING/WITH CHEC
 | workflows | direct | NO | organization -> organizations, project -> projects, parentWorkflow -> workflows, creator -> users |
 
 [Actual 84-table coverage and 316 policy expressions](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c2-implementation/POLICY_COVERAGE_FINAL_R1.json). [All executed direct security SQL](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c2-implementation/RLS_SECURITY_R8.json). [Command/exit history](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c2-implementation/COMMANDS.jsonl).
+
+[Exact reviewed candidate](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c2-implementation/CANDIDATE_R1.json). [Gate/source parity](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c2-implementation/GATE_SOURCE_PARITY_R1.json). [Final Git state](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c2-implementation/FINAL_STATE_R1.json). [Owned teardown](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c2-implementation/CLEANUP_R1.json).
