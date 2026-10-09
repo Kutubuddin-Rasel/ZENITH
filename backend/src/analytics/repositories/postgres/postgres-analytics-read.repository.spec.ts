@@ -88,26 +88,18 @@ describe('PostgresAnalyticsReadRepository', () => {
   });
 
   describe('cron-scoped read (no CLS — structural soft-delete filter)', () => {
-    it('findStalledIssuesSystemWide filters soft-deleted projects without tenantJoin', async () => {
-      await repo.findStalledIssuesSystemWide(3, 100);
-
-      const [sql, params] = dataSource.query.mock.calls[0] as [
-        string,
-        unknown[],
-      ];
-      expect(sql).toContain('p."deletedAt" IS NULL');
-      expect(sql).toContain('i."deletedAt" IS NULL');
-      expect(sql).toContain('LIMIT $2::int');
-      expect(params).toEqual([3, 100]);
-      // Runs outside request context — must NOT touch the CLS tenant id.
-      expect(tenantContext.getTenantId).not.toHaveBeenCalled();
+    it('findStalledIssuesSystemWide refuses unapproved global authority', async () => {
+      await expect(repo.findStalledIssuesSystemWide(3, 100)).rejects.toThrow(
+        'Global analytics authority is not approved',
+      );
+      expect(dataSource.query).not.toHaveBeenCalled();
     });
   });
 
   describe('findProjectOrganizationId', () => {
-    it('returns the organization id when the project exists', async () => {
-      dataSource.query.mockResolvedValueOnce([{ organizationId: 'org-9' }]);
-      await expect(repo.findProjectOrganizationId('p1')).resolves.toBe('org-9');
+    it('returns the organization id through an authenticated tenant predicate', async () => {
+      dataSource.query.mockResolvedValueOnce([{ organizationId: 'org-1' }]);
+      await expect(repo.findProjectOrganizationId('p1')).resolves.toBe('org-1');
     });
 
     it('returns null when the project is missing', async () => {

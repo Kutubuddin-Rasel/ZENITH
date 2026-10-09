@@ -1,3 +1,5 @@
+import { OnboardingProgress } from '../../../onboarding/entities/onboarding-progress.entity';
+import { ForbiddenException } from '@nestjs/common';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -16,6 +18,25 @@ export class PostgresAuthUserRepository implements AuthUserRepository {
     @InjectRepository(User)
     private readonly repo: Repository<User>,
   ) {}
+
+  provisionRegistration(
+    seed: Partial<User>,
+    progress: Partial<OnboardingProgress>,
+  ): Promise<User> {
+    if (seed.id)
+      throw new ForbiddenException('Registration must create a new identity');
+    return this.repo.manager.transaction(async (manager) => {
+      const user = await manager
+        .getRepository(User)
+        .save(manager.getRepository(User).create(seed));
+      await manager.getRepository(OnboardingProgress).save({
+        currentStep: progress.currentStep,
+        steps: progress.steps,
+        userId: user.id,
+      });
+      return user;
+    });
+  }
 
   findById(id: string): Promise<User | null> {
     return this.repo.findOne({ where: { id } });

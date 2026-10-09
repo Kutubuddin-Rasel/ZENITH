@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 /**
  * TemplateApplicationService
  *
@@ -89,13 +90,15 @@ export interface TemplateApplicationResult {
 
 @Injectable()
 export class TemplateApplicationService {
+  private readonly projectRepo: TenantRepository<Project>;
+  private readonly templateRepo: Repository<ProjectTemplate>;
   private readonly logger = new Logger(TemplateApplicationService.name);
 
   constructor(
     @InjectRepository(Project)
-    private readonly projectRepo: Repository<Project>,
+    projectRepo: Repository<Project>,
     @InjectRepository(ProjectTemplate)
-    private readonly templateRepo: Repository<ProjectTemplate>,
+    templateRepo: Repository<ProjectTemplate>,
     private readonly workflowStatusesService: WorkflowStatusesService,
     // SOLID Refactor (Step 3 commit 8): inject the seed-only port
     // instead of `forwardRef(() => BoardsService)`. The port is owned
@@ -108,7 +111,14 @@ export class TemplateApplicationService {
     @Inject(SPRINT_COMMAND_TOKEN)
     private readonly sprintsService: ISprintCommand,
     private readonly dataSource: DataSource,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.projectRepo = tenantRepositoryFactory.create(
+      projectRepo,
+      'organizationId',
+    );
+    this.templateRepo = templateRepo;
+  }
 
   /**
    * Apply template within an existing transaction (used by orchestrator)
@@ -145,38 +155,40 @@ export class TemplateApplicationService {
     );
 
     // 1. Store template config on project (using manager)
-    await manager.update(Project, projectId, {
-      templateId: template.id,
-      templateConfig: {
-        defaultSprintDuration: config?.defaultSprintDuration || 14,
-        defaultIssueTypes: config?.defaultIssueTypes || [
-          'Task',
-          'Bug',
-          'Story',
-        ],
-        defaultPriorities: config?.defaultPriorities || [
-          'Low',
-          'Medium',
-          'High',
-          'Critical',
-        ],
-        defaultStatuses: config?.defaultStatuses || [
-          'To Do',
-          'In Progress',
-          'Done',
-        ],
-        suggestedRoles:
-          config?.suggestedRoles?.map((r) => ({
-            role: r.role,
-            description: r.description,
-          })) || [],
-        smartDefaults: config?.smartDefaults || {
-          enableTimeTracking: false,
-          enableStoryPoints: false,
-          defaultStoryPointScale: [1, 2, 3, 5, 8, 13],
+    await this.tenantRepositoryFactory
+      .create(manager.getRepository(Project), 'organizationId')
+      .update(projectId, {
+        templateId: template.id,
+        templateConfig: {
+          defaultSprintDuration: config?.defaultSprintDuration || 14,
+          defaultIssueTypes: config?.defaultIssueTypes || [
+            'Task',
+            'Bug',
+            'Story',
+          ],
+          defaultPriorities: config?.defaultPriorities || [
+            'Low',
+            'Medium',
+            'High',
+            'Critical',
+          ],
+          defaultStatuses: config?.defaultStatuses || [
+            'To Do',
+            'In Progress',
+            'Done',
+          ],
+          suggestedRoles:
+            config?.suggestedRoles?.map((r) => ({
+              role: r.role,
+              description: r.description,
+            })) || [],
+          smartDefaults: config?.smartDefaults || {
+            enableTimeTracking: false,
+            enableStoryPoints: false,
+            defaultStoryPointScale: [1, 2, 3, 5, 8, 13],
+          },
         },
-      },
-    });
+      });
 
     // 2. Create workflow statuses
     const statusMap = await this.createWorkflowStatuses(projectId, config);

@@ -39,8 +39,6 @@ import { ProjectRoleGuard } from '../guards/project-role.guard';
 import { StatelessCsrfGuard } from '../guards/csrf.guard';
 
 // DIP: cross-domain user adapter binding.
-import { AuthUserRepository } from '../repositories/abstract/auth-user.repository.abstract';
-import { PostgresAuthUserRepository } from '../repositories/concrete/postgres-auth-user.repository';
 
 /**
  * Step 5 — Auth-core sub-module.
@@ -82,7 +80,6 @@ import { PostgresAuthUserRepository } from '../repositories/concrete/postgres-au
     JwtRefreshStrategy,
     ProjectRoleGuard,
     StatelessCsrfGuard,
-    { provide: AuthUserRepository, useClass: PostgresAuthUserRepository },
   ],
   controllers: [UserPasswordController, UserSecurityController],
   exports: [
@@ -94,7 +91,6 @@ import { PostgresAuthUserRepository } from '../repositories/concrete/postgres-au
     RegistrationService,
     PasswordPolicyService,
     PasswordBreachService,
-    AuthUserRepository,
     // ── Guards (kept exported — they are part of the auth public surface).
     ProjectRoleGuard,
     StatelessCsrfGuard,

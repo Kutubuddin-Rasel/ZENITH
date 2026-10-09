@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Readable } from 'stream';
@@ -33,11 +37,14 @@ interface RawStatusCount {
  */
 @Injectable()
 export class TypeOrmIssueRepository extends IssueRepository {
+  private readonly repo: TenantRepository<Issue>;
   constructor(
     @InjectRepository(Issue)
-    private readonly repo: Repository<Issue>,
+    repo: Repository<Issue>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
   }
 
   findById(id: string): Promise<Issue | null> {
@@ -304,28 +311,14 @@ export class TypeOrmIssueRepository extends IssueRepository {
       );
     }
 
-    const params: (string | number)[] = [];
-    const placeholders: string[] = [];
-
-    orderedIssueIds.forEach((id, idx) => {
-      params.push(id, idx);
-      const n = params.length;
-      placeholders.push(`($${n - 1}::uuid, $${n}::int)`);
+    await this.repo.transaction(async (scoped) => {
+      for (let index = 0; index < orderedIssueIds.length; index++) {
+        await scoped.update(
+          { id: orderedIssueIds[index], projectId, status },
+          { backlogOrder: index },
+        );
+      }
     });
-
-    const projectIdParamIndex = params.length + 1;
-    const statusParamIndex = params.length + 2;
-    params.push(projectId, status);
-
-    await this.repo.query(
-      `UPDATE issues AS i
-       SET "backlogOrder" = v."order"
-       FROM (VALUES ${placeholders.join(', ')}) AS v(id, "order")
-       WHERE i.id = v.id
-       AND i."projectId" = $${projectIdParamIndex}
-       AND i.status = $${statusParamIndex}`,
-      params,
-    );
   }
 
   /**

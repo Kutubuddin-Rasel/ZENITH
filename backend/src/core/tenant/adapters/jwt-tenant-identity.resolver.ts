@@ -41,6 +41,7 @@ export class JwtTenantIdentityResolver implements ITenantIdentityResolver {
     const user = (request as RequestWithJwtUser).user;
 
     return {
+      actorId: user?.id,
       tenantId: user?.organizationId,
       isPrivileged: user?.isSuperAdmin === true,
     };

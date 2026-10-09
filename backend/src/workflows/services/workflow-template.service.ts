@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -30,14 +31,26 @@ export interface TemplateUsageStats {
 
 @Injectable()
 export class WorkflowTemplateService {
+  private readonly workflowRepo: TenantRepository<Workflow>;
+  private readonly templateRepo: TenantRepository<WorkflowTemplate>;
   private readonly logger = new Logger(WorkflowTemplateService.name);
 
   constructor(
     @InjectRepository(WorkflowTemplate)
-    private templateRepo: Repository<WorkflowTemplate>,
+    templateRepo: Repository<WorkflowTemplate>,
     @InjectRepository(Workflow)
-    private workflowRepo: Repository<Workflow>,
-  ) {}
+    workflowRepo: Repository<Workflow>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.workflowRepo = tenantRepositoryFactory.create(
+      workflowRepo,
+      'organizationId',
+    );
+    this.templateRepo = tenantRepositoryFactory.create(
+      templateRepo,
+      'organizationId',
+    );
+  }
 
   async createTemplate(
     userId: string,

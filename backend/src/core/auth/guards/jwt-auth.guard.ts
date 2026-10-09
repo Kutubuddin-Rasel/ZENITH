@@ -14,6 +14,10 @@ import {
 } from '../../../session';
 import { AccessTokenClaims } from '../../../auth';
 import { API_KEY_ROUTE } from '../../../common/decorators/api-key-route.decorator';
+import {
+  TENANT_CONTEXT_WRITER_TOKEN,
+  type ITenantContextWriter,
+} from '../../tenant';
 
 /** Registered bearer access strategy; optional enterprise session IDs are bound to it. */
 @Injectable()
@@ -21,6 +25,8 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
   constructor(
     private readonly reflector: Reflector,
     @Inject(SESSION_QUERY_TOKEN) private readonly sessions: ISessionQuery,
+    @Inject(TENANT_CONTEXT_WRITER_TOKEN)
+    private readonly tenant: ITenantContextWriter,
   ) {
     super();
   }
@@ -68,6 +74,18 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       }
       req.sessionID = id;
       req.sessionId = id;
+    }
+    if (req.user.organizationId) {
+      this.tenant.setTenantId(req.user.organizationId);
+      this.tenant.setActorId?.(req.user.userId);
+      const revoke = this.tenant.scopeRevoker?.();
+      if (revoke) {
+        const response = context
+          .switchToHttp()
+          .getResponse<{ once(event: string, handler: () => void): void }>();
+        response.once('finish', revoke);
+        response.once('close', revoke);
+      }
     }
     return true;
   }

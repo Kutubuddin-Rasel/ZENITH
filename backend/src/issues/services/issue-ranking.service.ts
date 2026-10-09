@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 
@@ -36,6 +37,7 @@ export class IssueRankingService implements IIssueRanking {
   constructor(
     private readonly issues: IssueRepository,
     private readonly dataSource: DataSource,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {}
 
   async reorderBacklog(
@@ -49,15 +51,16 @@ export class IssueRankingService implements IIssueRanking {
     const positions = issueIds.map((_, idx) => idx);
 
     const run = async (m: EntityManager): Promise<void> => {
-      // Static SQL — every value is a bind parameter; no interpolation.
-      // Scoped by projectId so a foreign ID in the array is a no-op.
-      await m.query(
-        `UPDATE issues AS i
-         SET "backlogOrder" = c.ord
-         FROM unnest($1::uuid[], $2::int[]) AS c(id, ord)
-         WHERE i.id = c.id AND i."projectId" = $3`,
-        [issueIds, positions, projectId],
+      const scoped = this.tenantRepositoryFactory.create(
+        m.getRepository(Issue),
+        'organizationId',
       );
+      for (let index = 0; index < issueIds.length; index++) {
+        await scoped.update(
+          { id: issueIds[index], projectId },
+          { backlogOrder: positions[index] },
+        );
+      }
     };
 
     if (manager) {
@@ -94,7 +97,10 @@ export class IssueRankingService implements IIssueRanking {
 
     // ACID: the multi-row renumber commits atomically (joining the
     // caller's tx when supplied) — the legacy `save(all)` did not.
-    const persist = (m: EntityManager): Promise<Issue[]> => m.save(all);
+    const persist = (m: EntityManager): Promise<Issue[]> =>
+      this.tenantRepositoryFactory
+        .create(m.getRepository(Issue), 'organizationId')
+        .save(all);
     return manager ? persist(manager) : this.dataSource.transaction(persist);
   }
 }

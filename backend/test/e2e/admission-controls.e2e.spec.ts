@@ -4,7 +4,12 @@ import { DataSource } from 'typeorm';
 import { randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
-import { createApplication, seedIdentity } from '../harness/application';
+import {
+  createApplication,
+  seedIdentity,
+  withTenantScope,
+  denyFixtureSelect,
+} from '../harness/application';
 import { TokenService } from '../../src/auth/services/tokens/token.service';
 import { API_KEY_COMMAND_TOKEN, IApiKeyCommand } from '../../src/api-keys';
 import { Issue } from '../../src/issues/entities/issue.entity';
@@ -70,9 +75,11 @@ describe('Whole application browser and API-key admission', () => {
     userId: identity.user.id,
   });
   async function key(scopes = ['issues:write']) {
-    return commands.create(
-      { userId: identity.user.id, organizationId: identity.organization.id },
-      { name: 'Synthetic B3', scopes, projectId: project.id },
+    return withTenantScope(app, identity.user, () =>
+      commands.create(
+        { userId: identity.user.id, organizationId: identity.organization.id },
+        { name: 'Synthetic B3', scopes, projectId: project.id },
+      ),
     );
   }
   it('admits the deliberate key-only route without JWT or browser CSRF', async () => {
@@ -179,7 +186,9 @@ describe('Whole application browser and API-key admission', () => {
     if (scenario === 'malformed') credential = 'zth_live_bad';
     if (scenario === 'unknown') await repo.delete(issued.apiKey.id);
     if (scenario === 'revoked')
-      await commands.revoke({ userId: identity.user.id }, issued.apiKey.id);
+      await withTenantScope(app, identity.user, () =>
+        commands.revoke({ userId: identity.user.id }, issued.apiKey.id),
+      );
     if (scenario === 'disabled')
       await repo.update(issued.apiKey.id, { isActive: false });
     if (scenario === 'expired')
@@ -255,9 +264,11 @@ describe('Whole application browser and API-key admission', () => {
     });
   });
   it('unbound keys still cannot target another organization or a foreign issue', async () => {
-    const issued = await commands.create(
-      { userId: identity.user.id },
-      { name: 'Synthetic unbound', scopes: ['issues:write'] },
+    const issued = await withTenantScope(app, identity.user, () =>
+      commands.create(
+        { userId: identity.user.id },
+        { name: 'Synthetic unbound', scopes: ['issues:write'] },
+      ),
     );
     const foreign = await seedIdentity(app);
     const other = await db.getRepository(Project).save({
@@ -428,15 +439,17 @@ describe('Whole application browser and API-key admission', () => {
       status: AccessRuleStatus.ACTIVE,
       requiresApproval: false,
     });
-    await expect(
-      app
-        .get(IAccessRuleCommand)
-        .update(
-          rule.id,
-          { isActive: true },
-          { organizationId: randomUUID(), isSuperAdmin: false },
-        ),
-    ).rejects.toThrow('another organization');
+    await withTenantScope(app, identity.user, () =>
+      expect(
+        app
+          .get(IAccessRuleCommand)
+          .update(
+            rule.id,
+            { isActive: true },
+            { organizationId: randomUUID(), isSuperAdmin: false },
+          ),
+      ).rejects.toThrow('another organization'),
+    );
     const checker = app.get(IAccessChecker);
     expect(
       (
@@ -491,13 +504,15 @@ describe('Whole application browser and API-key admission', () => {
         )
       ).allowed,
     ).toBe(false);
-    await app
-      .get(IAccessRuleCommand)
-      .update(
-        rule.id,
-        { status: AccessRuleStatus.INACTIVE, isActive: false },
-        { organizationId: identity.organization.id, isSuperAdmin: false },
-      );
+    await withTenantScope(app, identity.user, () =>
+      app
+        .get(IAccessRuleCommand)
+        .update(
+          rule.id,
+          { status: AccessRuleStatus.INACTIVE, isActive: false },
+          { organizationId: identity.organization.id, isSuperAdmin: false },
+        ),
+    );
     await repo.delete(rule.id);
     expect(
       (
@@ -636,10 +651,7 @@ describe('Whole application browser and API-key admission', () => {
   });
   it('authoritative access-rule read failure returns unavailable and recovery never reuses emergency allow', async () => {
     const checker = app.get(IAccessChecker);
-    await db.query(
-      'ALTER TABLE ip_access_rules RENAME TO b3_unavailable_access_rules',
-    );
-    try {
+    await denyFixtureSelect('ip_access_rules', async () => {
       await expect(
         checker.checkAccess(
           '203.0.113.12',
@@ -650,11 +662,7 @@ describe('Whole application browser and API-key admission', () => {
           identity.organization.id,
         ),
       ).rejects.toThrow('Access state unavailable');
-    } finally {
-      await db.query(
-        'ALTER TABLE b3_unavailable_access_rules RENAME TO ip_access_rules',
-      );
-    }
+    });
     expect(
       (
         await checker.checkAccess(
@@ -712,8 +720,7 @@ describe('Whole application browser and API-key admission', () => {
   });
   it('API-key lookup errors are explicit unavailable and recovery rereads persisted identity', async () => {
     const issued = await key();
-    await db.query('ALTER TABLE api_keys RENAME TO b3_unavailable_api_keys');
-    try {
+    await denyFixtureSelect('api_keys', async () => {
       const unavailable = await http()
         .post('/telemetry/beat')
         .set('x-api-key', issued.plainKey)
@@ -724,9 +731,7 @@ describe('Whole application browser and API-key admission', () => {
         expected: 503,
         actual: unavailable.status,
       });
-    } finally {
-      await db.query('ALTER TABLE b3_unavailable_api_keys RENAME TO api_keys');
-    }
+    });
     await db
       .getRepository(ApiKey)
       .update(issued.apiKey.id, { isActive: false });

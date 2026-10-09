@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Not } from 'typeorm';
@@ -28,6 +29,7 @@ export interface TemplateRecommendation {
 
 @Injectable()
 export class TemplateRecommendationService {
+  private readonly preferencesRepo: TenantRepository<UserPreferences>;
   // Cache TTL: 5 minutes for template recommendations
   private readonly CACHE_TTL = 300;
 
@@ -35,11 +37,17 @@ export class TemplateRecommendationService {
     @InjectRepository(ProjectTemplate)
     private templateRepo: Repository<ProjectTemplate>,
     @InjectRepository(UserPreferences)
-    private preferencesRepo: Repository<UserPreferences>,
+    preferencesRepo: Repository<UserPreferences>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
     @Optional()
     @Inject(CACHE_STORE_TOKEN)
     private readonly cacheStore?: ICacheStore,
-  ) {}
+  ) {
+    this.preferencesRepo = tenantRepositoryFactory.create(
+      preferencesRepo,
+      'organizationId',
+    );
+  }
 
   /**
    * Get personalized template recommendations based on user context

@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -123,6 +124,7 @@ export class JiraIntegrationService extends BaseIntegrationService {
     encryptionService: IEncryptionService,
     private readonly usersService: UsersService,
     @Inject(ISSUE_COMMAND_TOKEN) private readonly issuesService: IIssueCommand,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super(
       integrationRepo,
@@ -131,6 +133,7 @@ export class JiraIntegrationService extends BaseIntegrationService {
       rateLimitService,
       tokenManagerService,
       encryptionService,
+      tenantRepositoryFactory,
     );
   }
 

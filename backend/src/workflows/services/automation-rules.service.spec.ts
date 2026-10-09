@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AutomationRulesService } from './automation-rules.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -64,6 +65,10 @@ describe('AutomationRulesService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         AutomationRulesService,
         {
           provide: getRepositoryToken(AutomationRule),

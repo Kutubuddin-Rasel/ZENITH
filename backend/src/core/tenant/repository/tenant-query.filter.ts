@@ -12,7 +12,7 @@
  *      never on the concrete `TenantContext`.
  */
 
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, ForbiddenException } from '@nestjs/common';
 import type {
   FindManyOptions,
   FindOneOptions,
@@ -22,12 +22,12 @@ import type {
 } from 'typeorm';
 import { TENANT_CONTEXT_READER_TOKEN } from '../constants/tenant.tokens';
 import type { ITenantContextReader } from '../interfaces/tenant.interfaces';
+import { scopedQueryBuilder } from './scoped-query-builder';
+import { tenantLiteral, validateTenantPredicate } from './tenant-ownership';
 import type { TenantAwareEntity } from '../interfaces/tenant-aware-entity.interface';
 
 @Injectable()
 export class TenantQueryFilter {
-  private readonly logger = new Logger(TenantQueryFilter.name);
-
   constructor(
     @Inject(TENANT_CONTEXT_READER_TOKEN)
     private readonly reader: ITenantContextReader,
@@ -37,12 +37,18 @@ export class TenantQueryFilter {
    * Resolve the tenant id that should scope the current query, or
    * `undefined` when bypass is active or no tenant is bound.
    */
-  getCurrentTenantId(): string | undefined {
-    if (this.reader.isBypassEnabled()) {
-      this.logger.debug('Tenant bypass enabled - skipping filter');
-      return undefined;
+  getCurrentTenantId(): string {
+    const tenantId = this.reader.getTenantId();
+    tenantLiteral(tenantId);
+    if (this.reader.isBypassEnabled() || !tenantId) {
+      throw new ForbiddenException('Ordinary tenant context required');
     }
-    return this.reader.getTenantId();
+    return tenantId;
+  }
+
+  validateTenantInput(value: unknown): void {
+    const tenantId = this.getCurrentTenantId();
+    validateTenantPredicate(value, tenantId);
   }
 
   /**
@@ -74,6 +80,7 @@ export class TenantQueryFilter {
     includeDeleted = false,
   ): O {
     const tenantId = this.getCurrentTenantId();
+    this.validateTenantInput(options?.where);
     const baseFilter: Record<string, unknown> = {};
 
     if (tenantId) {
@@ -121,21 +128,12 @@ export class TenantQueryFilter {
     alias: string,
     includeDeleted = false,
   ): SelectQueryBuilder<T> {
-    const qb = repository.createQueryBuilder(alias);
-
-    const tenantId = this.getCurrentTenantId();
-    if (tenantId) {
-      const fieldPath =
-        typeof tenantField === 'string'
-          ? `${alias}.${tenantField}`
-          : `${alias}.${String(tenantField)}`;
-      qb.andWhere(`${fieldPath} = :tenantId`, { tenantId });
-    }
-
-    if (!includeDeleted && this.hasSoftDelete(repository)) {
-      qb.andWhere(`${alias}."deletedAt" IS NULL`);
-    }
-
+    this.getCurrentTenantId();
+    const qb = scopedQueryBuilder(
+      repository.createQueryBuilder(alias),
+      this.reader,
+    );
+    if (includeDeleted) qb.withDeleted();
     return qb;
   }
 }

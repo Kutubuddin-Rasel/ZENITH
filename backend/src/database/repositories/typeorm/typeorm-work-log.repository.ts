@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -41,11 +45,14 @@ function toNum(value: string | number | null | undefined): number {
  */
 @Injectable()
 export class TypeOrmWorkLogRepository extends WorkLogRepository {
+  private readonly repo: TenantRepository<WorkLog>;
   constructor(
     @InjectRepository(WorkLog)
-    private readonly repo: Repository<WorkLog>,
+    repo: Repository<WorkLog>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
   }
 
   findById(id: string): Promise<WorkLog | null> {

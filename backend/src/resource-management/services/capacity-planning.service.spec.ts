@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { CapacityPlanningService } from './capacity-planning.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -45,6 +46,10 @@ describe('CapacityPlanningService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         CapacityPlanningService,
         {
           provide: getRepositoryToken(UserCapacity),

@@ -1,3 +1,5 @@
+import { TenantRepositoryFactory } from '../core/tenant';
+import { ForbiddenException } from '@nestjs/common';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -52,6 +54,7 @@ export class TelemetryAnalyticsService {
   constructor(
     @InjectRepository(TelemetryDailyMetric)
     private readonly metricsRepository: Repository<TelemetryDailyMetric>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {}
 
   /**
@@ -64,7 +67,10 @@ export class TelemetryAnalyticsService {
     organizationId: string,
     query: TelemetryAnalyticsQueryDto,
   ): Promise<TelemetryAnalyticsResponse> {
-    const qb = this.metricsRepository
+    if (organizationId !== this.tenantRepositoryFactory.getCurrentTenantId())
+      throw new ForbiddenException('Explicit foreign tenant denied');
+    const qb = this.tenantRepositoryFactory
+      .create(this.metricsRepository, 'organizationId')
       .createQueryBuilder('m')
       .select([
         'm.projectId AS "projectId"',

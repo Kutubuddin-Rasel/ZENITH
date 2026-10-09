@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource } from 'typeorm';
@@ -73,6 +74,7 @@ export class BoardCommandService
     private readonly cacheInvalidator: ICacheInvalidator,
     @Inject(BOARD_EVENT_FACTORY_TOKEN)
     private readonly boardEventFactory: IBoardEventFactory,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
   }
@@ -100,9 +102,14 @@ export class BoardCommandService
       const board = manager
         .getRepository(Board)
         .create({ projectId, ...boardData });
-      const persistedBoard = await manager.getRepository(Board).save(board);
+      const persistedBoard = await this.tenantRepositoryFactory
+        .create(manager.getRepository(Board), 'organizationId')
+        .save(board);
 
-      const colRepoTx = manager.getRepository(BoardColumn);
+      const colRepoTx = this.tenantRepositoryFactory.create(
+        manager.getRepository(BoardColumn),
+        'organizationId',
+      );
       let cols: BoardColumn[];
       if (columns && columns.length > 0) {
         cols = columns.map(

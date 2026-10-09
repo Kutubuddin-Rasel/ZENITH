@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -137,6 +138,7 @@ export class MicrosoftTeamsIntegrationService extends BaseIntegrationService {
     tokenManagerService: TokenManagerService,
     @Inject(ENCRYPTION_SERVICE_TOKEN)
     encryptionService: IEncryptionService,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super(
       integrationRepo,
@@ -145,6 +147,7 @@ export class MicrosoftTeamsIntegrationService extends BaseIntegrationService {
       rateLimitService,
       tokenManagerService,
       encryptionService,
+      tenantRepositoryFactory,
     );
   }
 

@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -33,12 +34,19 @@ export interface OutlierResult {
 
 @Injectable()
 export class PredictionAnalyticsService {
+  private readonly predictionLogRepo: TenantRepository<AIPredictionLog>;
   private readonly logger = new Logger(PredictionAnalyticsService.name);
 
   constructor(
     @InjectRepository(AIPredictionLog)
-    private readonly predictionLogRepo: Repository<AIPredictionLog>,
-  ) {}
+    predictionLogRepo: Repository<AIPredictionLog>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.predictionLogRepo = tenantRepositoryFactory.create(
+      predictionLogRepo,
+      'organizationId',
+    );
+  }
 
   /**
    * Get comprehensive shadow mode statistics

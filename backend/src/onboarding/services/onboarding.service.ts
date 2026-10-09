@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -28,11 +29,26 @@ export interface OnboardingStepData {
 
 @Injectable()
 export class OnboardingService {
+  private readonly onboardingRepo: TenantRepository<OnboardingProgress>;
   constructor(
     @InjectRepository(OnboardingProgress)
-    private onboardingRepo: Repository<OnboardingProgress>,
+    onboardingRepo: Repository<OnboardingProgress>,
     private readonly eventEmitter: EventEmitter2,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.onboardingRepo = tenantRepositoryFactory.create(
+      onboardingRepo,
+      'organizationId',
+    );
+  }
+
+  /** Initial state for the authentication-owned registration transaction. */
+  createInitialProgress(): Pick<OnboardingProgress, 'currentStep' | 'steps'> {
+    return {
+      currentStep: OnboardingStep.WELCOME,
+      steps: this.getDefaultSteps(),
+    };
+  }
 
   /**
    * Initialize onboarding for a new user

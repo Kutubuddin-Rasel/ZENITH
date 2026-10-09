@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
@@ -147,6 +148,10 @@ describe('GitHubIntegrationService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         {
           provide: GitHubIntegrationService,
           useClass: TestableGitHubIntegrationService,

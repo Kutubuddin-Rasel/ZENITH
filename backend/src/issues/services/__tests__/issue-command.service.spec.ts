@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.factory';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -62,6 +63,10 @@ describe('IssueCommandService', () => {
     jest.clearAllMocks();
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         IssueCommandService,
         { provide: IssueRepository, useValue: mockIssueRepo },
         { provide: IssueQueryService, useValue: mockQuery },

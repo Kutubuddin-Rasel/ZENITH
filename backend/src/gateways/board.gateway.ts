@@ -1,3 +1,8 @@
+import { ClsService } from 'nestjs-cls';
+import {
+  TENANT_CONTEXT_WRITER_TOKEN,
+  type ITenantContextWriter,
+} from '../core/tenant';
 import {
   WebSocketGateway,
   SubscribeMessage,
@@ -76,7 +81,23 @@ export class BoardGateway
     @Inject(BOARD_ACCESS_TOKEN)
     private readonly boardAccessService: IBoardAccess,
     private readonly wsSessionStore: WsSessionStore,
+    private readonly cls: ClsService,
+    @Inject(TENANT_CONTEXT_WRITER_TOKEN)
+    private readonly tenant: ITenantContextWriter,
   ) {}
+
+  private withTenant<T>(user: SocketUser, work: () => Promise<T>): Promise<T> {
+    return this.cls.runWith({}, async () => {
+      this.tenant.setTenantId(user.organizationId || '');
+      this.tenant.setActorId?.(user.id);
+      const revoke = this.tenant.scopeRevoker?.();
+      try {
+        return await work();
+      } finally {
+        revoke?.();
+      }
+    });
+  }
 
   afterInit(server: BoardServer): void {
     server.use((socket, next) => {
@@ -159,9 +180,8 @@ export class BoardGateway
         const boardId = roomName.replace('board:', '');
 
         // Re-validate access — user may have lost permissions
-        const access = await this.boardAccessService.validateAccess(
-          userId,
-          boardId,
+        const access = await this.withTenant(client.data.user, () =>
+          this.boardAccessService.validateAccess(userId, boardId),
         );
 
         if (access.granted) {
@@ -218,9 +238,8 @@ export class BoardGateway
     const userId = client.data.user.id;
 
     // Delegate authorization to service layer (arch-single-responsibility)
-    const access = await this.boardAccessService.validateAccess(
-      userId,
-      boardId,
+    const access = await this.withTenant(client.data.user, () =>
+      this.boardAccessService.validateAccess(userId, boardId),
     );
 
     if (!access.granted) {

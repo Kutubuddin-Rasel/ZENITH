@@ -1,3 +1,4 @@
+import { AuthUserRepository } from '../../repositories/abstract/auth-user.repository.abstract';
 import {
   ForbiddenException,
   Inject,
@@ -9,7 +10,6 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
-import { UsersService } from '../../../users/users.service';
 import { AuthConfig } from '../../../config/auth.config';
 import { TokenBlacklistService } from '../token-blacklist.service';
 import {
@@ -40,7 +40,7 @@ export class TokenService
   constructor(
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-    private readonly usersService: UsersService,
+    private readonly identityUsers: AuthUserRepository,
     private readonly tokenBlacklistService: TokenBlacklistService,
     private readonly sessions: SessionsService,
     @Inject(ACCOUNT_LOCKOUT_POLICY_TOKEN)
@@ -49,7 +49,9 @@ export class TokenService
 
   private async currentUser(userId: string) {
     try {
-      return await this.usersService.findOneById(userId);
+      const user = await this.identityUsers.findById(userId);
+      if (!user) throw new NotFoundException();
+      return user;
     } catch (error) {
       if (error instanceof NotFoundException)
         throw new UnauthorizedException('Invalid credential');

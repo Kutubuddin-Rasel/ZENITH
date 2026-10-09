@@ -238,7 +238,7 @@ export class AuditLog {
   timestamp: Date;
 
   @Column({ type: 'timestamp', nullable: true })
-  expiresAt: Date; // For log retention
+  expiresAt: Date | null; // Null holds required records without automatic expiration
 
   // Additional Metadata
   @Column({ type: 'jsonb', nullable: true })

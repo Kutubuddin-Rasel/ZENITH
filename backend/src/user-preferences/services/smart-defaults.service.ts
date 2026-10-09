@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import {
   Injectable,
   Logger,
@@ -5,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import {
   UserPreferences,
   UserPreferencesData,
@@ -45,17 +46,29 @@ export interface UserBehaviorPattern {
 
 @Injectable()
 export class SmartDefaultsService {
+  private readonly historyRepo: TenantRepository<PreferenceHistory>;
+  private readonly preferencesRepo: TenantRepository<UserPreferences>;
   private readonly logger = new Logger(SmartDefaultsService.name);
 
   constructor(
     @InjectRepository(UserPreferences)
-    private preferencesRepo: Repository<UserPreferences>,
+    preferencesRepo: Repository<UserPreferences>,
     @InjectRepository(PreferenceHistory)
-    private historyRepo: Repository<PreferenceHistory>,
+    historyRepo: Repository<PreferenceHistory>,
     @InjectRepository(ProjectTemplate)
     private templateRepo: Repository<ProjectTemplate>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
     @Optional() private projectIntelligence?: ProjectIntelligenceService,
-  ) {}
+  ) {
+    this.historyRepo = tenantRepositoryFactory.create(
+      historyRepo,
+      'organizationId',
+    );
+    this.preferencesRepo = tenantRepositoryFactory.create(
+      preferencesRepo,
+      'organizationId',
+    );
+  }
 
   /*
    * Get smart default suggestions for a new issue
@@ -775,10 +788,9 @@ export class SmartDefaultsService {
     // Ensure default row exists before opening the transaction
     await this.getUserPreferences(userId);
 
-    return this.preferencesRepo.manager.transaction(
-      async (em: EntityManager): Promise<UserPreferences> => {
-        const prefRepo = em.getRepository(UserPreferences);
-        const histRepo = em.getRepository(PreferenceHistory);
+    return this.preferencesRepo.transaction(
+      async (prefRepo): Promise<UserPreferences> => {
+        const histRepo = prefRepo.forEntity(PreferenceHistory);
 
         const preferences = await prefRepo.findOneOrFail({ where: { userId } });
         const previousTree = this.toJsonTree(preferences.preferences);
@@ -813,10 +825,9 @@ export class SmartDefaultsService {
    * row, and returns the restored preferences. Wrapped in a transaction.
    */
   async undoLastChange(userId: string): Promise<UserPreferencesData> {
-    return this.preferencesRepo.manager.transaction(
-      async (em: EntityManager): Promise<UserPreferencesData> => {
-        const prefRepo = em.getRepository(UserPreferences);
-        const histRepo = em.getRepository(PreferenceHistory);
+    return this.preferencesRepo.transaction(
+      async (prefRepo): Promise<UserPreferencesData> => {
+        const histRepo = prefRepo.forEntity(PreferenceHistory);
 
         const lastChange = await histRepo.findOne({
           where: { userId },
@@ -832,7 +843,7 @@ export class SmartDefaultsService {
         preferences.preferences = this.fromJsonTree(tree);
 
         await prefRepo.save(preferences);
-        await histRepo.delete({ id: lastChange.id });
+        await histRepo.delete(lastChange.id);
 
         return preferences.preferences;
       },

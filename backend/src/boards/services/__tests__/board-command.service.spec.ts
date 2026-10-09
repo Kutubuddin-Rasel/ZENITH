@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.factory';
 /* eslint-disable @typescript-eslint/unbound-method --
  * `expect(mock.method).toHaveBeenCalled()` reads a class-method reference,
  * which the rule flags as a `this`-scoping concern. Safe for jest mocks. */
@@ -135,6 +136,10 @@ describe('BoardCommandService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         BoardCommandService,
         BoardAuthzService,
         { provide: BoardRepository, useValue: boardRepo },

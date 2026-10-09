@@ -52,6 +52,11 @@ export abstract class AbstractRoleRepository {
   // ---- Writes --------------------------------------------------------------
 
   /** Create + persist a role with its initial permission set. */
+  abstract seedSystemRole(
+    legacyEnumValue: string,
+    permissions: readonly Permission[],
+  ): Promise<Role>;
+
   abstract create(input: RoleCreateInput): Promise<Role>;
 
   /** Replace a role's permission set and persist. Returns the saved role. */

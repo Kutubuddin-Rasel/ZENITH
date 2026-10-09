@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -21,11 +25,14 @@ import { IssueLinkRepository } from '../issue-link.repository';
  */
 @Injectable()
 export class TypeOrmIssueLinkRepository extends IssueLinkRepository {
+  private readonly repo: TenantRepository<IssueLink>;
   constructor(
     @InjectRepository(IssueLink)
-    private readonly repo: Repository<IssueLink>,
+    repo: Repository<IssueLink>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
   }
 
   findById(id: string): Promise<IssueLink | null> {

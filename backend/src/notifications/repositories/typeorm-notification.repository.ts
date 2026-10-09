@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 // src/notifications/repositories/typeorm-notification.repository.ts
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -26,10 +27,14 @@ import {
  */
 @Injectable()
 export class TypeormNotificationRepository implements INotificationRepository {
+  private readonly repo: TenantRepository<Notification>;
   constructor(
     @InjectRepository(Notification)
-    private readonly repo: Repository<Notification>,
-  ) {}
+    repo: Repository<Notification>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
+  }
 
   createEntities(
     userIds: string[],
@@ -38,7 +43,13 @@ export class TypeormNotificationRepository implements INotificationRepository {
     type: NotificationType,
   ): Notification[] {
     return userIds.map((uid) =>
-      this.repo.create({ userId: uid, message, context, type }),
+      this.repo.create({
+        userId: uid,
+        message,
+        context,
+        type,
+        organizationId: this.tenantRepositoryFactory.getCurrentTenantId(),
+      }),
     );
   }
 

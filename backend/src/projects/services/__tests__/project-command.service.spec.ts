@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.factory';
 /* eslint-disable @typescript-eslint/require-await, @typescript-eslint/no-unsafe-assignment */
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
@@ -42,7 +43,17 @@ describe('ProjectCommandService', () => {
   // The stub's `save` returns whatever entity was passed in (plus a synthetic
   // id) so the create() flow can proceed to the membersCommand.addMember and
   // optional templateApp.applyTemplate steps.
+  const transactionRepository = {
+    save: jest.fn(async (draft: unknown) => ({
+      ...(draft as Record<string, unknown>),
+      id: 'p-new',
+      isArchived: false,
+      createdAt: new Date('2026-05-01'),
+      updatedAt: new Date('2026-05-01'),
+    })),
+  };
   const managerStub = {
+    getRepository: jest.fn(() => transactionRepository),
     create: jest.fn((_entity: unknown, draft: unknown) => draft),
     save: jest.fn(async (_entity: unknown, draft: unknown) => ({
       ...(draft as Record<string, unknown>),
@@ -68,6 +79,10 @@ describe('ProjectCommandService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         ProjectCommandService,
         { provide: ProjectRepository, useValue: projects },
         { provide: PROJECT_QUERY_TOKEN, useValue: projectQuery },

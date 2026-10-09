@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { WorkflowTransitionsService } from './workflow-transitions.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -52,6 +53,10 @@ describe('WorkflowTransitionsService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         WorkflowTransitionsService,
         {
           provide: getRepositoryToken(WorkflowTransition),

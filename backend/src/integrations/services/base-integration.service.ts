@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -19,20 +20,37 @@ import type { IEncryptionService } from '../../common/interfaces/encryption.inte
  */
 @Injectable()
 export abstract class BaseIntegrationService {
+  protected readonly integrationRepo: TenantRepository<Integration>;
+  protected readonly externalDataRepo: TenantRepository<ExternalData>;
+  protected readonly searchIndexRepo: TenantRepository<SearchIndex>;
   protected abstract readonly logger: Logger;
   protected abstract readonly source: string;
 
   constructor(
     @InjectRepository(Integration)
-    protected readonly integrationRepo: Repository<Integration>,
+    integrationRepo: Repository<Integration>,
     @InjectRepository(ExternalData)
-    protected readonly externalDataRepo: Repository<ExternalData>,
+    externalDataRepo: Repository<ExternalData>,
     @InjectRepository(SearchIndex)
-    protected readonly searchIndexRepo: Repository<SearchIndex>,
+    searchIndexRepo: Repository<SearchIndex>,
     protected readonly rateLimitService: RateLimitService,
     protected readonly tokenManagerService: TokenManagerService,
     protected readonly encryptionService: IEncryptionService,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.integrationRepo = tenantRepositoryFactory.create(
+      integrationRepo,
+      'organizationId',
+    );
+    this.externalDataRepo = tenantRepositoryFactory.create(
+      externalDataRepo,
+      'organizationId',
+    );
+    this.searchIndexRepo = tenantRepositoryFactory.create(
+      searchIndexRepo,
+      'organizationId',
+    );
+  }
 
   /**
    * Executes an API call with automatic token refresh and rate limit handling.
@@ -125,6 +143,7 @@ export abstract class BaseIntegrationService {
       await this.updateSearchIndex(integrationId, type, externalId, mappedData);
     } catch (error) {
       this.logger.error('Failed to store external data:', error);
+      throw error;
     }
   }
 
@@ -187,6 +206,7 @@ export abstract class BaseIntegrationService {
       }
     } catch (error) {
       this.logger.error('Failed to update search index:', error);
+      throw error;
     }
   }
 }

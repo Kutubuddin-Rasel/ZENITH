@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, LessThan, Repository } from 'typeorm';
@@ -61,6 +62,7 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
     @InjectRepository(ApiKey)
     private readonly apiKeyRepo: Repository<ApiKey>,
     private readonly dataSource: DataSource,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
   }
@@ -84,27 +86,35 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
   }
 
   async findById(id: string): Promise<ApiKey | null> {
-    return this.apiKeyRepo.findOne({ where: { id } });
+    return this.tenantRepositoryFactory
+      .create(this.apiKeyRepo, 'organizationId')
+      .findOne({ where: { id } });
   }
 
   async findOneByIdForUser(id: string, userId: string): Promise<ApiKey | null> {
-    return this.apiKeyRepo.findOne({ where: { id, userId } });
+    return this.tenantRepositoryFactory
+      .create(this.apiKeyRepo, 'organizationId')
+      .findOne({ where: { id, userId } });
   }
 
   async findOneActiveByIdForUser(
     id: string,
     userId: string,
   ): Promise<ApiKey | null> {
-    return this.apiKeyRepo.findOne({
-      where: { id, userId, isActive: true },
-    });
+    return this.tenantRepositoryFactory
+      .create(this.apiKeyRepo, 'organizationId')
+      .findOne({
+        where: { id, userId, isActive: true },
+      });
   }
 
   async findAllByUserId(userId: string): Promise<ApiKey[]> {
-    return this.apiKeyRepo.find({
-      where: { userId },
-      order: { createdAt: 'DESC' },
-    });
+    return this.tenantRepositoryFactory
+      .create(this.apiKeyRepo, 'organizationId')
+      .find({
+        where: { userId },
+        order: { createdAt: 'DESC' },
+      });
   }
 
   async findByKeyPrefixActive(keyPrefix: string): Promise<ApiKey[]> {
@@ -122,11 +132,13 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
     cutoff: Date,
     batchSize: number,
   ): Promise<ExpiredApiKeyRow[]> {
-    return this.apiKeyRepo.find({
-      where: { revokeAt: LessThan(cutoff) },
-      take: batchSize,
-      select: ['id', 'keyPrefix', 'userId', 'revokeAt'],
-    });
+    return this.tenantRepositoryFactory
+      .create(this.apiKeyRepo, 'organizationId')
+      .find({
+        where: { revokeAt: LessThan(cutoff) },
+        take: batchSize,
+        select: ['id', 'keyPrefix', 'userId', 'revokeAt'],
+      });
   }
 
   async findUnusedCandidates(cutoff: Date, cap: number): Promise<ApiKey[]> {
@@ -144,10 +156,12 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
   }
 
   async findAllActive(): Promise<ActiveApiKeyRow[]> {
-    return this.apiKeyRepo.find({
-      where: { isActive: true },
-      select: ['id', 'keyPrefix', 'userId', 'rateLimit'],
-    });
+    return this.tenantRepositoryFactory
+      .create(this.apiKeyRepo, 'organizationId')
+      .find({
+        where: { isActive: true },
+        select: ['id', 'keyPrefix', 'userId', 'rateLimit'],
+      });
   }
 
   // ---------------------------------------------------------------------------
@@ -155,7 +169,9 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
   // ---------------------------------------------------------------------------
 
   async save(entity: ApiKey): Promise<ApiKey> {
-    return this.apiKeyRepo.save(entity);
+    return this.tenantRepositoryFactory
+      .create(this.apiKeyRepo, 'organizationId')
+      .save(entity);
   }
 
   createEntity(data: Partial<ApiKey>): ApiKey {
@@ -163,14 +179,18 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
   }
 
   async remove(entity: ApiKey): Promise<void> {
-    await this.apiKeyRepo.remove(entity);
+    await this.tenantRepositoryFactory
+      .create(this.apiKeyRepo, 'organizationId')
+      .remove(entity);
   }
 
   async batchDelete(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) {
       return;
     }
-    await this.apiKeyRepo.delete([...ids]);
+    await this.tenantRepositoryFactory
+      .create(this.apiKeyRepo, 'organizationId')
+      .delete([...ids]);
   }
 
   async updateLastUsed(id: string, timestamp: Date): Promise<void> {
@@ -178,7 +198,9 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
   }
 
   async markUnusedNotified(id: string, timestamp: Date): Promise<void> {
-    await this.apiKeyRepo.update(id, { unusedNotifiedAt: timestamp });
+    await this.tenantRepositoryFactory
+      .create(this.apiKeyRepo, 'organizationId')
+      .update(id, { unusedNotifiedAt: timestamp });
   }
 
   // ---------------------------------------------------------------------------
@@ -195,7 +217,11 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
     await queryRunner.startTransaction();
 
     try {
-      const oldKey = await queryRunner.manager.findOne(ApiKey, {
+      const scoped = this.tenantRepositoryFactory.create(
+        queryRunner.manager.getRepository(ApiKey),
+        'organizationId',
+      );
+      const oldKey = await scoped.findOne({
         where: { id: oldId },
       });
       if (!oldKey) {
@@ -204,11 +230,11 @@ export class PostgresApiKeyRepository extends AbstractApiKeyRepository {
         );
       }
 
-      const savedNewKey = await queryRunner.manager.save(ApiKey, newEntity);
+      const savedNewKey = await scoped.save(newEntity);
 
       oldKey.revokeAt = revokeAt;
       oldKey.rotatedToKeyId = savedNewKey.id;
-      const savedOldKey = await queryRunner.manager.save(ApiKey, oldKey);
+      const savedOldKey = await scoped.save(oldKey);
 
       await queryRunner.commitTransaction();
       return { oldKey: savedOldKey, newKey: savedNewKey };

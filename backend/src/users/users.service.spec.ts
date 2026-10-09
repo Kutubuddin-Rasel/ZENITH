@@ -53,10 +53,11 @@ describe('UsersService', () => {
         .mockImplementation((user: User) =>
           Promise.resolve({ ...mockUser, ...user }),
         ),
-      findById: jest.fn(),
+      findOne: jest.fn(),
       findByEmail: jest.fn(),
       findMany: jest.fn(),
       findByVerificationToken: jest.fn(),
+      updateEmailVerification: jest.fn(),
       searchUsers: jest.fn(),
       findAllWithMemberships: jest.fn(),
       findUnassigned: jest.fn(),
@@ -77,7 +78,7 @@ describe('UsersService', () => {
 
   function storedUser(seed: Partial<User> = {}) {
     let stored = { ...mockUser, ...seed };
-    userRepo.findById.mockImplementation(() => Promise.resolve({ ...stored }));
+    userRepo.findOne.mockImplementation(() => Promise.resolve({ ...stored }));
     userRepo.findByVerificationToken.mockImplementation(() =>
       Promise.resolve({ ...stored }),
     );
@@ -87,6 +88,15 @@ describe('UsersService', () => {
     });
     userRepo.update = jest.fn().mockImplementation((id, patch) => {
       if (id === stored.id) stored = { ...stored, ...patch } as User;
+      return Promise.resolve();
+    });
+    userRepo.updateEmailVerification.mockImplementation((_token, verified) => {
+      stored = {
+        ...stored,
+        emailVerified: verified,
+        emailVerificationToken: null,
+        emailVerificationExpiry: null,
+      };
       return Promise.resolve();
     });
     return () => stored;
@@ -203,13 +213,13 @@ describe('UsersService', () => {
 
   describe('findOneById', () => {
     it('returns the user when found', async () => {
-      userRepo.findById.mockResolvedValue(mockUser);
+      userRepo.findOne.mockResolvedValue(mockUser);
       const result = await service.findOneById('user-123');
       expect(result).toEqual(mockUser);
     });
 
     it('throws NotFoundException when missing', async () => {
-      userRepo.findById.mockResolvedValue(null);
+      userRepo.findOne.mockResolvedValue(null);
       await expect(service.findOneById('missing')).rejects.toThrow(
         NotFoundException,
       );
@@ -218,13 +228,15 @@ describe('UsersService', () => {
 
   describe('findOneByEmail', () => {
     it('lower-cases the email before lookup', async () => {
-      userRepo.findByEmail.mockResolvedValue(mockUser);
+      userRepo.findOne.mockResolvedValue(mockUser);
       await service.findOneByEmail('TEST@EXAMPLE.COM');
-      expect(userRepo.findByEmail).toHaveBeenCalledWith('test@example.com');
+      expect(userRepo.findOne).toHaveBeenCalledWith({
+        where: { email: 'test@example.com' },
+      });
     });
 
     it('returns null when not found', async () => {
-      userRepo.findByEmail.mockResolvedValue(null);
+      userRepo.findOne.mockResolvedValue(null);
       const result = await service.findOneByEmail('missing@example.com');
       expect(result).toBeNull();
     });
@@ -304,7 +316,7 @@ describe('UsersService', () => {
     });
 
     it('throws NotFoundException when the user does not exist', async () => {
-      userRepo.findById.mockResolvedValue(null);
+      userRepo.findOne.mockResolvedValue(null);
       await expect(service.deleteAccount('missing')).rejects.toThrow(
         NotFoundException,
       );

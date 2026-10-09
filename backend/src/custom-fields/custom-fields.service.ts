@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 // src/custom-fields/custom-fields.service.ts
 import {
   Inject,
@@ -34,15 +35,27 @@ interface UserContext {
  */
 @Injectable()
 export class CustomFieldsService {
+  private readonly definitionsRepository: TenantRepository<CustomFieldDefinition>;
+  private readonly valuesRepository: TenantRepository<CustomFieldValue>;
   constructor(
     @InjectRepository(CustomFieldDefinition)
-    private definitionsRepository: Repository<CustomFieldDefinition>,
+    definitionsRepository: Repository<CustomFieldDefinition>,
     @InjectRepository(CustomFieldValue)
-    private valuesRepository: Repository<CustomFieldValue>,
+    valuesRepository: Repository<CustomFieldValue>,
     @Inject(PROJECT_MEMBER_QUERY_TOKEN)
     private membersService: IProjectMemberQuery,
     private readonly auditLogsService: AuditLogsService,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.definitionsRepository = tenantRepositoryFactory.create(
+      definitionsRepository,
+      'organizationId',
+    );
+    this.valuesRepository = tenantRepositoryFactory.create(
+      valuesRepository,
+      'organizationId',
+    );
+  }
 
   /**
    * Validate user has required role in project

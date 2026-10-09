@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -26,6 +27,7 @@ export class PostgresAccessRuleRepository extends AccessRuleRepository {
     @InjectRepository(IPAccessRule)
     private readonly repo: Repository<IPAccessRule>,
     private readonly dataSource: DataSource,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
   }
@@ -48,18 +50,24 @@ export class PostgresAccessRuleRepository extends AccessRuleRepository {
   }
 
   findById(id: string): Promise<IPAccessRule | null> {
-    return this.repo.findOne({ where: { id } });
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .findOne({ where: { id } });
   }
 
   findMany(
     where: FindOptionsWhere<IPAccessRule> | FindOptionsWhere<IPAccessRule>[],
     options?: FindManyOptions<IPAccessRule>,
   ): Promise<IPAccessRule[]> {
-    return this.repo.find({ where, ...options });
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .find({ where, ...options });
   }
 
   findAll(options?: FindManyOptions<IPAccessRule>): Promise<IPAccessRule[]> {
-    return this.repo.find(options);
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .find(options);
   }
 
   findEmergencyRules(organizationId: string | null): Promise<IPAccessRule[]> {
@@ -85,18 +93,21 @@ export class PostgresAccessRuleRepository extends AccessRuleRepository {
   }
 
   save(rule: IPAccessRule | Partial<IPAccessRule>): Promise<IPAccessRule> {
-    return this.repo.save(rule as IPAccessRule);
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .save(rule as IPAccessRule);
   }
 
   async update(id: string, patch: Partial<IPAccessRule>): Promise<void> {
-    await this.repo.update(
-      id,
-      patch as Parameters<Repository<IPAccessRule>['update']>[1],
-    );
+    await this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .update(id, patch as Parameters<Repository<IPAccessRule>['update']>[1]);
   }
 
   async delete(id: string): Promise<void> {
-    await this.repo.delete(id);
+    await this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .delete(id);
   }
 
   async incrementHitCount(id: string): Promise<void> {
@@ -105,12 +116,14 @@ export class PostgresAccessRuleRepository extends AccessRuleRepository {
   }
 
   findExpiredBefore(cutoff: Date): Promise<IPAccessRule[]> {
-    return this.repo.find({
-      where: {
-        status: AccessRuleStatus.ACTIVE,
-        expiresAt: LessThan(cutoff),
-      },
-    });
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .find({
+        where: {
+          status: AccessRuleStatus.ACTIVE,
+          expiresAt: LessThan(cutoff),
+        },
+      });
   }
 
   runInTransaction<T>(
@@ -121,9 +134,11 @@ export class PostgresAccessRuleRepository extends AccessRuleRepository {
         rules: new PostgresAccessRuleRepository(
           manager.getRepository(IPAccessRule),
           this.dataSource,
+          this.tenantRepositoryFactory,
         ),
         history: new PostgresAccessRuleHistoryRepository(
           manager.getRepository(AccessRuleHistory),
+          this.tenantRepositoryFactory,
         ),
       };
       return work(tx);

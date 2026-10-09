@@ -164,6 +164,8 @@ export interface IReportExporter {
  * churn (mirrors the analytics OLAP-swap seam).
  */
 export interface IReportsReadModel {
+  assertProjectOwned(organizationId: string, projectId: string): Promise<void>;
+
   /** Per-sprint committed/completed story-point rollup for the given sprints. */
   getVelocityPoints(
     organizationId: string,
@@ -190,9 +192,8 @@ export interface IReportsReadModel {
   ): Promise<IssueBreakdownResult>;
 
   /**
-   * Tenant-bypassing background read for the weekly cron sweep. Analogous to
-   * sprints' `findAllActiveSystemWide` — MUST NOT be reached from a
-   * user-facing path. Returns the slim projection the dispatcher needs.
+   * Global weekly discovery; unavailable until bounded system authority is
+   * approved. Job/admin classification alone does not authorize this read.
    */
   findActiveProjectsForScheduling(): Promise<readonly SchedulableProject[]>;
 }

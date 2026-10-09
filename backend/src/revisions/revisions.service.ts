@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 // src/revisions/revisions.service.ts
 import {
   Injectable,
@@ -51,13 +52,17 @@ const ENTITY_ORG_RESOLUTION: Record<
 
 @Injectable()
 export class RevisionsService {
+  private readonly revRepo: TenantRepository<Revision>;
   private readonly logger = new Logger(RevisionsService.name);
 
   constructor(
     @InjectRepository(Revision)
-    private revRepo: Repository<Revision>,
+    revRepo: Repository<Revision>,
     private readonly diffService: DiffService,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.revRepo = tenantRepositoryFactory.create(revRepo, 'organizationId');
+  }
 
   /**
    * Resolve the organizationId that owns a given entity.
@@ -76,26 +81,19 @@ export class RevisionsService {
       throw new BadRequestException(`Unsupported entity type: ${type}`);
     }
 
-    const manager = this.revRepo.manager;
-
-    if (meta.projectColumn === 'organizationId') {
-      const row: { organizationId: string | null } | undefined = await manager
-        .createQueryBuilder()
-        .select('p."organizationId"', 'organizationId')
-        .from(meta.table, 'p')
-        .where('p.id = :id', { id: entityId })
-        .getRawOne();
-      return row?.organizationId ?? null;
-    }
-
-    const row: { organizationId: string | null } | undefined = await manager
-      .createQueryBuilder()
-      .select('proj."organizationId"', 'organizationId')
-      .from(meta.table, 'e')
-      .innerJoin('projects', 'proj', 'proj.id = e."projectId"')
-      .where('e.id = :id', { id: entityId })
-      .getRawOne();
-    return row?.organizationId ?? null;
+    const entities = {
+      Project,
+      Issue,
+      Sprint,
+      Board,
+      Release,
+      Label,
+      Component,
+    };
+    const parent = await this.revRepo.transaction(async (revisions) =>
+      revisions.forEntity(entities[type]).findOneBy({ id: entityId }),
+    );
+    return parent ? this.tenantRepositoryFactory.getCurrentTenantId() : null;
   }
 
   /**
@@ -107,6 +105,8 @@ export class RevisionsService {
     entityId: string,
     organizationId: string,
   ): Promise<void> {
+    if (organizationId !== this.tenantRepositoryFactory.getCurrentTenantId())
+      throw new ForbiddenException('Explicit foreign tenant denied');
     const ownerOrgId = await this.resolveEntityOrgId(type, entityId);
     if (ownerOrgId === null) {
       throw new NotFoundException(`${type} not found`);
@@ -136,8 +136,7 @@ export class RevisionsService {
    * Replaces per-entity revision fetching (100 issues = 100 queries)
    * with chunked batch queries (100 issues = 1 query).
    *
-   * NOTE: Internal/analytics path. Tenant isolation is the caller's
-   * responsibility — IDs must already be filtered to the active tenant.
+   * Persistence independently scopes every persisted revision owner.
    */
   async listBatch(
     entityType: EntityType,
@@ -202,8 +201,19 @@ export class RevisionsService {
         `Entity class for type '${type}' not implemented in rollback`,
       );
 
-    const repo = this.revRepo.manager.getRepository(entityClass);
-    await repo.save(rev.snapshot as ObjectLiteral);
+    await this.revRepo.transaction(async (revisions) => {
+      const current = await revisions.findOneBy({ id: revisionId });
+      if (
+        !current ||
+        current.entityType !== type ||
+        current.entityId !== entityId
+      )
+        throw new NotFoundException('Revision not found');
+      const snapshot = current.snapshot as ObjectLiteral;
+      if (!snapshot || snapshot.id !== entityId)
+        throw new ForbiddenException('Revision target mismatch');
+      await revisions.forEntity(entityClass).save(snapshot);
+    });
 
     return rev.snapshot as ObjectLiteral;
   }

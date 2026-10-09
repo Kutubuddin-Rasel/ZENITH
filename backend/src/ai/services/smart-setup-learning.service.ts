@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 /**
  * Smart Setup Learning Service
  * Records template selections and updates user preferences for personalization
@@ -63,15 +64,22 @@ const LEARNING_CONFIG = {
 
 @Injectable()
 export class SmartSetupLearningService {
+  private readonly userPrefsRepo: TenantRepository<UserPreferences>;
   private readonly logger = new Logger(SmartSetupLearningService.name);
 
   constructor(
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
     @InjectRepository(UserPreferences)
-    private readonly userPrefsRepo: Repository<UserPreferences>,
+    userPrefsRepo: Repository<UserPreferences>,
     @InjectRepository(ProjectTemplate)
     private readonly templateRepo: Repository<ProjectTemplate>,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.userPrefsRepo = tenantRepositoryFactory.create(
+      userPrefsRepo,
+      'organizationId',
+    );
+  }
 
   /**
    * Record a template selection for learning

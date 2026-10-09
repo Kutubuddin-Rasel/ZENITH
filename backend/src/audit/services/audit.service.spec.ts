@@ -1,3 +1,4 @@
+import { TenantQueryFilter } from '../../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuditService } from './audit.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -42,6 +43,14 @@ describe('AuditService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuditService,
+        {
+          provide: TenantQueryFilter,
+          useValue: {
+            createQueryBuilder: () => mockRepo.createQueryBuilder(),
+            validateTenantInput: jest.fn(),
+            getCurrentTenantId: () => 'org-1',
+          },
+        },
         { provide: getRepositoryToken(AuditLog), useValue: mockRepo },
         { provide: getRepositoryToken(User), useValue: mockRepo },
         // Tenant-isolation refactor: `log()` enqueues security alerts for
@@ -99,6 +108,8 @@ describe('AuditService', () => {
       const expiryMatcher: unknown = expect.any(Object);
       expect(auditRepo.delete).toHaveBeenCalledWith({
         expiresAt: expiryMatcher, // LessThan match
+        isRetained: false,
+        organizationId: 'org-1',
       });
     });
   });

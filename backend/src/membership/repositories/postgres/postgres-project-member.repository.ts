@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
@@ -27,11 +31,14 @@ import { AbstractProjectMemberRepository } from '../abstract/project-member.repo
  */
 @Injectable()
 export class PostgresProjectMemberRepository extends AbstractProjectMemberRepository {
+  private readonly pmRepo: TenantRepository<ProjectMember>;
   constructor(
     @InjectRepository(ProjectMember)
-    private readonly pmRepo: Repository<ProjectMember>,
+    pmRepo: Repository<ProjectMember>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.pmRepo = tenantRepositoryFactory.create(pmRepo, 'organizationId');
   }
 
   async findOne(
@@ -39,7 +46,12 @@ export class PostgresProjectMemberRepository extends AbstractProjectMemberReposi
     userId: string,
     manager?: EntityManager,
   ): Promise<ProjectMember | null> {
-    const repo = manager ? manager.getRepository(ProjectMember) : this.pmRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(ProjectMember),
+          'organizationId',
+        )
+      : this.pmRepo;
     return repo.findOneBy({ projectId, userId });
   }
 
@@ -71,7 +83,12 @@ export class PostgresProjectMemberRepository extends AbstractProjectMemberReposi
     pm: ProjectMember,
     manager?: EntityManager,
   ): Promise<ProjectMember> {
-    const repo = manager ? manager.getRepository(ProjectMember) : this.pmRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(ProjectMember),
+          'organizationId',
+        )
+      : this.pmRepo;
     return repo.save(pm);
   }
 

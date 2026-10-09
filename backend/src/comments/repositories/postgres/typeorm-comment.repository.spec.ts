@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Comment } from '../../entities/comment.entity';
@@ -24,6 +25,7 @@ describe('TypeormCommentRepository', () => {
     const module = await Test.createTestingModule({
       providers: [
         TypeormCommentRepository,
+        { provide: TenantRepositoryFactory, useValue: { create: () => repo } },
         { provide: getRepositoryToken(Comment), useValue: repo },
       ],
     }).compile();

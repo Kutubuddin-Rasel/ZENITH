@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 // src/watchers/watchers.service.ts
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -26,21 +27,38 @@ export interface WatcherEventMeta {
 
 @Injectable()
 export class WatchersService {
+  private readonly watcherRepo: TenantRepository<Watcher>;
+  private readonly projectRepo: TenantRepository<Project>;
+  private readonly issueRepo: TenantRepository<Issue>;
   constructor(
     @InjectRepository(Watcher)
-    private watcherRepo: Repository<Watcher>,
+    watcherRepo: Repository<Watcher>,
     // REFACTORED: Direct repository injection instead of ProjectsService
     @InjectRepository(Project)
-    private projectRepo: Repository<Project>,
+    projectRepo: Repository<Project>,
     // REFACTORED: Direct repository injection instead of IssuesService
     @InjectRepository(Issue)
-    private issueRepo: Repository<Issue>,
+    issueRepo: Repository<Issue>,
     @Inject(PROJECT_MEMBER_QUERY_TOKEN)
     private membersService: IProjectMemberQuery,
     private notifications: NotificationsEmitter,
     // REFACTORED: Using EventEmitter2 instead of NotificationsService
     private eventEmitter: EventEmitter2,
-  ) {}
+    tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.watcherRepo = tenantRepositoryFactory.create(
+      watcherRepo,
+      'organizationId',
+    );
+    this.projectRepo = tenantRepositoryFactory.create(
+      projectRepo,
+      'organizationId',
+    );
+    this.issueRepo = tenantRepositoryFactory.create(
+      issueRepo,
+      'organizationId',
+    );
+  }
 
   /** Toggle project watcher: if exists remove, else add */
   async toggleProjectWatcher(

@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder, ObjectLiteral } from 'typeorm';
@@ -49,14 +50,26 @@ export interface AdminOverviewResult {
 
 @Injectable()
 export class SatisfactionService {
+  private readonly metricRepo: TenantRepository<SatisfactionMetric>;
+  private readonly surveyRepo: TenantRepository<SatisfactionSurvey>;
   private readonly logger = new Logger(SatisfactionService.name);
 
   constructor(
     @InjectRepository(SatisfactionMetric)
-    private metricRepo: Repository<SatisfactionMetric>,
+    metricRepo: Repository<SatisfactionMetric>,
     @InjectRepository(SatisfactionSurvey)
-    private surveyRepo: Repository<SatisfactionSurvey>,
-  ) {}
+    surveyRepo: Repository<SatisfactionSurvey>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.metricRepo = tenantRepositoryFactory.create(
+      metricRepo,
+      'organizationId',
+    );
+    this.surveyRepo = tenantRepositoryFactory.create(
+      surveyRepo,
+      'organizationId',
+    );
+  }
 
   async trackMetric(
     userId: string,

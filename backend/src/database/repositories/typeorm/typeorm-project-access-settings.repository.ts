@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -27,11 +31,14 @@ import { ProjectAccessSettingsRepository } from '../project-access-settings.repo
  */
 @Injectable()
 export class TypeOrmProjectAccessSettingsRepository extends ProjectAccessSettingsRepository {
+  private readonly repo: TenantRepository<ProjectAccessSettings>;
   constructor(
     @InjectRepository(ProjectAccessSettings)
-    private readonly repo: Repository<ProjectAccessSettings>,
+    repo: Repository<ProjectAccessSettings>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
   }
 
   findByProject(
@@ -39,7 +46,10 @@ export class TypeOrmProjectAccessSettingsRepository extends ProjectAccessSetting
     manager?: EntityManager,
   ): Promise<ProjectAccessSettings | null> {
     const repo = manager
-      ? manager.getRepository(ProjectAccessSettings)
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(ProjectAccessSettings),
+          'organizationId',
+        )
       : this.repo;
     return repo.findOne({ where: { projectId } });
   }

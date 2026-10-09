@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../src/core/tenant/tenant-repository.factory';
 import { RateLimitService } from '../../src/integrations/services/rate-limit.service';
 import { TokenManagerService } from '../../src/integrations/services/token-manager.service';
 import { ENCRYPTION_SERVICE_TOKEN } from '../../src/common/constants/encryption.tokens';
@@ -54,6 +55,10 @@ describe('SlackIntegrationService (bounded service composition; synthetic persis
     jest.clearAllMocks();
     module = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         {
           provide: RateLimitService,
           useValue: { executeWithRetry: (fn: () => Promise<unknown>) => fn() },

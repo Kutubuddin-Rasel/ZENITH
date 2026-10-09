@@ -1,3 +1,4 @@
+import { TenantQueryFilter } from '../../core/tenant';
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, LessThan, SelectQueryBuilder } from 'typeorm';
@@ -111,6 +112,7 @@ export class AuditService {
     private userRepo: Repository<User>,
     @InjectQueue(SECURITY_ALERTS_QUEUE)
     private readonly securityAlertsQueue: Queue<SecurityAlertJobPayload>,
+    private readonly tenantQueryFilter: TenantQueryFilter,
   ) {}
 
   /**
@@ -281,7 +283,11 @@ export class AuditService {
   async getAuditLogs(
     filter: AuditLogFilter,
   ): Promise<{ logs: AuditLog[]; total: number }> {
-    const query = this.auditLogRepo.createQueryBuilder('audit');
+    const query = this.tenantQueryFilter.createQueryBuilder(
+      this.auditLogRepo,
+      'organizationId',
+      'audit',
+    );
 
     // MANDATORY: Database-level tenant isolation
     this.applyTenantFilter(query, filter.organizationId);
@@ -388,7 +394,11 @@ export class AuditService {
     startDate?: Date,
     endDate?: Date,
   ): Promise<Readable> {
-    const query = this.auditLogRepo.createQueryBuilder('audit');
+    const query = this.tenantQueryFilter.createQueryBuilder(
+      this.auditLogRepo,
+      'organizationId',
+      'audit',
+    );
 
     // MANDATORY: Database-level tenant isolation
     this.applyTenantFilter(query, organizationId);
@@ -419,7 +429,11 @@ export class AuditService {
     // Build a base query factory that always includes the tenant filter.
     // Each aggregation query gets its own QueryBuilder instance.
     const baseQuery = (): SelectQueryBuilder<AuditLog> => {
-      const qb = this.auditLogRepo.createQueryBuilder('audit');
+      const qb = this.tenantQueryFilter.createQueryBuilder(
+        this.auditLogRepo,
+        'organizationId',
+        'audit',
+      );
       this.applyTenantFilter(qb, organizationId);
       if (startDate) {
         qb.andWhere('audit.timestamp >= :startDate', { startDate });
@@ -472,7 +486,7 @@ export class AuditService {
       .select('audit.userId', 'userId')
       .addSelect('audit.userName', 'userName')
       .addSelect('COUNT(*)', 'count')
-      .where('audit.userId IS NOT NULL')
+      .andWhere('audit.userId IS NOT NULL')
       .groupBy('audit.userId')
       .addGroupBy('audit.userName')
       .orderBy('count', 'DESC')
@@ -483,7 +497,7 @@ export class AuditService {
     const topProjectsRows: AggregatedCountRow[] = await baseQuery()
       .select('audit.projectId', 'key')
       .addSelect('COUNT(*)', 'count')
-      .where('audit.projectId IS NOT NULL')
+      .andWhere('audit.projectId IS NOT NULL')
       .groupBy('audit.projectId')
       .orderBy('count', 'DESC')
       .limit(10)
@@ -541,6 +555,8 @@ export class AuditService {
   async cleanupExpiredLogs(): Promise<number> {
     const result = await this.auditLogRepo.delete({
       expiresAt: LessThan(new Date()),
+      isRetained: false,
+      organizationId: this.tenantQueryFilter.getCurrentTenantId(),
     });
     return result.affected || 0;
   }
@@ -571,6 +587,7 @@ export class AuditService {
         'Tenant context required for audit log access',
       );
     }
+    this.tenantQueryFilter.validateTenantInput({ organizationId });
     qb.andWhere('audit.organizationId = :organizationId', { organizationId });
   }
 
@@ -585,6 +602,7 @@ export class AuditService {
       {
         timestamp: LessThan(cutoffDate),
         isRetained: false,
+        organizationId: this.tenantQueryFilter.getCurrentTenantId(),
       },
       {
         isRetained: true,

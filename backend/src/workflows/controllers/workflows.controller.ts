@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import {
   Controller,
   Get,
@@ -38,14 +39,26 @@ import {
   UserThrottlerGuard,
 )
 export class WorkflowsController {
+  private readonly workflowRepo: TenantRepository<Workflow>;
+  private readonly executionRepo: TenantRepository<WorkflowExecution>;
   constructor(
     private workflowEngineService: WorkflowEngineService,
     private workflowDesignerService: WorkflowDesignerService,
     @InjectRepository(Workflow)
-    private workflowRepo: Repository<Workflow>,
+    workflowRepo: Repository<Workflow>,
     @InjectRepository(WorkflowExecution)
-    private executionRepo: Repository<WorkflowExecution>,
-  ) {}
+    executionRepo: Repository<WorkflowExecution>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.workflowRepo = tenantRepositoryFactory.create(
+      workflowRepo,
+      'organizationId',
+    );
+    this.executionRepo = tenantRepositoryFactory.create(
+      executionRepo,
+      'organizationId',
+    );
+  }
 
   @Post()
   @RequirePermission('projects:edit')

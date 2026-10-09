@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -109,18 +110,37 @@ export interface SystemAnalytics {
 
 @Injectable()
 export class WorkflowAnalyticsService {
+  private readonly ruleRepo: TenantRepository<AutomationRule>;
+  private readonly workflowRepo: TenantRepository<Workflow>;
+  private readonly executionRepo: TenantRepository<WorkflowExecution>;
+  private readonly templateRepo: TenantRepository<WorkflowTemplate>;
   private readonly logger = new Logger(WorkflowAnalyticsService.name);
 
   constructor(
     @InjectRepository(Workflow)
-    private workflowRepo: Repository<Workflow>,
+    workflowRepo: Repository<Workflow>,
     @InjectRepository(WorkflowExecution)
-    private executionRepo: Repository<WorkflowExecution>,
+    executionRepo: Repository<WorkflowExecution>,
     @InjectRepository(AutomationRule)
-    private ruleRepo: Repository<AutomationRule>,
+    ruleRepo: Repository<AutomationRule>,
     @InjectRepository(WorkflowTemplate)
-    private templateRepo: Repository<WorkflowTemplate>,
-  ) {}
+    templateRepo: Repository<WorkflowTemplate>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.ruleRepo = tenantRepositoryFactory.create(ruleRepo, 'organizationId');
+    this.workflowRepo = tenantRepositoryFactory.create(
+      workflowRepo,
+      'organizationId',
+    );
+    this.executionRepo = tenantRepositoryFactory.create(
+      executionRepo,
+      'organizationId',
+    );
+    this.templateRepo = tenantRepositoryFactory.create(
+      templateRepo,
+      'organizationId',
+    );
+  }
 
   async getWorkflowPerformanceMetrics(
     workflowId: string,

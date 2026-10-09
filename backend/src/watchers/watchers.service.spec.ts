@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -34,6 +35,10 @@ describe('WatchersService', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repo: unknown) => repo },
+        },
         WatchersService,
         { provide: getRepositoryToken(Watcher), useValue: mockRepo },
         { provide: getRepositoryToken(Project), useValue: mockRepo },

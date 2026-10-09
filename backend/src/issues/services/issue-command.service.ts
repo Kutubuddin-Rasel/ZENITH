@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import {
   BadRequestException,
   ConflictException,
@@ -68,6 +69,7 @@ export class IssueCommandService implements IIssueCommand {
     @Inject(CACHE_INVALIDATOR_TOKEN)
     private readonly cacheInvalidator: ICacheInvalidator,
     private readonly dataSource: DataSource,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {}
 
   /** Create a new issue & notify. */
@@ -515,7 +517,9 @@ export class IssueCommandService implements IIssueCommand {
     issue.labels = uniqueLabels;
 
     const saved = await this.dataSource.transaction(async (manager) => {
-      const res = await manager.save(issue);
+      const res = await this.tenantRepositoryFactory
+        .create(manager.getRepository(Issue), 'organizationId')
+        .save(issue);
       return res;
     });
 

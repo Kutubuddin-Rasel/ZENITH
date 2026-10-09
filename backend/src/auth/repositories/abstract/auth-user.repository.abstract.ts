@@ -1,3 +1,4 @@
+import type { OnboardingProgress } from '../../../onboarding/entities/onboarding-progress.entity';
 import { User } from '../../../users/entities/user.entity';
 
 /**
@@ -5,12 +6,16 @@ import { User } from '../../../users/entities/user.entity';
  * auth module. Concrete TypeORM implementation lives in
  * `auth/repositories/concrete/postgres-auth-user.repository.ts`.
  *
- * SCOPE: only the read/write verbs that the auth services currently need
- * (SAML JIT provisioning, 2FA admin lookup). Local-registration and
- * password-change writes continue to flow through `UsersService` and are
- * NOT exposed here.
+ * Narrow pre-tenant credential lookup and fresh registration bootstrap.
+ * Ordinary user-directory access uses the scoped UserRepository.
  */
 export abstract class AuthUserRepository {
+  /** Pre-tenant registration: provision only the freshly created identity and its initial progress. */
+  abstract provisionRegistration(
+    seed: Partial<User>,
+    progress: Partial<OnboardingProgress>,
+  ): Promise<User>;
+
   /** Lookup by primary key. Resolves to `null` when no row exists. */
   abstract findById(id: string): Promise<User | null>;
 

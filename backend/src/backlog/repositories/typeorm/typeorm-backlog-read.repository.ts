@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -19,11 +23,14 @@ import { BacklogReadRepository } from '../abstract/backlog-read.repository.abstr
  */
 @Injectable()
 export class TypeOrmBacklogReadRepository extends BacklogReadRepository {
+  private readonly issues: TenantRepository<Issue>;
   constructor(
     @InjectRepository(Issue)
-    private readonly issues: Repository<Issue>,
+    issues: Repository<Issue>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.issues = tenantRepositoryFactory.create(issues, 'organizationId');
   }
 
   findBacklogPage(

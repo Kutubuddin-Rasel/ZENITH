@@ -1,3 +1,5 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
+import { ProjectMember } from '../../membership/entities/project-member.entity';
 /**
  * Project Creation Orchestrator
  *
@@ -50,6 +52,7 @@ export class ProjectCreationOrchestrator {
     @Inject(forwardRef(() => TemplateApplicationService))
     private readonly templateApplicationService: TemplateApplicationService,
     private readonly wizardDtoMapper: WizardDtoMapper,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {}
 
   /**
@@ -95,7 +98,9 @@ export class ProjectCreationOrchestrator {
         organizationId: organizationId || undefined,
       });
 
-      const savedProject = await queryRunner.manager.save(Project, project);
+      const savedProject = await this.tenantRepositoryFactory
+        .create(queryRunner.manager.getRepository(Project), 'organizationId')
+        .save(project);
       this.logger.debug(`Created project entity: ${savedProject.id}`);
 
       // Step 2: Assign project lead
@@ -174,14 +179,12 @@ export class ProjectCreationOrchestrator {
     userId: string,
     role: ProjectRole,
   ): Promise<void> {
-    // Use the membership service with the transaction manager
-    // For now, we'll directly insert - can be refactored to use service method
-    await queryRunner.manager.query(
-      `INSERT INTO project_members ("projectId", "userId", "roleName", "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, NOW(), NOW())
-       ON CONFLICT ("projectId", "userId") DO NOTHING`,
-      [projectId, userId, role],
-    );
+    await this.tenantRepositoryFactory
+      .create(
+        queryRunner.manager.getRepository(ProjectMember),
+        'organizationId',
+      )
+      .save({ projectId, userId, roleName: role });
   }
 
   /**

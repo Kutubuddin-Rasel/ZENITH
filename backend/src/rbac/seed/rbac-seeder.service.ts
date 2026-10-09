@@ -103,17 +103,10 @@ export class RbacSeederService implements IRbacSeeder, OnModuleInit {
 
       const permissions = await this.hydratePermissions(roleDef.permissions);
 
-      await this.roleRepository.create({
-        name: roleDef.name,
-        description: roleDef.description,
-        organizationId: null,
-        isSystemRole: true,
-        legacyEnumValue: roleDef.legacyEnumValue,
-        color: roleDef.color,
-        sortOrder: roleDef.sortOrder,
-        parentRoleId: null,
+      await this.roleRepository.seedSystemRole(
+        roleDef.legacyEnumValue,
         permissions,
-      });
+      );
 
       this.logger.log(
         `Seeded system role "${roleDef.name}" with ${permissions.length} permissions`,

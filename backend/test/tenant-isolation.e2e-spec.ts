@@ -6,7 +6,7 @@
  */
 
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { ForbiddenException, INestApplication } from '@nestjs/common';
 import { TypeOrmModule, getRepositoryToken } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { ClsModule, ClsService } from 'nestjs-cls';
@@ -242,8 +242,7 @@ describe('Tenant Isolation (Red Team Test)', () => {
       );
 
       // Run as Tenant B with QueryBuilder
-      // NOTE: Must use .andWhere() to preserve the tenant filter
-      // Using .where() would OVERWRITE the pre-applied tenant filter
+      // SQL assembly preserves tenant scope after caller composition.
       const projectsAsB = await runAsTenant(tenantB.id, async () => {
         return tenantProjectRepo
           .createQueryBuilder('project')
@@ -274,51 +273,27 @@ describe('Tenant Isolation (Red Team Test)', () => {
   });
 
   describe('Bypass Functionality', () => {
-    it('should allow bypass for admin operations', async () => {
-      const tenantProjectRepo = tenantRepoFactory.create(
-        projectRepo,
-        'organizationId',
-      );
-
-      // Admin operation with bypass enabled
-      const allProjects = await runAsTenant(tenantB.id, async () => {
-        // Enable bypass (simulating admin context)
-        tenantContext.enableBypass(
-          'Tenant isolation test: explicit cross-tenant read',
-          'system:tenant-isolation-e2e',
-        );
-
-        try {
-          return await tenantProjectRepo.find();
-        } finally {
-          // IMPORTANT: Always disable bypass after use
-          tenantContext.disableBypass(
-            'Tenant isolation test: restore tenant filtering',
+    it('refuses an unapproved admin bypass and retains tenant scope', async () => {
+      const repo = tenantRepoFactory.create(projectRepo, 'organizationId');
+      await runAsTenant(tenantB.id, async () => {
+        expect(() =>
+          tenantContext.enableBypass(
+            'legacy admin request',
             'system:tenant-isolation-e2e',
-          );
-        }
+          ),
+        ).toThrow(ForbiddenException);
+        expect(tenantContext.isBypassEnabled()).toBe(false);
+        expect(await repo.find()).toEqual([]);
       });
-
-      // With bypass, can see all tenants' data
-      expect(allProjects.length).toBeGreaterThanOrEqual(1);
     });
   });
 
   describe('No Tenant Context', () => {
-    it('characterizes the known fail-open behavior without tenant context (P0-C1 debt)', async () => {
-      const tenantProjectRepo = tenantRepoFactory.create(
-        projectRepo,
-        'organizationId',
+    it('denies an ordinary read with missing tenant context', async () => {
+      const repo = tenantRepoFactory.create(projectRepo, 'organizationId');
+      await expect(clsService.run(() => repo.find())).rejects.toThrow(
+        ForbiddenException,
       );
-
-      // Run without setting tenant (e.g., system background job)
-      const allProjects = await clsService.run(async () => {
-        // Note: Not setting TENANT_ID_KEY
-        return tenantProjectRepo.find();
-      });
-
-      // Without tenant context, no filter is applied
-      expect(allProjects.length).toBeGreaterThanOrEqual(1);
     });
   });
 });

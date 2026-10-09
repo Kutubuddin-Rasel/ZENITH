@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 // src/releases/repositories/postgres/postgres-release.repository.ts
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -22,21 +26,32 @@ import type {
  * relocated here from the god class).
  *
  * EntityManager-passthrough: each write resolves its working repository as
- * `manager ? manager.getRepository(X) : this.<repo>`, so when a command service
+ * `manager ? this.tenantRepositoryFactory.create(manager.getRepository(X), 'organizationId') : this.<repo>`, so when a command service
  * supplies its `transaction(manager => …)` it joins that transaction; called
  * bare, it runs standalone (binary-compatible with the legacy non-tx paths).
  */
 @Injectable()
 export class PostgresReleaseRepository implements IReleaseRepository {
+  private readonly relRepo: TenantRepository<Release>;
+  private readonly linkRepo: TenantRepository<IssueRelease>;
+  private readonly attachmentRepo: TenantRepository<ReleaseAttachment>;
   constructor(
     @InjectRepository(Release)
-    private readonly relRepo: Repository<Release>,
+    relRepo: Repository<Release>,
     @InjectRepository(IssueRelease)
-    private readonly linkRepo: Repository<IssueRelease>,
+    linkRepo: Repository<IssueRelease>,
     @InjectRepository(ReleaseAttachment)
-    private readonly attachmentRepo: Repository<ReleaseAttachment>,
+    attachmentRepo: Repository<ReleaseAttachment>,
     private readonly dataSource: DataSource,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.relRepo = tenantRepositoryFactory.create(relRepo, 'organizationId');
+    this.linkRepo = tenantRepositoryFactory.create(linkRepo, 'organizationId');
+    this.attachmentRepo = tenantRepositoryFactory.create(
+      attachmentRepo,
+      'organizationId',
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Release
@@ -47,7 +62,12 @@ export class PostgresReleaseRepository implements IReleaseRepository {
   }
 
   saveRelease(release: Release, manager?: EntityManager): Promise<Release> {
-    const repo = manager ? manager.getRepository(Release) : this.relRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(Release),
+          'organizationId',
+        )
+      : this.relRepo;
     return repo.save(release);
   }
 
@@ -55,7 +75,12 @@ export class PostgresReleaseRepository implements IReleaseRepository {
     release: Release,
     manager?: EntityManager,
   ): Promise<void> {
-    const repo = manager ? manager.getRepository(Release) : this.relRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(Release),
+          'organizationId',
+        )
+      : this.relRepo;
     await repo.remove(release);
   }
 
@@ -133,12 +158,22 @@ export class PostgresReleaseRepository implements IReleaseRepository {
   }
 
   saveLink(link: IssueRelease, manager?: EntityManager): Promise<IssueRelease> {
-    const repo = manager ? manager.getRepository(IssueRelease) : this.linkRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(IssueRelease),
+          'organizationId',
+        )
+      : this.linkRepo;
     return repo.save(link);
   }
 
   async removeLink(link: IssueRelease, manager?: EntityManager): Promise<void> {
-    const repo = manager ? manager.getRepository(IssueRelease) : this.linkRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(IssueRelease),
+          'organizationId',
+        )
+      : this.linkRepo;
     await repo.remove(link);
   }
 
@@ -147,7 +182,12 @@ export class PostgresReleaseRepository implements IReleaseRepository {
     manager?: EntityManager,
   ): Promise<void> {
     if (rows.length === 0) return;
-    const repo = manager ? manager.getRepository(IssueRelease) : this.linkRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(IssueRelease),
+          'organizationId',
+        )
+      : this.linkRepo;
     // Single multi-row INSERT — replaces the god class's per-issue await loop.
     await repo.insert(rows);
   }
@@ -173,7 +213,10 @@ export class PostgresReleaseRepository implements IReleaseRepository {
     manager?: EntityManager,
   ): Promise<ReleaseAttachment> {
     const repo = manager
-      ? manager.getRepository(ReleaseAttachment)
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(ReleaseAttachment),
+          'organizationId',
+        )
       : this.attachmentRepo;
     return repo.save(attachment);
   }
@@ -190,7 +233,10 @@ export class PostgresReleaseRepository implements IReleaseRepository {
     manager?: EntityManager,
   ): Promise<void> {
     const repo = manager
-      ? manager.getRepository(ReleaseAttachment)
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(ReleaseAttachment),
+          'organizationId',
+        )
       : this.attachmentRepo;
     await repo.remove(attachment);
   }

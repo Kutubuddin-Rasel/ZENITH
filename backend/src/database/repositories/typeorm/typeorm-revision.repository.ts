@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -39,13 +43,16 @@ import { RevisionRepository } from '../revision.repository';
  */
 @Injectable()
 export class TypeOrmRevisionRepository extends RevisionRepository {
+  private readonly repo: TenantRepository<Revision>;
   private static readonly MAX_LIMIT = 200;
 
   constructor(
     @InjectRepository(Revision)
-    private readonly repo: Repository<Revision>,
+    repo: Repository<Revision>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
   }
 
   findByProjectId(projectId: string, limit: number): Promise<Revision[]> {

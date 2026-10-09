@@ -1,3 +1,6 @@
+import { AuthUserRepository } from '../../auth/repositories/abstract/auth-user.repository.abstract';
+import { ClsModule } from 'nestjs-cls';
+import { TenantModule } from '../../core/tenant';
 import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -7,7 +10,6 @@ import { TokenService } from '../../auth/services/tokens/token.service';
 import { TokenBlacklistService } from '../../auth/services/token-blacklist.service';
 import { SessionsService } from '../../auth/sessions.service';
 import { UserSessionRepository } from '../../auth/repositories/abstract/user-session.repository.abstract';
-import { UsersService } from '../../users/users.service';
 import { ACCOUNT_LOCKOUT_POLICY_TOKEN, TOKEN_VERIFIER_TOKEN } from '../../auth';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
@@ -65,7 +67,14 @@ describe('Boards / Gateways provider composition and room authorization', () => 
   function socket(userId = 'member-a', token?: string) {
     const transport = {
       id: 'test-socket',
-      data: { user: { id: userId, email: 'member@example.test', roles: [] } },
+      data: {
+        user: {
+          id: userId,
+          email: 'member@example.test',
+          roles: [],
+          organizationId: '11111111-1111-4111-8111-111111111111',
+        },
+      },
       handshake: { auth: { token }, headers: {} },
       join: jest.fn(),
       emit: jest.fn(),
@@ -184,12 +193,13 @@ describe('Boards / Gateways provider composition and room authorization', () => 
           useValue: new ConfigService({ JWT_SECRET: secret }),
         },
         {
-          provide: UsersService,
+          provide: AuthUserRepository,
           useValue: {
-            findOneById: (id: string) =>
+            findById: (id: string) =>
               Promise.resolve({
                 id,
                 email: 'member@example.test',
+                organizationId: '11111111-1111-4111-8111-111111111111',
                 name: 'Member',
                 isActive: true,
                 isSuperAdmin: false,
@@ -222,7 +232,12 @@ describe('Boards / Gateways provider composition and room authorization', () => 
     class TokensFixtureModule {}
 
     module = await Test.createTestingModule({
-      imports: [PersistenceFixtureModule, GatewaysModule],
+      imports: [
+        ClsModule.forRoot({ global: true }),
+        TenantModule,
+        PersistenceFixtureModule,
+        GatewaysModule,
+      ],
     })
       .overrideModule(AuthTokensModule)
       .useModule(TokensFixtureModule)
@@ -295,6 +310,7 @@ describe('Boards / Gateways provider composition and room authorization', () => 
       const token = module.get(JwtService).sign(
         {
           userId: 'member-a',
+          organizationId: '11111111-1111-4111-8111-111111111111',
           email: 'member@example.test',
           name: 'Member',
           isSuperAdmin: false,

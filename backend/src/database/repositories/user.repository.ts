@@ -20,6 +20,11 @@ export abstract class UserRepository
   abstract findByEmail(email: string): Promise<User | null>;
 
   /** Rotate only password state if the authenticated generation is still current. */
+  abstract updateEmailVerification(
+    token: string,
+    verified: boolean,
+  ): Promise<void>;
+
   abstract rotatePassword(
     id: string,
     expectedVersion: number,

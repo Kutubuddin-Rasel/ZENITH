@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -12,12 +13,16 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 
 @Injectable()
 export class AutomationRulesService {
+  private readonly ruleRepo: TenantRepository<AutomationRule>;
   private readonly logger = new Logger(AutomationRulesService.name);
 
   constructor(
     @InjectRepository(AutomationRule)
-    private ruleRepo: Repository<AutomationRule>,
-  ) {}
+    ruleRepo: Repository<AutomationRule>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.ruleRepo = tenantRepositoryFactory.create(ruleRepo, 'organizationId');
+  }
 
   async createRule(
     projectId: string,

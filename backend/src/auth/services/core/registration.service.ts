@@ -1,3 +1,4 @@
+import { AuthUserRepository } from '../../repositories/abstract/auth-user.repository.abstract';
 import {
   BadRequestException,
   ConflictException,
@@ -9,7 +10,6 @@ import { randomBytes } from 'crypto';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 
 import { EmailVerificationRequestedEvent } from '../../../core/events/payloads/email-verification-requested.event';
-import { UsersService } from '../../../users/users.service';
 import {
   INVITE_COMMAND_TOKEN,
   INVITE_QUERY_TOKEN,
@@ -52,7 +52,7 @@ const EMAIL_VERIFICATION_TTL_LABEL = '24 hours';
 @Injectable()
 export class RegistrationService {
   constructor(
-    private readonly usersService: UsersService,
+    private readonly identityUsers: AuthUserRepository,
     @Inject(INVITE_QUERY_TOKEN)
     private readonly inviteQuery: IInviteQuery,
     @Inject(INVITE_COMMAND_TOKEN)
@@ -68,7 +68,7 @@ export class RegistrationService {
   ) {}
 
   async register(dto: RegisterDto): Promise<SafeUser> {
-    const existing = await this.usersService.findOneByEmail(
+    const existing = await this.identityUsers.findByEmail(
       dto.email.toLowerCase(),
     );
     if (existing) {
@@ -115,19 +115,20 @@ export class RegistrationService {
       isSuperAdmin = true; // First user of a workspace is its Super Admin.
     }
 
-    const user = await this.usersService.create(
-      dto.email.toLowerCase(),
-      hash,
-      dto.name,
-      isSuperAdmin,
-      organizationId,
-      undefined,
-      ARGON2ID_VERSION,
-      emailVerificationToken,
-      emailVerificationExpiry,
+    const user = await this.identityUsers.provisionRegistration(
+      {
+        email: dto.email.toLowerCase(),
+        passwordHash: hash,
+        name: dto.name,
+        isSuperAdmin,
+        organizationId,
+        passwordVersion: ARGON2ID_VERSION,
+        emailVerified: false,
+        emailVerificationToken,
+        emailVerificationExpiry,
+      },
+      this.onboardingService.createInitialProgress(),
     );
-
-    await this.onboardingService.initializeOnboarding(user.id);
 
     // Hand off delivery to the `email` module. Emitted AFTER the user write
     // commits, so a failed registration cannot produce a phantom verification
@@ -171,7 +172,7 @@ export class RegistrationService {
       );
     }
 
-    const user = await this.usersService.findOneById(invite.inviteeId);
+    const user = await this.identityUsers.findById(invite.inviteeId);
     if (!user) {
       throw new Error('Invitee user does not exist. Cannot redeem invite.');
     }
@@ -187,7 +188,7 @@ export class RegistrationService {
   }
 
   async findUserById(userId: string): Promise<SafeUser> {
-    const user = await this.usersService.findOneById(userId);
+    const user = await this.identityUsers.findById(userId);
     if (!user) {
       throw new UnauthorizedException('User not found');
     }

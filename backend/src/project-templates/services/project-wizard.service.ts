@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import {
   Injectable,
   NotFoundException,
@@ -73,15 +74,18 @@ export interface ProjectWizardData {
 
 @Injectable()
 export class ProjectWizardService {
+  private readonly templateRepo: Repository<ProjectTemplate>;
+  private readonly preferencesRepo: TenantRepository<UserPreferences>;
+  private readonly projectRepo: TenantRepository<Project>;
   private readonly logger = new Logger(ProjectWizardService.name);
 
   constructor(
     @InjectRepository(ProjectTemplate)
-    private templateRepo: Repository<ProjectTemplate>,
+    templateRepo: Repository<ProjectTemplate>,
     @InjectRepository(UserPreferences)
-    private preferencesRepo: Repository<UserPreferences>,
+    preferencesRepo: Repository<UserPreferences>,
     @InjectRepository(Project)
-    private projectRepo: Repository<Project>,
+    projectRepo: Repository<Project>,
     @Inject(PROJECT_QUERY_TOKEN)
     private projectsQuery: IProjectQuery,
     @Inject(PROJECT_COMMAND_TOKEN)
@@ -95,6 +99,7 @@ export class ProjectWizardService {
     @Inject(SPRINT_COMMAND_TOKEN)
     private sprintsService: ISprintCommand,
     private dataSource: DataSource,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
     @Optional() private projectIntelligence?: ProjectIntelligenceService,
     @Optional()
     @Inject(CACHE_STORE_TOKEN)
@@ -102,7 +107,17 @@ export class ProjectWizardService {
     @Optional() private templateScorer?: TemplateScorerService,
     // NEW: Unified template application service
     @Optional() private templateApplicationService?: TemplateApplicationService,
-  ) {}
+  ) {
+    this.templateRepo = templateRepo;
+    this.preferencesRepo = tenantRepositoryFactory.create(
+      preferencesRepo,
+      'organizationId',
+    );
+    this.projectRepo = tenantRepositoryFactory.create(
+      projectRepo,
+      'organizationId',
+    );
+  }
 
   /**
    * Get wizard questions based on user's experience and preferences
@@ -564,18 +579,22 @@ export class ProjectWizardService {
 
     // 1. Update project with template configuration
     await this.dataSource.transaction(async (manager) => {
-      await manager.update(Project, projectId, {
-        // Changed ProjectTemplate to Project
-        templateId: template.id,
+      await this.tenantRepositoryFactory
+        .create(manager.getRepository(Project), 'organizationId')
+        .update(projectId, {
+          // Changed ProjectTemplate to Project
+          templateId: template.id,
 
-        templateConfig: config,
-      });
+          templateConfig: config,
+        });
 
       // 2. Get the project to find the creator (for board/sprint creation)
-      const project = await manager.findOne(Project, {
-        // Changed ProjectTemplate to Project
-        where: { id: projectId },
-      });
+      const project = await this.tenantRepositoryFactory
+        .create(manager.getRepository(Project), 'organizationId')
+        .findOne({
+          // Changed ProjectTemplate to Project
+          where: { id: projectId },
+        });
       if (!project) {
         throw new NotFoundException('Project not found');
       }

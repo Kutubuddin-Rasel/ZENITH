@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { TriageWorker } from './triage.worker';
 import { OpenAiService } from '../services/openai.service';
@@ -35,6 +36,10 @@ describe('TriageWorker', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repo: unknown) => repo },
+        },
         TriageWorker,
         {
           provide: getRepositoryToken(Issue),

@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import {
   type CreateIntegrationDto,
@@ -66,6 +67,10 @@ describe('IntegrationService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         IntegrationService,
         { provide: getRepositoryToken(Integration), useValue: mockRepo },
         { provide: getRepositoryToken(SyncLog), useValue: mockRepo },

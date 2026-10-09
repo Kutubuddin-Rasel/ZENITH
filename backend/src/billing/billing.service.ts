@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 import {
   Injectable,
   Logger,
@@ -15,16 +16,19 @@ import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
 export class BillingService {
+  private readonly orgRepo: TenantRepository<Organization>;
   private stripe: Stripe;
   private readonly logger = new Logger(BillingService.name);
 
   constructor(
     private configService: ConfigService,
     @InjectRepository(Organization)
-    private orgRepo: Repository<Organization>,
+    orgRepo: Repository<Organization>,
     private auditLogsService: AuditLogsService,
     private eventEmitter: EventEmitter2,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
+    this.orgRepo = tenantRepositoryFactory.create(orgRepo, 'organizationId');
     const apiKey = this.configService.get<string>('STRIPE_SECRET_KEY');
     if (apiKey) {
       this.stripe = new Stripe(apiKey);

@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../tenant';
 import {
   Body,
   Controller,
@@ -65,6 +66,10 @@ describe('shared production/E2E HTTP controls (bounded module)', () => {
       ],
       controllers: [ProbeController],
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         TimingInterceptor,
         {
           provide: HTTP_METRICS_RECORDER_TOKEN,

@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 // src/taxonomy/taxonomy.service.ts
 import {
   Inject,
@@ -29,19 +30,32 @@ import { randomUUID } from 'crypto';
 
 @Injectable()
 export class TaxonomyService {
+  private readonly compRepo: TenantRepository<Component>;
+  private readonly icRepo: TenantRepository<IssueComponent>;
+  private readonly ilRepo: TenantRepository<IssueLabel>;
+  private readonly labelRepo: TenantRepository<Label>;
   constructor(
-    @InjectRepository(Label) private labelRepo: Repository<Label>,
-    @InjectRepository(Component) private compRepo: Repository<Component>,
-    @InjectRepository(IssueLabel) private ilRepo: Repository<IssueLabel>,
+    @InjectRepository(Label) labelRepo: Repository<Label>,
+    @InjectRepository(Component) compRepo: Repository<Component>,
+    @InjectRepository(IssueLabel) ilRepo: Repository<IssueLabel>,
     @InjectRepository(IssueComponent)
-    private icRepo: Repository<IssueComponent>,
+    icRepo: Repository<IssueComponent>,
     @Inject(PROJECT_QUERY_TOKEN)
     private projectsQuery: IProjectQuery,
     @Inject(PROJECT_MEMBER_QUERY_TOKEN)
     private membersService: IProjectMemberQuery,
     @Inject(ISSUE_QUERY_TOKEN) private issuesService: IIssueQuery,
     private auditLogsService: AuditLogsService,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.compRepo = tenantRepositoryFactory.create(compRepo, 'organizationId');
+    this.icRepo = tenantRepositoryFactory.create(icRepo, 'organizationId');
+    this.ilRepo = tenantRepositoryFactory.create(ilRepo, 'organizationId');
+    this.labelRepo = tenantRepositoryFactory.create(
+      labelRepo,
+      'organizationId',
+    );
+  }
 
   // — Labels CRUD —
 

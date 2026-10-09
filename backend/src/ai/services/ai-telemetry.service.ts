@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 /**
  * AI Telemetry Service — Feedback Recording Pipeline
  *
@@ -28,12 +29,19 @@ import {
 
 @Injectable()
 export class AITelemetryService {
+  private readonly feedbackRepo: TenantRepository<AIFeedback>;
   private readonly logger = new Logger(AITelemetryService.name);
 
   constructor(
     @InjectRepository(AIFeedback)
-    private readonly feedbackRepo: Repository<AIFeedback>,
-  ) {}
+    feedbackRepo: Repository<AIFeedback>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.feedbackRepo = tenantRepositoryFactory.create(
+      feedbackRepo,
+      'organizationId',
+    );
+  }
 
   /**
    * Record user feedback on a contextual search response.

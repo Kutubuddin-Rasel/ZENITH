@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Inject, Logger } from '@nestjs/common';
@@ -33,6 +34,8 @@ import {
 
 @Processor(WEBHOOK_DELIVERY_QUEUE)
 export class WebhookDeliveryProcessor extends WorkerHost {
+  private readonly webhookRepo: TenantRepository<Webhook>;
+  private readonly logRepo: TenantRepository<WebhookLog>;
   private readonly logger = new Logger(WebhookDeliveryProcessor.name);
 
   /**
@@ -46,13 +49,19 @@ export class WebhookDeliveryProcessor extends WorkerHost {
 
   constructor(
     @InjectRepository(Webhook)
-    private readonly webhookRepo: Repository<Webhook>,
+    webhookRepo: Repository<Webhook>,
     @InjectRepository(WebhookLog)
-    private readonly logRepo: Repository<WebhookLog>,
+    logRepo: Repository<WebhookLog>,
     @Inject(ENCRYPTION_SERVICE_TOKEN)
     private readonly encryptionService: IEncryptionService,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.webhookRepo = tenantRepositoryFactory.create(
+      webhookRepo,
+      'organizationId',
+    );
+    this.logRepo = tenantRepositoryFactory.create(logRepo, 'organizationId');
   }
 
   /**

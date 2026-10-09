@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   TENANT_CONTEXT_READER_TOKEN,
@@ -103,39 +103,21 @@ export class PostgresAnalyticsReadRepository implements IAnalyticsReadModel {
     );
   }
 
-  async findStalledIssuesSystemWide(
-    stalledAfterDays: number,
-    limit: number,
+  findStalledIssuesSystemWide(
+    _stalledAfterDays: number,
+    _limit: number,
   ): Promise<StalledIssue[]> {
-    // @RAW_QUERY_AUDIT: Runs OUTSIDE request context (cron) — no CLS tenant id.
-    // Tenant safety via structural JOIN + soft-delete filter on projects.
-    return this.dataSource.query(
-      `
-      SELECT
-        i.id,
-        i.title,
-        i."assigneeId",
-        i."projectId",
-        p."key" as "projectKey",
-        EXTRACT(DAY FROM NOW() - i."updatedAt") as "daysSinceUpdate"
-      FROM issues i
-      INNER JOIN projects p
-        ON p.id = i."projectId"
-        AND p."deletedAt" IS NULL
-      WHERE i.status NOT IN ('Done', 'Archived')
-      AND i."updatedAt" < NOW() - (INTERVAL '1 day' * $1::int)
-      AND i."deletedAt" IS NULL
-      ORDER BY i."updatedAt" ASC
-      LIMIT $2::int
-      `,
-      [stalledAfterDays, limit],
+    return Promise.reject(
+      new ForbiddenException('Global analytics authority is not approved'),
     );
   }
 
   async findProjectOrganizationId(projectId: string): Promise<string | null> {
+    const tenant = this.tenantContext.getTenantId();
+    if (!tenant) throw new ForbiddenException('Tenant context required');
     const rows: Array<{ organizationId: string }> = await this.dataSource.query(
-      'SELECT "organizationId" FROM projects WHERE id = $1 LIMIT 1',
-      [projectId],
+      'SELECT "organizationId" FROM projects WHERE id = $1 AND "organizationId" = $2 AND "deletedAt" IS NULL LIMIT 1',
+      [projectId, tenant],
     );
     return rows[0]?.organizationId ?? null;
   }

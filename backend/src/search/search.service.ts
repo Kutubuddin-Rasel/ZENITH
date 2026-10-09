@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -48,21 +49,43 @@ export interface SearchResult {
 
 @Injectable()
 export class SearchService {
+  private readonly issuesRepo: TenantRepository<Issue>;
+  private readonly projectsRepo: TenantRepository<Project>;
+  private readonly usersRepo: TenantRepository<User>;
+  private readonly analyticsRepo: TenantRepository<SearchAnalytics>;
   private readonly logger = new Logger(SearchService.name);
 
   constructor(
     @InjectRepository(Issue)
-    private issuesRepo: Repository<Issue>,
+    issuesRepo: Repository<Issue>,
     @InjectRepository(Project)
-    private projectsRepo: Repository<Project>,
+    projectsRepo: Repository<Project>,
     @InjectRepository(User)
-    private usersRepo: Repository<User>,
+    usersRepo: Repository<User>,
     @InjectRepository(SearchAnalytics)
-    private analyticsRepo: Repository<SearchAnalytics>,
+    analyticsRepo: Repository<SearchAnalytics>,
     @Inject(TENANT_CONTEXT_READER_TOKEN)
     private readonly tenantContext: ITenantContextReader,
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
-  ) {}
+    tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.issuesRepo = tenantRepositoryFactory.create(
+      issuesRepo,
+      'organizationId',
+    );
+    this.projectsRepo = tenantRepositoryFactory.create(
+      projectsRepo,
+      'organizationId',
+    );
+    this.usersRepo = tenantRepositoryFactory.create(
+      usersRepo,
+      'organizationId',
+    );
+    this.analyticsRepo = tenantRepositoryFactory.create(
+      analyticsRepo,
+      'organizationId',
+    );
+  }
 
   async search(dto: SearchQueryDto, userId: string): Promise<SearchResult> {
     const { q, page, limit } = dto;

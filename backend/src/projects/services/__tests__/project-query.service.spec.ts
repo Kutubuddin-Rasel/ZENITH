@@ -68,11 +68,17 @@ describe('ProjectQueryService', () => {
         updatedAt: '2026-05-01T00:00:00.000Z',
       });
 
+      tenantWrapper.findOne.mockResolvedValue({
+        id: 'p1',
+        organizationId: 'org-1',
+      });
       const summary = await service.findById('p1');
 
       expect(summary.id).toBe('p1');
       expect(summary.createdAt).toBeInstanceOf(Date);
-      expect(tenantWrapper.findOne).not.toHaveBeenCalled();
+      expect(tenantWrapper.findOne).toHaveBeenCalledWith({
+        where: { id: 'p1' },
+      });
     });
 
     it('rejects a cache hit whose organizationId differs from the active tenant', async () => {

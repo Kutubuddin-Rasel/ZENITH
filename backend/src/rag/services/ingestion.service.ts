@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
@@ -27,6 +28,8 @@ const CHUNK_CONFIG = {
 
 @Injectable()
 export class IngestionService {
+  private readonly docRepo: TenantRepository<Document>;
+  private readonly segmentRepo: TenantRepository<DocumentSegment>;
   private readonly logger = new Logger(IngestionService.name);
 
   /** Reusable splitter instance (stateless, thread-safe) */
@@ -34,12 +37,18 @@ export class IngestionService {
 
   constructor(
     @InjectRepository(Document)
-    private readonly docRepo: Repository<Document>,
+    docRepo: Repository<Document>,
     @InjectRepository(DocumentSegment)
-    private readonly segmentRepo: Repository<DocumentSegment>,
+    segmentRepo: Repository<DocumentSegment>,
     private readonly embeddingsService: EmbeddingsService,
     private readonly dataSource: DataSource,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
+    this.docRepo = tenantRepositoryFactory.create(docRepo, 'organizationId');
+    this.segmentRepo = tenantRepositoryFactory.create(
+      segmentRepo,
+      'organizationId',
+    );
     this.textSplitter = new RecursiveCharacterTextSplitter({
       chunkSize: CHUNK_CONFIG.chunkSize,
       chunkOverlap: CHUNK_CONFIG.chunkOverlap,
@@ -80,10 +89,14 @@ export class IngestionService {
         doc.mimeType = mimeType;
         doc.lastIndexedAt = new Date();
         // Delete old segments
-        await manager.delete(DocumentSegment, { documentId: doc.id });
+        await this.tenantRepositoryFactory
+          .create(manager.getRepository(DocumentSegment), 'organizationId')
+          .delete({ documentId: doc.id });
       }
       if (!doc) throw new Error('Failed to create or update document');
-      doc = await manager.save(doc);
+      doc = await this.tenantRepositoryFactory
+        .create(manager.getRepository(Document), 'organizationId')
+        .save(doc);
 
       // Semantic chunking via LangChain RecursiveCharacterTextSplitter
       const chunks = await this.semanticChunkText(content);
@@ -116,7 +129,9 @@ export class IngestionService {
         }
       }
 
-      await manager.save(DocumentSegment, segments);
+      await this.tenantRepositoryFactory
+        .create(manager.getRepository(DocumentSegment), 'organizationId')
+        .save(segments);
       this.logger.log(`Indexed ${segments.length} segments for ${path}`);
     });
 

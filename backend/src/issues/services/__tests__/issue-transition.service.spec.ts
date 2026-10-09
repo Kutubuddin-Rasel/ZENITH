@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.factory';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -28,7 +29,8 @@ describe('IssueTransitionService', () => {
 
   const callOrder: string[] = [];
 
-  const mockManager = { save: jest.fn() };
+  const mockRepository = { save: jest.fn() };
+  const mockManager = { getRepository: jest.fn(() => mockRepository) };
   const mockDataSource = {
     transaction: jest.fn(async (cb: (m: typeof mockManager) => unknown) => {
       const result = await cb(mockManager);
@@ -69,13 +71,17 @@ describe('IssueTransitionService', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     callOrder.length = 0;
-    mockManager.save.mockImplementation((e: unknown) => Promise.resolve(e));
+    mockRepository.save.mockImplementation((e: unknown) => Promise.resolve(e));
     mockBroadcast.broadcastToProjectBoards.mockResolvedValue(undefined);
     mockAudit.log.mockResolvedValue(undefined);
     mockCache.del.mockResolvedValue(true);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         IssueTransitionService,
         { provide: IssueQueryService, useValue: mockQuery },
         { provide: PROJECT_MEMBER_QUERY_TOKEN, useValue: mockMembers },
@@ -126,7 +132,7 @@ describe('IssueTransitionService', () => {
       mockTransitionPolicy.isTransitionAllowed.mockResolvedValue({
         allowed: true,
       });
-      mockManager.save.mockRejectedValueOnce(new Error('db down'));
+      mockRepository.save.mockRejectedValueOnce(new Error('db down'));
 
       await expect(
         service.updateStatus('proj-1', 'issue-1', 'Done', 'user-1'),

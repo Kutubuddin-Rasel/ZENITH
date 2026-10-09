@@ -56,7 +56,7 @@ export class TenantRepositoryFactory {
   private readonly providers: TenantRepositoryProviders;
 
   constructor(
-    queryFilter: TenantQueryFilter,
+    private readonly queryFilter: TenantQueryFilter,
     writeGuard: TenantWriteGuard,
     rlsSessionManager: TenantRlsSessionManager,
     unsafeManagerGate: UnsafeManagerGate,
@@ -67,6 +67,10 @@ export class TenantRepositoryFactory {
       rlsSessionManager,
       unsafeManagerGate,
     };
+  }
+
+  getCurrentTenantId(): string {
+    return this.queryFilter.getCurrentTenantId();
   }
 
   /**
@@ -104,7 +108,7 @@ export class TenantRepositoryFactory {
 
     const extendedRepo = Object.assign(baseRepo, {
       async softDelete(id: string, deletedBy?: string): Promise<void> {
-        await repository.update(
+        await baseRepo.update(
           id as never,
           {
             deletedAt: new Date(),
@@ -114,7 +118,7 @@ export class TenantRepositoryFactory {
       },
 
       async restore(id: string): Promise<void> {
-        await repository.update(
+        await baseRepo.update(
           id as never,
           {
             deletedAt: null,
@@ -126,7 +130,7 @@ export class TenantRepositoryFactory {
       async findWithDeleted(
         options?: Parameters<typeof baseRepo.find>[0],
       ): Promise<T[]> {
-        return repository.find(options);
+        return baseRepo.find({ ...options, withDeleted: true });
       },
     });
 

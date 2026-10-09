@@ -1,8 +1,8 @@
+import { AuthUserRepository } from '../../repositories/abstract/auth-user.repository.abstract';
 import { Inject, Injectable } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { v4 as uuidv4 } from 'uuid';
 
-import { UsersService } from '../../../users/users.service';
 import { AuditLogsService } from '../../../audit/audit-logs.service';
 import { LoginHistoryService } from '../../login-history/login-history.service';
 import { PasswordService } from '../password.service';
@@ -35,7 +35,7 @@ const UNKNOWN_IP = '0.0.0.0';
 @Injectable()
 export class LoginCoordinator {
   constructor(
-    private readonly usersService: UsersService,
+    private readonly identityUsers: AuthUserRepository,
     private readonly passwordService: PasswordService,
     @Inject(ACCOUNT_LOCKOUT_POLICY_TOKEN)
     private readonly lockoutPolicy: IAccountLockoutPolicy,
@@ -52,7 +52,7 @@ export class LoginCoordinator {
     password: string,
     ipAddress?: string,
   ): Promise<SafeUser | null> {
-    const user = await this.usersService.findOneByEmail(email.toLowerCase());
+    const user = await this.identityUsers.findByEmail(email.toLowerCase());
     if (!user || !user.isActive) {
       await this.auditLogsService.log({
         event_uuid: uuidv4(),

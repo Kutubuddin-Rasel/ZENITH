@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 // src/workflows/services/workflow-transitions.service.ts
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -26,11 +27,15 @@ export interface CreateTransitionDto {
 
 @Injectable()
 export class WorkflowTransitionsService {
+  private readonly repo: TenantRepository<WorkflowTransition>;
   constructor(
     @InjectRepository(WorkflowTransition)
-    private readonly repo: Repository<WorkflowTransition>,
+    repo: Repository<WorkflowTransition>,
     private readonly statusesService: WorkflowStatusesService,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
+  }
 
   /**
    * Check if a status transition is allowed for a given issue and user role.

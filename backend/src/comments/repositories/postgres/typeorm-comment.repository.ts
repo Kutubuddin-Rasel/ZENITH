@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 // src/comments/repositories/postgres/typeorm-comment.repository.ts
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -11,9 +15,13 @@ import type {
 
 @Injectable()
 export class TypeormCommentRepository implements ICommentRepository {
+  private readonly repo: TenantRepository<Comment>;
   constructor(
-    @InjectRepository(Comment) private readonly repo: Repository<Comment>,
-  ) {}
+    @InjectRepository(Comment) repo: Repository<Comment>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
+  }
 
   create(data: {
     issueId: string;

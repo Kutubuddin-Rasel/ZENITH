@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -8,7 +9,6 @@ import {
   FindOptionsWhere,
   Repository,
   SaveOptions,
-  SelectQueryBuilder,
 } from 'typeorm';
 import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 
@@ -45,32 +45,53 @@ export class TypeOrmUserRepository extends UserRepository {
   constructor(
     @InjectRepository(User)
     private readonly repo: Repository<User>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
   }
 
   findById(id: string): Promise<User | null> {
-    return this.repo.findOne({
+    return this.findOne({
       where: { id } as FindOptionsWhere<User>,
     });
   }
 
   findOne(options: FindOneOptions<User>): Promise<User | null> {
-    return this.repo.findOne(options);
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .findOne(options);
   }
 
   findMany(options?: FindManyOptions<User>): Promise<User[]> {
-    return this.repo.find(options);
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .find(options);
   }
 
   findAndCount(options?: FindManyOptions<User>): Promise<[User[], number]> {
-    return this.repo.findAndCount(options);
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .findAndCount(options);
   }
 
   findByEmail(email: string): Promise<User | null> {
-    return this.repo.findOne({
+    return this.findOne({
       where: { email } as FindOptionsWhere<User>,
     });
+  }
+
+  async updateEmailVerification(
+    token: string,
+    verified: boolean,
+  ): Promise<void> {
+    await this.repo.update(
+      { emailVerificationToken: token },
+      {
+        emailVerified: verified,
+        emailVerificationToken: null,
+        emailVerificationExpiry: null,
+      },
+    );
   }
 
   async rotatePassword(
@@ -78,10 +99,12 @@ export class TypeOrmUserRepository extends UserRepository {
     expectedVersion: number,
     passwordHash: string,
   ): Promise<boolean> {
-    const result = await this.repo.update(
-      { id, passwordVersion: expectedVersion },
-      { passwordHash, passwordVersion: (expectedVersion || 1) + 1 },
-    );
+    const result = await this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .update(
+        { id, passwordVersion: expectedVersion },
+        { passwordHash, passwordVersion: (expectedVersion || 1) + 1 },
+      );
     return result.affected === 1;
   }
 
@@ -98,7 +121,8 @@ export class TypeOrmUserRepository extends UserRepository {
     excludeProjectId?: string,
     organizationId?: string,
   ): Promise<UserSearchRow[]> {
-    const qb = this.repo
+    const qb = this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
       .createQueryBuilder('user')
       .select(['user.id', 'user.name', 'user.email', 'user.defaultRole'])
       .where(
@@ -117,15 +141,12 @@ export class TypeOrmUserRepository extends UserRepository {
     }
 
     if (excludeProjectId) {
-      qb.andWhere((inner: SelectQueryBuilder<User>) => {
-        const sub = inner
-          .subQuery()
-          .select('pm.userId')
-          .from('project_members', 'pm')
-          .where('pm.projectId = :projectId', { projectId: excludeProjectId })
-          .getQuery();
-        return 'user.id NOT IN ' + sub;
-      });
+      qb.leftJoin(
+        'project_members',
+        'excluded_member',
+        'excluded_member.userId = user.id AND excluded_member.projectId = :excludedProjectId',
+        { excludedProjectId: excludeProjectId },
+      ).andWhere('excluded_member.id IS NULL');
     }
 
     const rows = await qb.take(10).getMany();
@@ -140,7 +161,8 @@ export class TypeOrmUserRepository extends UserRepository {
   async findAllWithMemberships(
     organizationId?: string,
   ): Promise<UserWithMemberships[]> {
-    const qb = this.repo
+    const qb = this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
       .createQueryBuilder('user')
       .leftJoinAndSelect('project_members', 'pm', 'pm.userId = user.id')
       .leftJoinAndSelect('pm.project', 'project')
@@ -195,7 +217,8 @@ export class TypeOrmUserRepository extends UserRepository {
   }
 
   async findUnassigned(organizationId?: string): Promise<UserSearchRow[]> {
-    const qb = this.repo
+    const qb = this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
       .createQueryBuilder('user')
       .leftJoin('project_members', 'pm', 'pm.userId = user.id')
       .where('pm.userId IS NULL')
@@ -217,11 +240,15 @@ export class TypeOrmUserRepository extends UserRepository {
   }
 
   count(where?: FindOptionsWhere<User>): Promise<number> {
-    return this.repo.count({ where });
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .count({ where });
   }
 
   exists(where: FindOptionsWhere<User>): Promise<boolean> {
-    return this.repo.exists({ where });
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .exists({ where });
   }
 
   create(data: DeepPartial<User>): User {
@@ -229,26 +256,38 @@ export class TypeOrmUserRepository extends UserRepository {
   }
 
   save(data: DeepPartial<User>, options?: SaveOptions): Promise<User> {
-    return this.repo.save(data, options);
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .save(data, options);
   }
 
   saveMany(data: DeepPartial<User>[], options?: SaveOptions): Promise<User[]> {
-    return this.repo.save(data, options);
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .save(data, options);
   }
 
   async update(id: string, patch: QueryDeepPartialEntity<User>): Promise<void> {
-    await this.repo.update(id, patch);
+    await this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .update(id, patch);
   }
 
   remove(entity: User): Promise<User> {
-    return this.repo.remove(entity);
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .remove(entity);
   }
 
   softRemove(entity: User): Promise<User> {
-    return this.repo.softRemove(entity);
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .softRemove(entity);
   }
 
   async restore(id: string): Promise<void> {
-    await this.repo.restore(id);
+    await this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .restore(id);
   }
 }

@@ -3,7 +3,6 @@ import {
   Injectable,
   NotFoundException,
   OnModuleInit,
-  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
@@ -71,10 +70,9 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
     private readonly projects: ProjectRepository,
     @Inject(ENTITY_CACHE_TOKEN) private readonly entityCache: IEntityCache,
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
-    @Optional() private readonly tenantRepoFactory?: TenantRepositoryFactory,
-    @Optional()
+    private readonly tenantRepoFactory: TenantRepositoryFactory,
     @Inject(TENANT_CONTEXT_READER_TOKEN)
-    private readonly tenantContext?: ITenantContextReader,
+    private readonly tenantContext: ITenantContextReader,
   ) {
     void this.cacheStore;
   }
@@ -98,7 +96,7 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
     )) as SerializedProject | null;
 
     if (cached) {
-      const currentTenantId = this.tenantContext?.getTenantId();
+      const currentTenantId = this.tenantContext.getTenantId();
       if (
         currentTenantId &&
         cached.organizationId &&
@@ -106,6 +104,9 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
       ) {
         throw new NotFoundException('Project not found');
       }
+      // Cached ownership cannot authorize a resource whose persisted owner changed.
+      const current = await this.resolveById(projectId);
+      if (!current) throw new NotFoundException('Project not found');
       return this.cachedToSummary(cached);
     }
 
@@ -134,7 +135,7 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
     userId: string,
     isSuperAdmin: boolean,
   ): Promise<readonly ProjectWithMembership[]> {
-    const organizationId = this.tenantContext?.getTenantId();
+    const organizationId = this.tenantContext.getTenantId();
 
     if (isSuperAdmin && organizationId && this.tenantProjectRepo) {
       const projects = await this.tenantProjectRepo.find({

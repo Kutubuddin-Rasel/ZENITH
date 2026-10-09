@@ -1,7 +1,12 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   DeepPartial,
+  In,
   FindManyOptions,
   FindOneOptions,
   FindOptionsWhere,
@@ -25,11 +30,14 @@ import { BoardColumnRepository } from '../board-column.repository';
  */
 @Injectable()
 export class TypeOrmBoardColumnRepository extends BoardColumnRepository {
+  private readonly repo: TenantRepository<BoardColumn>;
   constructor(
     @InjectRepository(BoardColumn)
-    private readonly repo: Repository<BoardColumn>,
+    repo: Repository<BoardColumn>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
   }
 
   findById(id: string): Promise<BoardColumn | null> {
@@ -157,25 +165,17 @@ export class TypeOrmBoardColumnRepository extends BoardColumnRepository {
       );
     }
 
-    const params: (string | number)[] = [];
-    const placeholders: string[] = [];
-
-    orderedColumnIds.forEach((id, idx) => {
-      params.push(id, idx);
-      const n = params.length;
-      placeholders.push(`($${n - 1}::uuid, $${n}::int)`);
+    await this.repo.transaction(async (scoped) => {
+      const columns = await scoped.findBy({
+        boardId,
+        id: In([...orderedColumnIds]),
+      });
+      const positions = new Map(
+        orderedColumnIds.map((id, index) => [id, index]),
+      );
+      for (const column of columns)
+        column.columnOrder = positions.get(column.id)!;
+      await scoped.save(columns);
     });
-
-    const boardIdParamIndex = params.length + 1;
-    params.push(boardId);
-
-    await this.repo.query(
-      `UPDATE board_columns AS c
-       SET "order" = v."order"
-       FROM (VALUES ${placeholders.join(', ')}) AS v(id, "order")
-       WHERE c.id = v.id
-       AND c."boardId" = $${boardIdParamIndex}`,
-      params,
-    );
   }
 }

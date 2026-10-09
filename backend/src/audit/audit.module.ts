@@ -11,6 +11,8 @@ import { User } from '../users/entities/user.entity';
 import { AuditLogsWorker } from './audit-logs.worker';
 import { ClickHouseClient } from './clickhouse.client';
 import { SecurityAlertProcessor } from './security-alerts/security-alerts.processor';
+import { REQUIRED_AUDIT_TOKEN } from './interfaces/required-audit.port';
+import { PostgresRequiredAuditAdapter } from './adapters/postgres-required-audit.adapter';
 
 @Module({
   imports: [
@@ -18,6 +20,7 @@ import { SecurityAlertProcessor } from './security-alerts/security-alerts.proces
     // Queue registration now in CoreQueueModule (global)
   ],
   providers: [
+    { provide: REQUIRED_AUDIT_TOKEN, useClass: PostgresRequiredAuditAdapter },
     AuditService,
     {
       provide: APP_INTERCEPTOR,
@@ -30,6 +33,6 @@ import { SecurityAlertProcessor } from './security-alerts/security-alerts.proces
     SecurityAlertProcessor,
   ],
   controllers: [AuditController],
-  exports: [AuditService, ClickHouseClient],
+  exports: [AuditService, ClickHouseClient, REQUIRED_AUDIT_TOKEN],
 })
 export class AuditModule {}

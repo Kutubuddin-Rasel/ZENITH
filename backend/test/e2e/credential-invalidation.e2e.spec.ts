@@ -6,7 +6,11 @@ import Redis from 'ioredis';
 import { createHash, randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
-import { createApplication, seedIdentity } from '../harness/application';
+import {
+  createApplication,
+  seedIdentity,
+  withTenantScope,
+} from '../harness/application';
 import { FixtureSocket } from '../harness/socket';
 import { TokenService } from '../../src/auth/services/tokens/token.service';
 import { SessionsService } from '../../src/auth/sessions.service';
@@ -50,6 +54,14 @@ describe('Whole application credential and invalidation matrix', () => {
   const jwt = new JwtService();
   const sockets = new Set<FixtureSocket>();
   const matrix: Record<string, unknown>[] = [];
+  let scenario = 0;
+  const http = () =>
+    request
+      .agent(app.getHttpServer() as App)
+      .set('X-Forwarded-For', `198.51.100.${100 + scenario}`);
+  beforeEach(() => {
+    scenario++;
+  });
   beforeAll(async () => {
     app = await createApplication({ webSockets: true });
     await app.listen(0, '127.0.0.1');
@@ -58,7 +70,7 @@ describe('Whole application credential and invalidation matrix', () => {
     service = app.get(TokenService);
     redis = app.get<Redis>(CACHE_CLIENT_TOKEN);
     identity = await seedIdentity(app, true);
-    const response = await request(app.getHttpServer() as App)
+    const response = await http()
       .post('/auth/login')
       .send({ email: identity.user.email, password: identity.password })
       .expect(201);
@@ -208,7 +220,7 @@ describe('Whole application credential and invalidation matrix', () => {
           .getRepository(User)
           .update(identity.user.id, { isActive: false });
       const status = state === 'valid' ? 200 : 401;
-      await request(app.getHttpServer() as App)
+      await http()
         .get('/')
         .set('Authorization', `Bearer ${credential}`)
         .expect(status);
@@ -249,7 +261,7 @@ describe('Whole application credential and invalidation matrix', () => {
       expect(await notifications.admission()).toContain('40/notifications,');
       await notifications.received('authenticated');
       if (state === 'logout')
-        await request(app.getHttpServer() as App)
+        await http()
           .post('/auth/logout')
           .set('Authorization', `Bearer ${access}`)
           .expect(201);
@@ -270,14 +282,14 @@ describe('Whole application credential and invalidation matrix', () => {
         const breachResponse = jest
           .spyOn(globalThis, 'fetch')
           .mockResolvedValue(new Response(`${'0'.repeat(35)}:1\r\n`));
-        const csrf = await request(app.getHttpServer() as App)
+        const csrf = await http()
           .get('/auth/csrf-token')
           .set('Authorization', `Bearer ${access}`)
           .expect(200);
         const csrfToken = (csrf.body as { data: { csrfToken: string } }).data
           .csrfToken;
         try {
-          await request(app.getHttpServer() as App)
+          await http()
             .patch(`/users/${identity.user.id}/password`)
             .set('Authorization', `Bearer ${access}`)
             .set('X-CSRF-Token', csrfToken)
@@ -309,20 +321,22 @@ describe('Whole application credential and invalidation matrix', () => {
           await lock.recordFailure(identity.user.id);
       }
       if (state === 'outage') redis.disconnect();
-      await request(app.getHttpServer() as App)
+      await http()
         .get('/')
         .set('Authorization', `Bearer ${access}`)
         .expect(state === 'outage' ? 503 : 401);
       boards.event('leaveBoard', { boardId: randomUUID() });
       await expect(boards.rejected()).resolves.toBeDefined();
-      await app
-        .get<INotificationRouter>(NOTIFICATION_ROUTER_TOKEN)
-        .createMany(
-          [identity.user.id],
-          'must-not-deliver',
-          {},
-          NotificationType.ERROR,
-        );
+      await withTenantScope(app, identity.user, () =>
+        app
+          .get<INotificationRouter>(NOTIFICATION_ROUTER_TOKEN)
+          .createMany(
+            [identity.user.id],
+            'must-not-deliver',
+            {},
+            NotificationType.ERROR,
+          ),
+      );
       await expect(notifications.rejected()).resolves.toBeDefined();
       const reconnect = await socket('/boards', access);
       expect(await reconnect.admission()).toContain('44/boards,');
@@ -331,7 +345,7 @@ describe('Whole application credential and invalidation matrix', () => {
       ).rejects.toThrow();
       if (state === 'outage') {
         await redis.connect();
-        await request(app.getHttpServer() as App)
+        await http()
           .get('/')
           .set('Authorization', `Bearer ${access}`)
           .expect(200);
@@ -354,9 +368,11 @@ describe('Whole application credential and invalidation matrix', () => {
     await expect(client.received('authenticated')).resolves.toContain(
       identity.user.id,
     );
-    await app
-      .get<INotificationRouter>(NOTIFICATION_ROUTER_TOKEN)
-      .createMany([identity.user.id], 'accepted', {}, NotificationType.ERROR);
+    await withTenantScope(app, identity.user, () =>
+      app
+        .get<INotificationRouter>(NOTIFICATION_ROUTER_TOKEN)
+        .createMany([identity.user.id], 'accepted', {}, NotificationType.ERROR),
+    );
     await expect(client.received('notification')).resolves.toContain(
       'accepted',
     );
@@ -368,7 +384,7 @@ describe('Whole application credential and invalidation matrix', () => {
       organizationId: identity.organization.id,
       type: SessionType.WEB,
     });
-    const admitted = await request(app.getHttpServer() as App)
+    const admitted = await http()
       .get('/')
       .set('Authorization', `Bearer ${token}`)
       .set('x-session-id', own.sessionId)
@@ -382,7 +398,7 @@ describe('Whole application credential and invalidation matrix', () => {
       userId: other.user.id,
       type: SessionType.WEB,
     });
-    await request(app.getHttpServer() as App)
+    await http()
       .get('/')
       .set('Authorization', `Bearer ${token}`)
       .set('x-session-id', foreign.sessionId)
@@ -395,7 +411,7 @@ describe('Whole application credential and invalidation matrix', () => {
       await db
         .getRepository(Session)
         .update({ sessionId: own.sessionId }, patch);
-      await request(app.getHttpServer() as App)
+      await http()
         .get('/')
         .set('Authorization', `Bearer ${token}`)
         .set('x-session-id', own.sessionId)
@@ -405,7 +421,7 @@ describe('Whole application credential and invalidation matrix', () => {
   it('preserves refresh cookie/CSRF response and access purpose through actual registered guards', async () => {
     const pair = await service.issuePair(identity.user);
     const csrf = randomUUID();
-    const response = await request(app.getHttpServer() as App)
+    const response = await http()
       .get('/auth/refresh')
       .set(
         'Origin',
@@ -426,7 +442,7 @@ describe('Whole application credential and invalidation matrix', () => {
       userId: identity.user.id,
     });
     expect(response.headers['set-cookie']).toBeDefined();
-    await request(app.getHttpServer() as App)
+    await http()
       .get('/auth/refresh')
       .set(
         'Origin',
@@ -460,7 +476,7 @@ describe('Whole application credential and invalidation matrix', () => {
     );
     try {
       await redis.auth(aclUser, 'synthetic-b2-only');
-      const response = await request(app.getHttpServer() as App)
+      const response = await http()
         .post('/auth/logout')
         .set('Authorization', `Bearer ${pair.access_token}`)
         .expect(503);
@@ -474,7 +490,7 @@ describe('Whole application credential and invalidation matrix', () => {
       await admin.acl('DELUSER', aclUser);
       await admin.quit();
     }
-    await request(app.getHttpServer() as App)
+    await http()
       .get('/')
       .set('Authorization', `Bearer ${pair.access_token}`)
       .expect(200);
@@ -534,8 +550,8 @@ describe('Whole application credential and invalidation matrix', () => {
       });
     const operation =
       writer === 'logout'
-        ? request(app.getHttpServer() as App).post('/auth/logout')
-        : request(app.getHttpServer() as App)
+        ? http().post('/auth/logout')
+        : http()
             .patch(`/users/${identity.user.id}`)
             .send({ name: 'B2 updated profile' });
     const write = operation
@@ -553,13 +569,13 @@ describe('Whole application credential and invalidation matrix', () => {
       // Corrected operations finish without this snapshot save. The old path
       // reaches the pause, allowing the concurrent password change to finish.
       await Promise.race([started, write]);
-      const csrf = await request(app.getHttpServer() as App)
+      const csrf = await http()
         .get('/auth/csrf-token')
         .set('Authorization', `Bearer ${owner.access_token}`)
         .expect(200);
       const csrfToken = (csrf.body as { data: { csrfToken: string } }).data
         .csrfToken;
-      await request(app.getHttpServer() as App)
+      await http()
         .patch(`/users/${identity.user.id}/password`)
         .set('Authorization', `Bearer ${owner.access_token}`)
         .set('X-CSRF-Token', csrfToken)
@@ -574,7 +590,7 @@ describe('Whole application credential and invalidation matrix', () => {
         `https://api.pwnedpasswords.com/range/${digest.slice(0, 5)}`,
         expect.objectContaining({ method: 'GET' }),
       );
-      await request(app.getHttpServer() as App)
+      await http()
         .get('/')
         .set('Authorization', `Bearer ${owner.access_token}`)
         .expect(401);
@@ -586,7 +602,7 @@ describe('Whole application credential and invalidation matrix', () => {
       expect(user.passwordVersion).toBe(identity.user.passwordVersion + 1);
       expect(user.passwordHash).not.toBe(identity.user.passwordHash);
       if (writer === 'profile') expect(user.name).toBe('B2 updated profile');
-      await request(app.getHttpServer() as App)
+      await http()
         .get('/')
         .set('Authorization', `Bearer ${owner.access_token}`)
         .expect(401);
@@ -604,7 +620,7 @@ describe('Whole application credential and invalidation matrix', () => {
 
   it('allows only one concurrent password rotation from the same generation', async () => {
     const pair = await service.issuePair(identity.user);
-    const csrf = await request(app.getHttpServer() as App)
+    const csrf = await http()
       .get('/auth/csrf-token')
       .set('Authorization', `Bearer ${pair.access_token}`)
       .expect(200);
@@ -633,7 +649,7 @@ describe('Whole application credential and invalidation matrix', () => {
     const firstPassword = `B2-First!tiger-glass-4829-${randomUUID()}`;
     const secondPassword = `B2-Second!tiger-glass-4829-${randomUUID()}`;
     const rotate = (password: string) =>
-      request(app.getHttpServer() as App)
+      http()
         .patch(`/users/${identity.user.id}/password`)
         .set('Authorization', `Bearer ${pair.access_token}`)
         .set('X-CSRF-Token', csrfToken)

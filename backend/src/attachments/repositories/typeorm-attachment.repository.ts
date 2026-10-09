@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 // src/attachments/repositories/typeorm-attachment.repository.ts
 //
 // TypeORM Attachment Repository — Persistence Adapter (DIP)
@@ -24,21 +25,43 @@ import {
 
 @Injectable()
 export class TypeormAttachmentRepository implements IAttachmentRepository {
+  private readonly attachmentRepo: TenantRepository<Attachment>;
+  private readonly historyRepo: TenantRepository<AttachmentHistory>;
   constructor(
     @InjectRepository(Attachment)
-    private readonly attachmentRepo: Repository<Attachment>,
+    attachmentRepo: Repository<Attachment>,
     @InjectRepository(AttachmentHistory)
-    private readonly historyRepo: Repository<AttachmentHistory>,
-  ) {}
-
-  /** Resolve the active attachment repo — the tx-enlisted one when inside a unit of work. */
-  private repo(manager?: EntityManager): Repository<Attachment> {
-    return manager ? manager.getRepository(Attachment) : this.attachmentRepo;
+    historyRepo: Repository<AttachmentHistory>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.attachmentRepo = tenantRepositoryFactory.create(
+      attachmentRepo,
+      'organizationId',
+    );
+    this.historyRepo = tenantRepositoryFactory.create(
+      historyRepo,
+      'organizationId',
+    );
   }
 
-  private history(manager?: EntityManager): Repository<AttachmentHistory> {
+  /** Resolve the active attachment repo — the tx-enlisted one when inside a unit of work. */
+  private repo(manager?: EntityManager): TenantRepository<Attachment> {
     return manager
-      ? manager.getRepository(AttachmentHistory)
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(Attachment),
+          'organizationId',
+        )
+      : this.attachmentRepo;
+  }
+
+  private history(
+    manager?: EntityManager,
+  ): TenantRepository<AttachmentHistory> {
+    return manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(AttachmentHistory),
+          'organizationId',
+        )
       : this.historyRepo;
   }
 

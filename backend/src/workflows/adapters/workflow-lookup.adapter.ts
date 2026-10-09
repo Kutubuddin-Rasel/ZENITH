@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -23,11 +24,17 @@ import { WorkflowStatus } from '../entities/workflow-status.entity';
  */
 @Injectable()
 export class WorkflowLookupAdapter extends WorkflowLookupPort {
+  private readonly statusRepo: TenantRepository<WorkflowStatus>;
   constructor(
     @InjectRepository(WorkflowStatus)
-    private readonly statusRepo: Repository<WorkflowStatus>,
+    statusRepo: Repository<WorkflowStatus>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.statusRepo = tenantRepositoryFactory.create(
+      statusRepo,
+      'organizationId',
+    );
   }
 
   async findStatus(

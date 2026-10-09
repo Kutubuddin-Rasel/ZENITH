@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant';
 /**
  * PostgresInvitationRepository — TypeORM Concrete Implementation.
  *
@@ -26,6 +27,7 @@ export class PostgresInvitationRepository extends InvitationRepository {
   constructor(
     @InjectRepository(OrganizationInvitation)
     private readonly repo: Repository<OrganizationInvitation>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
   }
@@ -41,10 +43,18 @@ export class PostgresInvitationRepository extends InvitationRepository {
     if (options.email) where.email = options.email;
     if (options.status) where.status = options.status;
 
-    return this.repo.findOne({
-      where,
-      relations: options.relations,
-    });
+    // Possession of the random invitation token is the narrow pre-tenant lookup.
+    if (options.token && !options.id && !options.organizationId)
+      return this.repo.findOne({
+        where: { token: options.token },
+        relations: options.relations,
+      });
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .findOne({
+        where,
+        relations: options.relations,
+      });
   }
 
   async find(
@@ -56,34 +66,42 @@ export class PostgresInvitationRepository extends InvitationRepository {
 
     if (options.status) where.status = options.status;
 
-    return this.repo.find({
-      where,
-      relations: options.relations,
-      order: options.orderBy
-        ? { [options.orderBy.field]: options.orderBy.direction }
-        : undefined,
-    });
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .find({
+        where,
+        relations: options.relations,
+        order: options.orderBy
+          ? { [options.orderBy.field]: options.orderBy.direction }
+          : undefined,
+      });
   }
 
   async save(
     invitation: OrganizationInvitation,
   ): Promise<OrganizationInvitation> {
-    return this.repo.save(invitation);
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .save(invitation);
   }
 
   async remove(invitation: OrganizationInvitation): Promise<void> {
-    await this.repo.remove(invitation);
+    await this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .remove(invitation);
   }
 
   async updateExpired(organizationId: string): Promise<number> {
-    const result = await this.repo.update(
-      {
-        organizationId,
-        status: InvitationStatus.PENDING,
-        expiresAt: LessThan(new Date()),
-      },
-      { status: InvitationStatus.EXPIRED },
-    );
+    const result = await this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .update(
+        {
+          organizationId,
+          status: InvitationStatus.PENDING,
+          expiresAt: LessThan(new Date()),
+        },
+        { status: InvitationStatus.EXPIRED },
+      );
     return result.affected ?? 0;
   }
 }

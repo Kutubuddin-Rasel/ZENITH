@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, LessThan } from 'typeorm';
@@ -18,16 +19,33 @@ export interface CreateSuggestionDto {
 
 @Injectable()
 export class SuggestionsService {
+  private readonly suggestionRepo: TenantRepository<AISuggestion>;
+  private readonly predictionLogRepo: TenantRepository<AIPredictionLog>;
+  private readonly issueRepo: TenantRepository<Issue>;
   private readonly logger = new Logger(SuggestionsService.name);
 
   constructor(
     @InjectRepository(AISuggestion)
-    private readonly suggestionRepo: Repository<AISuggestion>,
+    suggestionRepo: Repository<AISuggestion>,
     @InjectRepository(AIPredictionLog)
-    private readonly predictionLogRepo: Repository<AIPredictionLog>,
+    predictionLogRepo: Repository<AIPredictionLog>,
     @InjectRepository(Issue)
-    private readonly issueRepo: Repository<Issue>,
-  ) {}
+    issueRepo: Repository<Issue>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.suggestionRepo = tenantRepositoryFactory.create(
+      suggestionRepo,
+      'organizationId',
+    );
+    this.predictionLogRepo = tenantRepositoryFactory.create(
+      predictionLogRepo,
+      'organizationId',
+    );
+    this.issueRepo = tenantRepositoryFactory.create(
+      issueRepo,
+      'organizationId',
+    );
+  }
 
   /**
    * Create a new AI suggestion for user review

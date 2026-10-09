@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 /**
  * PostgresOrganizationSettingsRepository — TypeORM Concrete Implementation.
  *
@@ -16,11 +20,14 @@ import { OrganizationSettingsRepository } from '../abstract/organization-setting
 
 @Injectable()
 export class PostgresOrganizationSettingsRepository extends OrganizationSettingsRepository {
+  private readonly repo: TenantRepository<OrganizationSettings>;
   constructor(
     @InjectRepository(OrganizationSettings)
-    private readonly repo: Repository<OrganizationSettings>,
+    repo: Repository<OrganizationSettings>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
   }
 
   async findOne(organizationId: string): Promise<OrganizationSettings | null> {

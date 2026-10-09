@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
@@ -91,12 +92,21 @@ export interface TeamSkillMatrix {
 
 @Injectable()
 export class SkillMatchingService {
+  private readonly skillRepo: TenantRepository<SkillMatrix>;
+  private readonly userRepo: TenantRepository<User>;
   constructor(
     @InjectRepository(SkillMatrix)
-    private skillRepo: Repository<SkillMatrix>,
+    skillRepo: Repository<SkillMatrix>,
     @InjectRepository(User)
-    private userRepo: Repository<User>,
-  ) {}
+    userRepo: Repository<User>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.skillRepo = tenantRepositoryFactory.create(
+      skillRepo,
+      'organizationId',
+    );
+    this.userRepo = tenantRepositoryFactory.create(userRepo, 'organizationId');
+  }
 
   async findSkillMatches(
     requiredSkills: Skill[],

@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Integration, IntegrationType } from '../entities/integration.entity';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -104,6 +105,7 @@ export class GoogleWorkspaceIntegrationService extends BaseIntegrationService {
     tokenManagerService: TokenManagerService,
     @Inject(ENCRYPTION_SERVICE_TOKEN)
     encryptionService: IEncryptionService,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super(
       integrationRepo,
@@ -112,6 +114,7 @@ export class GoogleWorkspaceIntegrationService extends BaseIntegrationService {
       rateLimitService,
       tokenManagerService,
       encryptionService,
+      tenantRepositoryFactory,
     );
   }
 

@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -49,15 +50,26 @@ const DEFAULT_EXECUTION_TIMEOUT_MS = 5000;
 
 @Injectable()
 export class WorkflowEngineService {
+  private readonly workflowRepo: TenantRepository<Workflow>;
+  private readonly executionRepo: TenantRepository<WorkflowExecution>;
   private readonly logger = new Logger(WorkflowEngineService.name);
   private readonly workerPath: string;
 
   constructor(
     @InjectRepository(Workflow)
-    private workflowRepo: Repository<Workflow>,
+    workflowRepo: Repository<Workflow>,
     @InjectRepository(WorkflowExecution)
-    private executionRepo: Repository<WorkflowExecution>,
+    executionRepo: Repository<WorkflowExecution>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
+    this.workflowRepo = tenantRepositoryFactory.create(
+      workflowRepo,
+      'organizationId',
+    );
+    this.executionRepo = tenantRepositoryFactory.create(
+      executionRepo,
+      'organizationId',
+    );
     // Resolve worker path relative to this file
     this.workerPath = path.join(
       __dirname,

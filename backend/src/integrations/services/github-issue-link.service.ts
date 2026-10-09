@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -31,15 +32,27 @@ export interface MagicWordMatch {
  */
 @Injectable()
 export class GitHubIssueLinkService {
+  private readonly issueRepo: TenantRepository<Issue>;
+  private readonly externalDataRepo: TenantRepository<ExternalData>;
   private readonly logger = new Logger(GitHubIssueLinkService.name);
 
   constructor(
     @InjectRepository(Issue)
-    private issueRepo: Repository<Issue>,
+    issueRepo: Repository<Issue>,
     @InjectRepository(ExternalData)
-    private externalDataRepo: Repository<ExternalData>,
+    externalDataRepo: Repository<ExternalData>,
     private readonly eventEmitter: EventEmitter2,
-  ) {}
+    tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.issueRepo = tenantRepositoryFactory.create(
+      issueRepo,
+      'organizationId',
+    );
+    this.externalDataRepo = tenantRepositoryFactory.create(
+      externalDataRepo,
+      'organizationId',
+    );
+  }
 
   /**
    * Parse issue key from branch name.

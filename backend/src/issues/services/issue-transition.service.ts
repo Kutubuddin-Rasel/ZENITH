@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import {
   BadRequestException,
   ConflictException,
@@ -57,6 +58,7 @@ export class IssueTransitionService implements IIssueTransition {
     private readonly issueBroadcast: IssueBroadcastPort,
     private readonly auditPort: AuditPort,
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {}
 
   /**
@@ -99,7 +101,9 @@ export class IssueTransitionService implements IIssueTransition {
     // open our own. The persist closure is identical either way.
     const persist = (m: EntityManager): Promise<Issue> => {
       issue.status = status;
-      return m.save(issue);
+      return this.tenantRepositoryFactory
+        .create(m.getRepository(Issue), 'organizationId')
+        .save(issue);
     };
     const saved = manager
       ? await persist(manager)
@@ -175,7 +179,9 @@ export class IssueTransitionService implements IIssueTransition {
         issue.backlogOrder = dto.targetPosition;
       }
 
-      return manager.save(issue);
+      return this.tenantRepositoryFactory
+        .create(manager.getRepository(Issue), 'organizationId')
+        .save(issue);
     });
 
     // NOTE: legacy verbatim — deletes the un-spaced key, which does not

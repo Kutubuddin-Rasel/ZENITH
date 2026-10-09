@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Logger } from '@nestjs/common';
@@ -21,6 +22,7 @@ import {
  */
 @Processor('ai-triage')
 export class TriageWorker extends WorkerHost {
+  private readonly issueRepo: TenantRepository<Issue>;
   private readonly logger = new Logger(TriageWorker.name);
 
   private readonly priorityMap: Record<string, IssuePriority> = {
@@ -32,13 +34,18 @@ export class TriageWorker extends WorkerHost {
   };
 
   constructor(
-    @InjectRepository(Issue) private issueRepo: Repository<Issue>,
+    @InjectRepository(Issue) issueRepo: Repository<Issue>,
     private openAiService: OpenAiService,
     private embeddingsService: EmbeddingsService,
     private suggestionsService: SuggestionsService,
     private piiSanitizer: PIISanitizerService,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.issueRepo = tenantRepositoryFactory.create(
+      issueRepo,
+      'organizationId',
+    );
   }
 
   async process(job: Job<{ issueId: string }>): Promise<void> {

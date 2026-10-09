@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource, EntityManager } from 'typeorm';
 import { NotFoundException } from '@nestjs/common';
@@ -6,21 +7,17 @@ import { IssueRankingService } from '../issue-ranking.service';
 import { IssueRepository } from '../../../database/repositories/issue.repository';
 import { Issue } from '../../entities/issue.entity';
 
-/**
- * IssueRankingService — single-writer correctness suite.
- *
- * Asserts the two fixes over the legacy `BacklogService`:
- *  1. `reorderBacklog` issues a PARAMETERISED `unnest` update (no
- *     interpolated IDs) and runs it inside a transaction when no manager
- *     is supplied.
- *  2. `moveBacklogItem` renumbers the whole slice inside ONE transaction.
- * Plus the EntityManager Passthrough: a supplied `manager` is used
- * directly and no new transaction is opened.
- */
+// Delegation and transaction continuity; persisted isolation is tested against PostgreSQL.
 describe('IssueRankingService', () => {
   let service: IssueRankingService;
 
-  const mockManager = { query: jest.fn(), save: jest.fn() };
+  const scoped = { update: jest.fn(), save: jest.fn() };
+  const mockManager = {
+    query: jest.fn(),
+    save: scoped.save,
+    getRepository: jest.fn(() => scoped),
+  };
+  const factory = { create: jest.fn((repo: unknown) => repo) };
   const mockDataSource = {
     transaction: jest.fn((cb: (m: typeof mockManager) => unknown) =>
       cb(mockManager),
@@ -38,6 +35,7 @@ describe('IssueRankingService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        { provide: TenantRepositoryFactory, useValue: factory },
         IssueRankingService,
         { provide: IssueRepository, useValue: mockIssueRepo },
         { provide: DataSource, useValue: mockDataSource },
@@ -48,24 +46,22 @@ describe('IssueRankingService', () => {
   });
 
   describe('reorderBacklog', () => {
-    it('runs a parameterised unnest update inside a transaction', async () => {
+    it('routes every bounded update through the scoped repository in one transaction', async () => {
       await service.reorderBacklog('p1', ['a', 'b', 'c']);
 
       expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
-      expect(mockManager.query).toHaveBeenCalledTimes(1);
-
-      const [sql, params] = mockManager.query.mock.calls[0] as [
-        string,
-        unknown[],
-      ];
-      // Static SQL — IDs never interpolated; positions are bind params.
-      expect(sql).toMatch(/unnest\(\$1::uuid\[\], \$2::int\[\]\)/);
-      expect(sql).not.toContain("'a'");
-      expect(params).toEqual([['a', 'b', 'c'], [0, 1, 2], 'p1']);
+      expect(mockManager.getRepository).toHaveBeenCalledWith(Issue);
+      expect(factory.create).toHaveBeenCalledWith(scoped, 'organizationId');
+      expect(scoped.update.mock.calls).toEqual([
+        [{ id: 'a', projectId: 'p1' }, { backlogOrder: 0 }],
+        [{ id: 'b', projectId: 'p1' }, { backlogOrder: 1 }],
+        [{ id: 'c', projectId: 'p1' }, { backlogOrder: 2 }],
+      ]);
+      expect(mockManager.query).not.toHaveBeenCalled();
     });
 
     it('joins the caller transaction when a manager is passed', async () => {
-      const caller = { query: jest.fn().mockResolvedValue([]) };
+      const caller = { getRepository: jest.fn(() => scoped) };
 
       await service.reorderBacklog(
         'p1',
@@ -73,7 +69,8 @@ describe('IssueRankingService', () => {
         caller as unknown as EntityManager,
       );
 
-      expect(caller.query).toHaveBeenCalledTimes(1);
+      expect(caller.getRepository).toHaveBeenCalledWith(Issue);
+      expect(scoped.update).toHaveBeenCalledTimes(2);
       expect(mockDataSource.transaction).not.toHaveBeenCalled();
     });
 
@@ -118,8 +115,10 @@ describe('IssueRankingService', () => {
       ]);
       const caller = {
         save: jest.fn().mockImplementation((e: unknown) => Promise.resolve(e)),
+        getRepository: jest.fn(),
       };
 
+      caller.getRepository.mockReturnValue(caller);
       await service.moveBacklogItem(
         'p1',
         'b',

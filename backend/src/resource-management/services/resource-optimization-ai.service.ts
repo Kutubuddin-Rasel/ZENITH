@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -116,18 +117,42 @@ export interface ReallocationOptions {
 
 @Injectable()
 export class ResourceOptimizationAI {
+  private readonly projectRepo: TenantRepository<Project>;
+  private readonly userRepo: TenantRepository<User>;
+  private readonly allocationRepo: TenantRepository<ResourceAllocation>;
+  private readonly skillRepo: TenantRepository<SkillMatrix>;
+  private readonly capacityRepo: TenantRepository<UserCapacity>;
   constructor(
     @InjectRepository(Project)
-    private projectRepo: Repository<Project>,
+    projectRepo: Repository<Project>,
     @InjectRepository(User)
-    private userRepo: Repository<User>,
+    userRepo: Repository<User>,
     @InjectRepository(ResourceAllocation)
-    private allocationRepo: Repository<ResourceAllocation>,
+    allocationRepo: Repository<ResourceAllocation>,
     @InjectRepository(SkillMatrix)
-    private skillRepo: Repository<SkillMatrix>,
+    skillRepo: Repository<SkillMatrix>,
     @InjectRepository(UserCapacity)
-    private capacityRepo: Repository<UserCapacity>,
-  ) {}
+    capacityRepo: Repository<UserCapacity>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.projectRepo = tenantRepositoryFactory.create(
+      projectRepo,
+      'organizationId',
+    );
+    this.userRepo = tenantRepositoryFactory.create(userRepo, 'organizationId');
+    this.allocationRepo = tenantRepositoryFactory.create(
+      allocationRepo,
+      'organizationId',
+    );
+    this.skillRepo = tenantRepositoryFactory.create(
+      skillRepo,
+      'organizationId',
+    );
+    this.capacityRepo = tenantRepositoryFactory.create(
+      capacityRepo,
+      'organizationId',
+    );
+  }
 
   async optimizeProjectStaffing(
     project: Project,

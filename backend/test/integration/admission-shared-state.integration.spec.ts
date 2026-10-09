@@ -7,7 +7,11 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { DataSource } from 'typeorm';
 import Redis from 'ioredis';
 import * as request from 'supertest';
-import { createApplication, seedIdentity } from '../harness/application';
+import {
+  createApplication,
+  seedIdentity,
+  withTenantScope,
+} from '../harness/application';
 import { fixtureUrl } from '../harness/dependencies';
 import { API_KEY_COMMAND_TOKEN, IApiKeyCommand } from '../../src/api-keys';
 import { Project } from '../../src/projects/entities/project.entity';
@@ -192,15 +196,17 @@ describe('Two independent API processes share authoritative admission state', ()
     }
   }, 120000);
   async function key(allowedIps?: string[]) {
-    return commands.create(
-      { userId: identity.user.id, organizationId: identity.organization.id },
-      {
-        name: 'Synthetic B3 TWO',
-        scopes: ['issues:write'],
-        projectId: project.id,
-        rateLimit: 10,
-        allowedIps,
-      },
+    return withTenantScope(app, identity.user, () =>
+      commands.create(
+        { userId: identity.user.id, organizationId: identity.organization.id },
+        {
+          name: 'Synthetic B3 TWO',
+          scopes: ['issues:write'],
+          projectId: project.id,
+          rateLimit: 10,
+          allowedIps,
+        },
+      ),
     );
   }
   const beat = () => ({

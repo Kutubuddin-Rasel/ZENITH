@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { QueryFailedError, Repository } from 'typeorm';
@@ -18,10 +22,14 @@ const POSTGRES_UNIQUE_VIOLATION = '23505';
  */
 @Injectable()
 export class PostgresNotificationPreferencesRepository implements NotificationPreferencesRepository {
+  private readonly repo: TenantRepository<NotificationPreference>;
   constructor(
     @InjectRepository(NotificationPreference)
-    private readonly repo: Repository<NotificationPreference>,
-  ) {}
+    repo: Repository<NotificationPreference>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
+  }
 
   async findByUserId(userId: string): Promise<NotificationPreference | null> {
     return this.repo.findOne({ where: { userId } });

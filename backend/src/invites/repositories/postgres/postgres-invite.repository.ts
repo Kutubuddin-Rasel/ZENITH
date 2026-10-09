@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -50,12 +54,18 @@ import {
  */
 @Injectable()
 export class PostgresInviteRepository extends AbstractInviteRepository {
+  private readonly inviteRepo: TenantRepository<Invite>;
   constructor(
     @InjectRepository(Invite)
-    private readonly inviteRepo: Repository<Invite>,
+    inviteRepo: Repository<Invite>,
     private readonly dataSource: DataSource,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.inviteRepo = tenantRepositoryFactory.create(
+      inviteRepo,
+      'organizationId',
+    );
   }
 
   async findById(id: string): Promise<Invite | null> {
@@ -128,11 +138,15 @@ export class PostgresInviteRepository extends AbstractInviteRepository {
     await queryRunner.connect();
     await queryRunner.startTransaction();
 
+    const scoped = this.tenantRepositoryFactory.create(
+      queryRunner.manager.getRepository(Invite),
+      'organizationId',
+    );
     try {
       for (const entry of entries) {
         try {
           if (entry.inviteeId) {
-            const existing = await queryRunner.manager.findOne(Invite, {
+            const existing = await scoped.findOne({
               where: {
                 projectId,
                 inviteeId: entry.inviteeId,
@@ -147,7 +161,7 @@ export class PostgresInviteRepository extends AbstractInviteRepository {
               continue;
             }
           } else if (entry.inviteeEmail) {
-            const existing = await queryRunner.manager.findOne(Invite, {
+            const existing = await scoped.findOne({
               where: {
                 projectId,
                 inviteeEmail: entry.inviteeEmail,
@@ -163,7 +177,7 @@ export class PostgresInviteRepository extends AbstractInviteRepository {
             }
           }
 
-          const invite = queryRunner.manager.create(Invite, {
+          const invite = scoped.create({
             token: entry.token,
             projectId,
             inviteeId: entry.inviteeId,
@@ -174,11 +188,13 @@ export class PostgresInviteRepository extends AbstractInviteRepository {
             expiresAt: entry.expiresAt,
           });
 
-          const saved = await queryRunner.manager.save(invite);
+          const saved = await scoped.save(invite);
           created.push(saved);
         } catch (error) {
           const message =
-            error instanceof Error ? error.message : 'Unknown error';
+            error instanceof Error && error.name === 'ForbiddenException'
+              ? 'Tenant authority denied'
+              : 'Unable to create invite';
           failed.push({ index: entry.index, reason: message });
         }
       }

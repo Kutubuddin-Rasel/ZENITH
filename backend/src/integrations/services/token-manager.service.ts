@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
+import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -16,6 +17,7 @@ import type { IEncryptionService } from '../../common/interfaces/encryption.inte
  */
 @Injectable()
 export class TokenManagerService {
+  private readonly integrationRepo: TenantRepository<Integration>;
   private readonly logger = new Logger(TokenManagerService.name);
 
   // Refresh tokens when they have less than 5 minutes remaining
@@ -23,12 +25,18 @@ export class TokenManagerService {
 
   constructor(
     @InjectRepository(Integration)
-    private integrationRepo: Repository<Integration>,
+    integrationRepo: Repository<Integration>,
     private integrationService: IntegrationService,
     private oauthService: OAuthService,
     @Inject(ENCRYPTION_SERVICE_TOKEN)
     private readonly encryptionService: IEncryptionService,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.integrationRepo = tenantRepositoryFactory.create(
+      integrationRepo,
+      'organizationId',
+    );
+  }
 
   /**
    * Executes a function with automatic token refresh if needed.
@@ -227,49 +235,12 @@ export class TokenManagerService {
    * @returns Number of tokens refreshed
    */
   @Cron(CronExpression.EVERY_10_MINUTES)
-  async refreshExpiringTokens(): Promise<number> {
-    this.logger.log('Checking for expiring tokens...');
-
-    // Find all active integrations with OAuth
-    const integrations = await this.integrationRepo.find({
-      where: {
-        isActive: true,
-      },
-    });
-
-    const oauthIntegrations = integrations.filter(
-      (i) => i.authConfig?.type === 'oauth' && i.authConfig?.expiresAt,
+  refreshExpiringTokens(): Promise<number> {
+    return Promise.reject(
+      new ForbiddenException(
+        'Global token refresh unavailable pending approved system authority',
+      ),
     );
-
-    let refreshedCount = 0;
-
-    for (const integration of oauthIntegrations) {
-      const expiresAt = integration.authConfig.expiresAt;
-      if (!expiresAt) continue;
-
-      const expiresAtTime = new Date(expiresAt).getTime();
-      const now = Date.now();
-      const timeUntilExpiry = expiresAtTime - now;
-
-      // Refresh if expiring in next hour
-      if (timeUntilExpiry < 60 * 60 * 1000 && timeUntilExpiry > 0) {
-        try {
-          await this.forceRefreshToken(integration);
-          refreshedCount++;
-        } catch (error) {
-          this.logger.error(
-            `Failed to refresh token for integration ${integration.id}:`,
-            error,
-          );
-        }
-      }
-    }
-
-    this.logger.log(
-      `Proactive token refresh complete. Refreshed ${refreshedCount} tokens.`,
-    );
-
-    return refreshedCount;
   }
 
   /**

@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import {
   Inject,
   Injectable,
@@ -49,22 +50,44 @@ export interface IntegrationHealth {
 
 @Injectable()
 export class IntegrationService {
+  private readonly integrationRepo: TenantRepository<Integration>;
+  private readonly syncLogRepo: TenantRepository<SyncLog>;
+  private readonly externalDataRepo: TenantRepository<ExternalData>;
+  private readonly searchIndexRepo: TenantRepository<SearchIndex>;
   private readonly logger = new Logger(IntegrationService.name);
 
   constructor(
     @InjectRepository(Integration)
-    private integrationRepo: Repository<Integration>,
+    integrationRepo: Repository<Integration>,
     @InjectRepository(SyncLog)
-    private syncLogRepo: Repository<SyncLog>,
+    syncLogRepo: Repository<SyncLog>,
     @InjectRepository(ExternalData)
-    private externalDataRepo: Repository<ExternalData>,
+    externalDataRepo: Repository<ExternalData>,
     @InjectRepository(SearchIndex)
-    private searchIndexRepo: Repository<SearchIndex>,
+    searchIndexRepo: Repository<SearchIndex>,
     @Inject(ENCRYPTION_SERVICE_TOKEN)
     private readonly encryptionService: IEncryptionService,
     private rateLimitService: RateLimitService,
     @InjectQueue('integration-sync') private syncQueue: Queue,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.integrationRepo = tenantRepositoryFactory.create(
+      integrationRepo,
+      'organizationId',
+    );
+    this.syncLogRepo = tenantRepositoryFactory.create(
+      syncLogRepo,
+      'organizationId',
+    );
+    this.externalDataRepo = tenantRepositoryFactory.create(
+      externalDataRepo,
+      'organizationId',
+    );
+    this.searchIndexRepo = tenantRepositoryFactory.create(
+      searchIndexRepo,
+      'organizationId',
+    );
+  }
 
   async createIntegration(
     createIntegrationDto: CreateIntegrationDto,

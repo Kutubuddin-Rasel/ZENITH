@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between } from 'typeorm';
@@ -59,14 +60,31 @@ export interface CapacityReportParams {
 
 @Injectable()
 export class CapacityPlanningService {
+  private readonly allocationRepo: TenantRepository<ResourceAllocation>;
+  private readonly conflictRepo: TenantRepository<ResourceConflict>;
+  private readonly userCapacityRepo: TenantRepository<UserCapacity>;
   constructor(
     @InjectRepository(UserCapacity)
-    private userCapacityRepo: Repository<UserCapacity>,
+    userCapacityRepo: Repository<UserCapacity>,
     @InjectRepository(ResourceAllocation)
-    private allocationRepo: Repository<ResourceAllocation>,
+    allocationRepo: Repository<ResourceAllocation>,
     @InjectRepository(ResourceConflict)
-    private conflictRepo: Repository<ResourceConflict>,
-  ) {}
+    conflictRepo: Repository<ResourceConflict>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.allocationRepo = tenantRepositoryFactory.create(
+      allocationRepo,
+      'organizationId',
+    );
+    this.conflictRepo = tenantRepositoryFactory.create(
+      conflictRepo,
+      'organizationId',
+    );
+    this.userCapacityRepo = tenantRepositoryFactory.create(
+      userCapacityRepo,
+      'organizationId',
+    );
+  }
 
   async getUserCapacity(
     userId: string,

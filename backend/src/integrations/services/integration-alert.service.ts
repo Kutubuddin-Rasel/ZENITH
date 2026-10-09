@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -37,18 +38,25 @@ const STALE_SYNC_THRESHOLD_MS = 24 * 60 * 60 * 1000;
  */
 @Injectable()
 export class IntegrationAlertService implements IIntegrationAlertOrchestrator {
+  private readonly integrationRepo: TenantRepository<Integration>;
   private readonly logger = new Logger(IntegrationAlertService.name);
 
   constructor(
     @InjectRepository(Integration)
-    private readonly integrationRepo: Repository<Integration>,
+    integrationRepo: Repository<Integration>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
     @Optional()
     @Inject(ALERT_DISPATCHER_TOKEN)
     private readonly dispatcher?: IAlertDispatcher,
     @Optional()
     @Inject(FAILURE_TRACKER_TOKEN)
     private readonly failureTracker?: IFailureTracker,
-  ) {}
+  ) {
+    this.integrationRepo = tenantRepositoryFactory.create(
+      integrationRepo,
+      'organizationId',
+    );
+  }
 
   async checkIntegrationHealth(integrationId: string): Promise<void> {
     const integration = await this.integrationRepo.findOne({

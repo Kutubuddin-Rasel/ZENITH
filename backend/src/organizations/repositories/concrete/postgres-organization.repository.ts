@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant';
 /**
  * PostgresOrganizationRepository — TypeORM Concrete Implementation.
  *
@@ -20,12 +21,15 @@ export class PostgresOrganizationRepository extends OrganizationRepository {
   constructor(
     @InjectRepository(Organization)
     private readonly repo: Repository<Organization>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
   }
 
   async findOne(id: string): Promise<Organization | null> {
-    return this.repo.findOne({ where: { id } });
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .findOne({ where: { id } });
   }
 
   async findBySlug(slug: string): Promise<Organization | null> {
@@ -33,7 +37,11 @@ export class PostgresOrganizationRepository extends OrganizationRepository {
   }
 
   async save(organization: Organization): Promise<Organization> {
-    return this.repo.save(organization);
+    return organization.id
+      ? this.tenantRepositoryFactory
+          .create(this.repo, 'organizationId')
+          .save(organization)
+      : this.repo.save(organization);
   }
 
   create(dto: CreateOrganizationDto): Promise<Organization> {
@@ -47,7 +55,9 @@ export class PostgresOrganizationRepository extends OrganizationRepository {
   async findByCustomerId(
     stripeCustomerId: string,
   ): Promise<Organization | null> {
-    return this.repo.findOne({ where: { stripeCustomerId } });
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .findOne({ where: { stripeCustomerId } });
   }
 
   async updateSubscriptionStatus(
@@ -58,7 +68,9 @@ export class PostgresOrganizationRepository extends OrganizationRepository {
       currentPeriodEnd?: Date;
     },
   ): Promise<Organization> {
-    const org = await this.repo.findOne({ where: { id: orgId } });
+    const org = await this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .findOne({ where: { id: orgId } });
     if (!org) {
       throw new Error(`Organization ${orgId} not found`);
     }
@@ -69,6 +81,8 @@ export class PostgresOrganizationRepository extends OrganizationRepository {
     if (metadata?.currentPeriodEnd) {
       org.currentPeriodEnd = metadata.currentPeriodEnd;
     }
-    return this.repo.save(org);
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .save(org);
   }
 }

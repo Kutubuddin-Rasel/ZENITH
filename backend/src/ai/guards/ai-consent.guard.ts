@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 /**
  * AI Consent Guard — Organization-Level AI Opt-In Check
  *
@@ -51,6 +52,7 @@ export class AIConsentGuard implements CanActivate {
     @InjectRepository(Organization)
     private readonly orgRepo: Repository<Organization>,
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -65,6 +67,8 @@ export class AIConsentGuard implements CanActivate {
       return true;
     }
 
+    if (organizationId !== this.tenantRepositoryFactory.getCurrentTenantId())
+      throw new ForbiddenException('Explicit foreign tenant denied');
     const aiEnabled = await this.isAIEnabled(organizationId);
 
     if (!aiEnabled) {
@@ -103,10 +107,12 @@ export class AIConsentGuard implements CanActivate {
 
     // 2. Cache miss — query database
     try {
-      const org = await this.orgRepo.findOne({
-        where: { id: organizationId },
-        select: ['id', 'aiEnabled'],
-      });
+      const org = await this.tenantRepositoryFactory
+        .create(this.orgRepo, 'organizationId')
+        .findOne({
+          where: { id: organizationId },
+          select: ['id', 'aiEnabled'],
+        });
 
       // Default to true if org not found (fail-open for edge cases)
       const enabled = org?.aiEnabled ?? true;

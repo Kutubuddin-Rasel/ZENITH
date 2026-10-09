@@ -1,32 +1,61 @@
-import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  OnModuleInit,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { User } from '../users/entities/user.entity';
 import { Achievement } from './entities/achievement.entity';
 import { UserAchievement } from './entities/user-achievement.entity';
 import { AchievementProgress } from './entities/achievement-progress.entity';
 import { CACHE_SORTED_SET_TOKEN } from '../cache/constants/cache.tokens';
 import { ICacheSortedSet } from '../cache/interfaces/cache.interfaces';
 /** Redis sorted-set key for the XP leaderboard */
-const LEADERBOARD_KEY = 'leaderboard:xp';
 const LEADERBOARD_NS = 'gamification';
 
 @Injectable()
 export class GamificationService implements OnModuleInit {
+  private readonly progressRepo: TenantRepository<AchievementProgress>;
+  private readonly userAchievementRepo: TenantRepository<UserAchievement>;
   private readonly logger = new Logger(GamificationService.name);
 
   constructor(
     @InjectRepository(Achievement)
     private achievementRepo: Repository<Achievement>,
     @InjectRepository(UserAchievement)
-    private userAchievementRepo: Repository<UserAchievement>,
+    userAchievementRepo: Repository<UserAchievement>,
     @InjectRepository(AchievementProgress)
-    private progressRepo: Repository<AchievementProgress>,
+    progressRepo: Repository<AchievementProgress>,
     private readonly eventEmitter: EventEmitter2,
     private readonly dataSource: DataSource,
     @Inject(CACHE_SORTED_SET_TOKEN)
     private readonly cacheSortedSet: ICacheSortedSet,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.progressRepo = tenantRepositoryFactory.create(
+      progressRepo,
+      'organizationId',
+    );
+    this.userAchievementRepo = tenantRepositoryFactory.create(
+      userAchievementRepo,
+      'organizationId',
+    );
+  }
+
+  private leaderboardKey(): string {
+    return `leaderboard:xp:${this.tenantRepositoryFactory.getCurrentTenantId()}`;
+  }
+  private async assertTenantUser(userId: string): Promise<void> {
+    const user = await this.tenantRepositoryFactory
+      .create(this.dataSource.getRepository(User), 'organizationId')
+      .findOneBy({ id: userId });
+    if (!user) throw new ForbiddenException('Tenant user required');
+  }
 
   async onModuleInit() {
     await this.seedAchievements();
@@ -141,10 +170,15 @@ export class GamificationService implements OnModuleInit {
    * Falls back to SQL if Redis is unavailable.
    */
   async getUserXp(userId: string): Promise<number> {
+    await this.assertTenantUser(userId);
     // Try Redis first (O(1) lookup)
-    const cachedXp = await this.cacheSortedSet.zscore(LEADERBOARD_KEY, userId, {
-      namespace: LEADERBOARD_NS,
-    });
+    const cachedXp = await this.cacheSortedSet.zscore(
+      this.leaderboardKey(),
+      userId,
+      {
+        namespace: LEADERBOARD_NS,
+      },
+    );
     if (cachedXp !== null) {
       return cachedXp;
     }
@@ -154,8 +188,7 @@ export class GamificationService implements OnModuleInit {
   }
 
   /**
-   * Get the XP leaderboard from Redis sorted set.
-   * Falls back to SQL aggregate if Redis is unavailable.
+   * Rank only users whose current persisted owner is the active tenant.
    *
    * @param limit - Number of top entries to return (default 10, max 100)
    * @param userId - Optional: include the requesting user's rank even if not in top N
@@ -169,46 +202,8 @@ export class GamificationService implements OnModuleInit {
   }> {
     const safeLimit = Math.min(Math.max(limit, 1), 100);
 
-    // Try Redis (O(log N + M))
-    const redisEntries = await this.cacheSortedSet.zrevrangeWithScores(
-      LEADERBOARD_KEY,
-      0,
-      safeLimit - 1,
-      { namespace: LEADERBOARD_NS },
-    );
-
-    if (redisEntries.length > 0) {
-      const entries = redisEntries.map((entry, index) => ({
-        userId: entry.member,
-        xp: entry.score,
-        rank: index + 1,
-      }));
-
-      // Fetch requesting user's rank if not in top N
-      let userRank: { userId: string; xp: number; rank: number } | null = null;
-      if (userId) {
-        const inTop = entries.find((e) => e.userId === userId);
-        if (!inTop) {
-          const [rank, score] = await Promise.all([
-            this.cacheSortedSet.zrevrank(LEADERBOARD_KEY, userId, {
-              namespace: LEADERBOARD_NS,
-            }),
-            this.cacheSortedSet.zscore(LEADERBOARD_KEY, userId, {
-              namespace: LEADERBOARD_NS,
-            }),
-          ]);
-          if (rank !== null && score !== null) {
-            userRank = { userId, xp: score, rank: rank + 1 };
-          }
-        } else {
-          userRank = inTop;
-        }
-      }
-
-      return { entries, userRank };
-    }
-
-    // SQL fallback: aggregate from user_achievements
+    if (userId) await this.assertTenantUser(userId);
+    // Rank follows current persisted ownership; cached membership can be stale.
     return this.getLeaderboardFromSql(safeLimit, userId);
   }
 
@@ -221,7 +216,7 @@ export class GamificationService implements OnModuleInit {
    * INSERT ... ON CONFLICT DO UPDATE SET currentCount = currentCount + :amount
    * RETURNING currentCount.
    *
-   * This is a single atomic statement — no explicit locks or transactions needed.
+   * Lock the persisted user owner on the mutation connection before the upsert.
    * The RETURNING clause provides the post-increment value to check against the
    * target threshold. If the threshold is met, unlockAchievement() is called.
    *
@@ -237,10 +232,18 @@ export class GamificationService implements OnModuleInit {
     amount = 1,
     target: number,
   ): Promise<number | null> {
-    // Atomic upsert: INSERT or UPDATE in one statement
     const result: Array<{ currentCount: number; completed: boolean }> =
-      await this.dataSource.query(
-        `INSERT INTO achievement_progress ("userId", "achievementSlug", "currentCount", "targetCount", "completed")
+      await this.dataSource.transaction(async (manager) => {
+        const user = await this.tenantRepositoryFactory
+          .create(manager.getRepository(User), 'organizationId')
+          .createQueryBuilder('_progress_actor')
+          .where({ id: userId })
+          .setLock('pessimistic_write')
+          .getOne();
+        if (!user) throw new ForbiddenException('Tenant user required');
+        // Atomic upsert: INSERT or UPDATE in one statement
+        return await manager.query(
+          `INSERT INTO achievement_progress ("userId", "achievementSlug", "currentCount", "targetCount", "completed")
        VALUES ($1, $2, $3, $4, false)
        ON CONFLICT ("userId", "achievementSlug")
        DO UPDATE SET
@@ -250,9 +253,9 @@ export class GamificationService implements OnModuleInit {
          END,
          "updatedAt" = CURRENT_TIMESTAMP
        RETURNING "currentCount", "completed"`,
-        [userId, slug, amount, target],
-      );
-
+          [userId, slug, amount, target],
+        );
+      });
     const row = result[0];
     if (!row || row.completed) {
       return null; // Already completed, no further increments
@@ -263,11 +266,9 @@ export class GamificationService implements OnModuleInit {
     // Check if threshold is met
     if (newCount >= target) {
       // Mark as completed atomically to prevent re-triggering
-      await this.dataSource.query(
-        `UPDATE achievement_progress
-         SET "completed" = true, "updatedAt" = CURRENT_TIMESTAMP
-         WHERE "userId" = $1 AND "achievementSlug" = $2 AND "completed" = false`,
-        [userId, slug],
+      await this.progressRepo.update(
+        { userId, achievementSlug: slug, completed: false },
+        { completed: true },
       );
 
       // Trigger unlock
@@ -341,7 +342,7 @@ export class GamificationService implements OnModuleInit {
    */
   private async syncUserXpToRedis(userId: string): Promise<void> {
     const totalXp = await this.computeXpFromSql(userId);
-    await this.cacheSortedSet.zadd(LEADERBOARD_KEY, totalXp, userId, {
+    await this.cacheSortedSet.zadd(this.leaderboardKey(), totalXp, userId, {
       namespace: LEADERBOARD_NS,
     });
     this.logger.debug(`Synced leaderboard: user=${userId} xp=${totalXp}`);

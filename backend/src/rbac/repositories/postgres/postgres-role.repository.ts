@@ -1,6 +1,9 @@
+import { TenantRepositoryFactory } from '../../../core/tenant';
+import { STANDARD_ROLES } from '../../constants/standard-roles.constant';
+import { ForbiddenException } from '@nestjs/common';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { Role } from '../../entities/role.entity';
 import { Permission } from '../../entities/permission.entity';
 import {
@@ -38,6 +41,7 @@ export class PostgresRoleRepository extends AbstractRoleRepository {
   constructor(
     @InjectRepository(Role)
     private readonly roleRepository: Repository<Role>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
   }
@@ -47,26 +51,36 @@ export class PostgresRoleRepository extends AbstractRoleRepository {
   // -------------------------------------------------------------------------
 
   async findById(id: string): Promise<Role | null> {
-    return this.roleRepository.findOne({ where: { id } });
+    return this.tenantRepositoryFactory
+      .create(this.roleRepository, 'organizationId')
+      .findOne({ where: { id } });
   }
 
   async findByIdWithPermissions(id: string): Promise<Role | null> {
-    return this.roleRepository.findOne({
-      where: { id },
-      relations: ['permissions'],
-    });
+    return this.tenantRepositoryFactory
+      .create(this.roleRepository, 'organizationId')
+      .findOne({
+        where: { id },
+        relations: ['permissions'],
+      });
   }
 
   async findByIdWithPermissionsAndParent(id: string): Promise<Role | null> {
-    return this.roleRepository.findOne({
-      where: { id },
-      relations: ['permissions', 'parentRole'],
-    });
+    return this.tenantRepositoryFactory
+      .create(this.roleRepository, 'organizationId')
+      .findOne({
+        where: { id },
+        relations: ['permissions', 'parentRole'],
+      });
   }
 
   async findByLegacyEnumValue(value: string): Promise<Role | null> {
     return this.roleRepository.findOne({
-      where: { legacyEnumValue: value },
+      where: {
+        legacyEnumValue: value,
+        isSystemRole: true,
+        organizationId: IsNull(),
+      },
       relations: ['permissions'],
     });
   }
@@ -75,44 +89,82 @@ export class PostgresRoleRepository extends AbstractRoleRepository {
     organizationId: string,
     name: string,
   ): Promise<Role | null> {
-    return this.roleRepository.findOne({
-      where: { organizationId, name },
-    });
+    return this.tenantRepositoryFactory
+      .create(this.roleRepository, 'organizationId')
+      .findOne({
+        where: { organizationId, name },
+      });
   }
 
   async findSystemRoles(): Promise<Role[]> {
     return this.roleRepository.find({
-      where: { isSystemRole: true },
+      where: { isSystemRole: true, organizationId: IsNull() },
       order: { sortOrder: 'ASC' },
       relations: ['permissions'],
     });
   }
 
   async findForOrganization(organizationId: string): Promise<Role[]> {
-    return this.roleRepository.find({
-      where: [{ isSystemRole: true }, { organizationId }],
-      order: { sortOrder: 'ASC' },
-      relations: ['permissions'],
-    });
+    return this.tenantRepositoryFactory
+      .create(this.roleRepository, 'organizationId')
+      .find({
+        where: [{ isSystemRole: true }, { organizationId }],
+        order: { sortOrder: 'ASC' },
+        relations: ['permissions'],
+      });
   }
 
   // -------------------------------------------------------------------------
   // Writes
   // -------------------------------------------------------------------------
 
+  async seedSystemRole(
+    legacyEnumValue: string,
+    permissions: readonly Permission[],
+  ): Promise<Role> {
+    const definition = STANDARD_ROLES.find(
+      (role) => role.legacyEnumValue === legacyEnumValue,
+    );
+    if (
+      !definition ||
+      permissions.some(
+        (permission) =>
+          !definition.permissions.includes(
+            `${permission.resource}:${permission.action}`,
+          ),
+      )
+    )
+      throw new ForbiddenException(
+        'Only the fixed bootstrap role catalog is supported',
+      );
+    return this.roleRepository.save(
+      this.roleRepository.create({
+        ...definition,
+        organizationId: null,
+        isSystemRole: true,
+        parentRoleId: null,
+        permissions: [...permissions],
+      }),
+    );
+  }
+
   async create(input: RoleCreateInput): Promise<Role> {
-    const role = this.roleRepository.create({
-      name: input.name,
-      description: input.description,
-      organizationId: input.organizationId,
-      isSystemRole: input.isSystemRole,
-      legacyEnumValue: input.legacyEnumValue,
-      color: input.color,
-      sortOrder: input.sortOrder,
-      parentRoleId: input.parentRoleId,
-      permissions: [...input.permissions],
-    });
-    return this.roleRepository.save(role);
+    const role = this.tenantRepositoryFactory
+      .create(this.roleRepository, 'organizationId')
+      .create({
+        name: input.name,
+        description: input.description,
+        organizationId: input.organizationId,
+        isSystemRole: input.isSystemRole,
+        legacyEnumValue: input.legacyEnumValue,
+        color: input.color,
+        sortOrder: input.sortOrder,
+        parentRoleId: input.parentRoleId,
+        permissions: [...input.permissions],
+      });
+    return this.tenantRepositoryFactory
+      .create(this.roleRepository, 'organizationId')
+      .save(role);
   }
 
   async replacePermissions(
@@ -120,10 +172,14 @@ export class PostgresRoleRepository extends AbstractRoleRepository {
     permissions: readonly Permission[],
   ): Promise<Role> {
     role.permissions = [...permissions];
-    return this.roleRepository.save(role);
+    return this.tenantRepositoryFactory
+      .create(this.roleRepository, 'organizationId')
+      .save(role);
   }
 
   async remove(role: Role): Promise<void> {
-    await this.roleRepository.remove(role);
+    await this.tenantRepositoryFactory
+      .create(this.roleRepository, 'organizationId')
+      .remove(role);
   }
 }

@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -98,6 +99,7 @@ export interface GitHubInstallationRepositoriesPayload {
  */
 @Injectable()
 export class GitHubAppService {
+  private readonly integrationRepo: TenantRepository<Integration>;
   private readonly logger = new Logger(GitHubAppService.name);
   private readonly githubApiBase = 'https://api.github.com';
 
@@ -110,8 +112,14 @@ export class GitHubAppService {
   constructor(
     private configService: ConfigService,
     @InjectRepository(Integration)
-    private integrationRepo: Repository<Integration>,
-  ) {}
+    integrationRepo: Repository<Integration>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.integrationRepo = tenantRepositoryFactory.create(
+      integrationRepo,
+      'organizationId',
+    );
+  }
 
   /**
    * Check if GitHub App is configured with required env vars.

@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 // src/workflows/services/workflow-statuses.service.ts
 import {
   Injectable,
@@ -22,13 +23,20 @@ export interface CreateWorkflowStatusDto {
 
 @Injectable()
 export class WorkflowStatusesService {
+  private readonly statusRepo: TenantRepository<WorkflowStatus>;
   private readonly logger = new Logger(WorkflowStatusesService.name);
 
   constructor(
     @InjectRepository(WorkflowStatus)
-    private readonly statusRepo: Repository<WorkflowStatus>,
+    statusRepo: Repository<WorkflowStatus>,
     private readonly categoriesService: WorkflowCategoriesService,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.statusRepo = tenantRepositoryFactory.create(
+      statusRepo,
+      'organizationId',
+    );
+  }
 
   /**
    * Create a new workflow status for a project

@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -9,6 +10,7 @@ export class PostgresAccessRuleHistoryRepository extends AccessRuleHistoryReposi
   constructor(
     @InjectRepository(AccessRuleHistory)
     private readonly repo: Repository<AccessRuleHistory>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
   }
@@ -18,21 +20,25 @@ export class PostgresAccessRuleHistoryRepository extends AccessRuleHistoryReposi
   }
 
   findByRuleId(ruleId: string, limit: number): Promise<AccessRuleHistory[]> {
-    return this.repo.find({
-      where: { ruleId },
-      order: { createdAt: 'DESC' },
-      take: limit,
-    });
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .find({
+        where: { ruleId },
+        order: { createdAt: 'DESC' },
+        take: limit,
+      });
   }
 
   findByOrganizationId(
     organizationId: string,
     limit: number,
   ): Promise<AccessRuleHistory[]> {
-    return this.repo.find({
-      where: { organizationId },
-      order: { createdAt: 'DESC' },
-      take: limit,
-    });
+    return this.tenantRepositoryFactory
+      .create(this.repo, 'organizationId')
+      .find({
+        where: { organizationId },
+        order: { createdAt: 'DESC' },
+        take: limit,
+      });
   }
 }

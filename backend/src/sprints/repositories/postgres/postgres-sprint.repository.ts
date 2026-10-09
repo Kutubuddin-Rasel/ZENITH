@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Repository } from 'typeorm';
@@ -17,7 +21,7 @@ import {
  * transaction strategy can be swapped without touching domain logic.
  *
  * EntityManager Passthrough: each write resolves its working
- * repository as `manager ? manager.getRepository(X) : this.<repo>` so
+ * repository as `manager ? this.tenantRepositoryFactory.create(manager.getRepository(X), 'organizationId') : this.<repo>` so
  * that, when a command/lifecycle service supplies its
  * `dataSource.transaction` manager, the write joins that transaction;
  * called bare, it runs standalone (binary-compatible with the legacy
@@ -25,13 +29,21 @@ import {
  */
 @Injectable()
 export class PostgresSprintRepository extends AbstractSprintRepository {
+  private readonly sprintRepo: TenantRepository<Sprint>;
+  private readonly siRepo: TenantRepository<SprintIssue>;
   constructor(
     @InjectRepository(Sprint)
-    private readonly sprintRepo: Repository<Sprint>,
+    sprintRepo: Repository<Sprint>,
     @InjectRepository(SprintIssue)
-    private readonly siRepo: Repository<SprintIssue>,
+    siRepo: Repository<SprintIssue>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.sprintRepo = tenantRepositoryFactory.create(
+      sprintRepo,
+      'organizationId',
+    );
+    this.siRepo = tenantRepositoryFactory.create(siRepo, 'organizationId');
   }
 
   // ---------------------------------------------------------------------------
@@ -135,12 +147,22 @@ export class PostgresSprintRepository extends AbstractSprintRepository {
   }
 
   save(sprint: Sprint, manager?: EntityManager): Promise<Sprint> {
-    const repo = manager ? manager.getRepository(Sprint) : this.sprintRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(Sprint),
+          'organizationId',
+        )
+      : this.sprintRepo;
     return repo.save(sprint);
   }
 
   async remove(sprint: Sprint, manager?: EntityManager): Promise<void> {
-    const repo = manager ? manager.getRepository(Sprint) : this.sprintRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(Sprint),
+          'organizationId',
+        )
+      : this.sprintRepo;
     await repo.remove(sprint);
   }
 
@@ -152,7 +174,12 @@ export class PostgresSprintRepository extends AbstractSprintRepository {
     data: { sprintId: string; issueId: string; sprintOrder: number },
     manager?: EntityManager,
   ): Promise<SprintIssue> {
-    const repo = manager ? manager.getRepository(SprintIssue) : this.siRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(SprintIssue),
+          'organizationId',
+        )
+      : this.siRepo;
     const si = repo.create(data);
     return repo.save(si);
   }
@@ -162,7 +189,12 @@ export class PostgresSprintRepository extends AbstractSprintRepository {
     targetSprintId: string,
     manager?: EntityManager,
   ): Promise<void> {
-    const repo = manager ? manager.getRepository(SprintIssue) : this.siRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(SprintIssue),
+          'organizationId',
+        )
+      : this.siRepo;
     await repo.update({ id: In(sprintIssueIds) }, { sprintId: targetSprintId });
   }
 
@@ -170,7 +202,12 @@ export class PostgresSprintRepository extends AbstractSprintRepository {
     sprintIssue: SprintIssue,
     manager?: EntityManager,
   ): Promise<void> {
-    const repo = manager ? manager.getRepository(SprintIssue) : this.siRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(SprintIssue),
+          'organizationId',
+        )
+      : this.siRepo;
     await repo.remove(sprintIssue);
   }
 
@@ -178,7 +215,12 @@ export class PostgresSprintRepository extends AbstractSprintRepository {
     sprintIssues: SprintIssue[],
     manager?: EntityManager,
   ): Promise<void> {
-    const repo = manager ? manager.getRepository(SprintIssue) : this.siRepo;
+    const repo = manager
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(SprintIssue),
+          'organizationId',
+        )
+      : this.siRepo;
     await repo.remove(sprintIssues);
   }
 }

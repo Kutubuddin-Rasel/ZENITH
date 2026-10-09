@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { SearchService } from './search.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -83,6 +84,10 @@ describe('SearchService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repo: unknown) => repo },
+        },
         SearchService,
         { provide: getRepositoryToken(Issue), useValue: issuesRepoMock },
         { provide: getRepositoryToken(Project), useValue: projectsRepoMock },

@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -210,6 +211,7 @@ export class GitHubIntegrationService extends BaseIntegrationService {
     private readonly usersService: UsersService,
     @Inject(ISSUE_COMMAND_TOKEN) private readonly issuesService: IIssueCommand,
     private readonly issueLinkService: GitHubIssueLinkService,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super(
       integrationRepo,
@@ -218,6 +220,7 @@ export class GitHubIntegrationService extends BaseIntegrationService {
       rateLimitService,
       tokenManagerService,
       encryptionService,
+      tenantRepositoryFactory,
     );
   }
 

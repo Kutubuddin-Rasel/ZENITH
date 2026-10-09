@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { ProjectWizardService } from './project-wizard.service';
@@ -47,6 +48,10 @@ describe('ProjectWizardService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repo: unknown) => repo },
+        },
         ProjectWizardService,
         {
           provide: getRepositoryToken(ProjectTemplate),

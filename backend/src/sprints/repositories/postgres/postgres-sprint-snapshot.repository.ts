@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
@@ -14,11 +18,17 @@ import { AbstractSprintSnapshotRepository } from '../abstract/sprint-snapshot.re
  */
 @Injectable()
 export class PostgresSprintSnapshotRepository extends AbstractSprintSnapshotRepository {
+  private readonly snapshotRepo: TenantRepository<SprintSnapshot>;
   constructor(
     @InjectRepository(SprintSnapshot)
-    private readonly snapshotRepo: Repository<SprintSnapshot>,
+    snapshotRepo: Repository<SprintSnapshot>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.snapshotRepo = tenantRepositoryFactory.create(
+      snapshotRepo,
+      'organizationId',
+    );
   }
 
   findBySprintAndDate(
@@ -64,7 +74,10 @@ export class PostgresSprintSnapshotRepository extends AbstractSprintSnapshotRepo
     manager?: EntityManager,
   ): Promise<SprintSnapshot> {
     const repo = manager
-      ? manager.getRepository(SprintSnapshot)
+      ? this.tenantRepositoryFactory.create(
+          manager.getRepository(SprintSnapshot),
+          'organizationId',
+        )
       : this.snapshotRepo;
     return repo.save(snapshot);
   }

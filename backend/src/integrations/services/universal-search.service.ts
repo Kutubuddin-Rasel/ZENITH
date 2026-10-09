@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -42,14 +43,26 @@ export interface SearchSuggestion {
 
 @Injectable()
 export class UniversalSearchService {
+  private readonly searchIndexRepo: TenantRepository<SearchIndex>;
+  private readonly integrationRepo: TenantRepository<Integration>;
   private readonly logger = new Logger(UniversalSearchService.name);
 
   constructor(
     @InjectRepository(SearchIndex)
-    private searchIndexRepo: Repository<SearchIndex>,
+    searchIndexRepo: Repository<SearchIndex>,
     @InjectRepository(Integration)
-    private integrationRepo: Repository<Integration>,
-  ) {}
+    integrationRepo: Repository<Integration>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.searchIndexRepo = tenantRepositoryFactory.create(
+      searchIndexRepo,
+      'organizationId',
+    );
+    this.integrationRepo = tenantRepositoryFactory.create(
+      integrationRepo,
+      'organizationId',
+    );
+  }
 
   async search(query: SearchQuery): Promise<UnifiedSearchResults> {
     const startTime = Date.now();

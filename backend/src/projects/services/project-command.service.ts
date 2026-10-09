@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
 import {
   BadRequestException,
   Inject,
@@ -92,9 +93,9 @@ export class ProjectCommandService implements IProjectCommand {
     private readonly auditWriter: IAuditLogWriter,
     private readonly dataSource: DataSource,
     private readonly cls: ClsService,
-    @Optional()
     @Inject(TENANT_CONTEXT_READER_TOKEN)
-    private readonly tenantContext?: ITenantContextReader,
+    private readonly tenantContext: ITenantContextReader,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
     @Optional()
     private readonly templateApp?: TemplateApplicationPort,
   ) {}
@@ -104,7 +105,7 @@ export class ProjectCommandService implements IProjectCommand {
   // ---------------------------------------------------------------------------
 
   async create(command: CreateProjectCommand): Promise<ProjectSummary> {
-    const organizationId = this.tenantContext?.getTenantId();
+    const organizationId = this.tenantContext.getTenantId();
     const leadUserId = command.leadUserId ?? command.actorUserId;
 
     let saved: Project;
@@ -116,7 +117,9 @@ export class ProjectCommandService implements IProjectCommand {
           description: command.description,
           organizationId,
         });
-        const persisted = await manager.save(Project, draft);
+        const persisted = await this.tenantRepositoryFactory
+          .create(manager.getRepository(Project), 'organizationId')
+          .save(draft);
 
         await this.membersCommand.addMember(
           {

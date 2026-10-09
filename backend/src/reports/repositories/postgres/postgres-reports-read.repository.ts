@@ -1,4 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
+import { Injectable, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
@@ -69,20 +73,44 @@ interface BreakdownRow {
  * TENANT MODEL: request-scoped reads take `organizationId` as an EXPLICIT
  * argument (the caller resolves it from CLS) and apply it as a defense-in-depth
  * `WHERE` filter — the contract on `IReportsReadModel` is dialect- and
- * CLS-free. `findActiveProjectsForScheduling` is the lone tenant-bypassing
- * read (the weekly cron sweep) and instead relies on the structural
- * non-archived / soft-delete filter.
+ * scoped at the repository boundary. Global scheduling discovery refuses
+ * until a system-operation authority is approved.
  */
 @Injectable()
 export class PostgresReportsReadRepository implements IReportsReadModel {
+  private readonly issueRepo: TenantRepository<Issue>;
+  private readonly sprintIssueRepo: TenantRepository<SprintIssue>;
+  private readonly projectRepo: TenantRepository<Project>;
   constructor(
     @InjectRepository(Issue)
-    private readonly issueRepo: Repository<Issue>,
+    issueRepo: Repository<Issue>,
     @InjectRepository(SprintIssue)
-    private readonly sprintIssueRepo: Repository<SprintIssue>,
+    sprintIssueRepo: Repository<SprintIssue>,
     @InjectRepository(Project)
-    private readonly projectRepo: Repository<Project>,
-  ) {}
+    projectRepo: Repository<Project>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.issueRepo = tenantRepositoryFactory.create(
+      issueRepo,
+      'organizationId',
+    );
+    this.sprintIssueRepo = tenantRepositoryFactory.create(
+      sprintIssueRepo,
+      'organizationId',
+    );
+    this.projectRepo = tenantRepositoryFactory.create(
+      projectRepo,
+      'organizationId',
+    );
+  }
+
+  async assertProjectOwned(
+    organizationId: string,
+    projectId: string,
+  ): Promise<void> {
+    if (!(await this.projectRepo.findOneBy({ id: projectId, organizationId })))
+      throw new ForbiddenException('Foreign or unavailable report project');
+  }
 
   /**
    * Per-sprint committed/completed story-point rollup. Single GROUP BY across
@@ -105,7 +133,10 @@ export class PostgresReportsReadRepository implements IReportsReadModel {
         'completedPoints',
       )
       .where('si.sprintId IN (:...sprintIds)', { sprintIds: [...sprintIds] })
-      .andWhere('issue.organizationId = :organizationId', { organizationId })
+      .innerJoin('issue.project', 'tenant_project')
+      .andWhere('tenant_project.organizationId = :organizationId', {
+        organizationId,
+      })
       .setParameter('doneStatus', IssueStatus.DONE)
       .groupBy('si.sprintId')
       .getRawMany<VelocityAggregationRow>();
@@ -137,7 +168,10 @@ export class PostgresReportsReadRepository implements IReportsReadModel {
       .addSelect('issue.status', 'status')
       .addSelect('COUNT(*)', 'count')
       .where('issue.projectId = :projectId', { projectId })
-      .andWhere('issue.organizationId = :organizationId', { organizationId })
+      .innerJoin('issue.project', 'tenant_project')
+      .andWhere('tenant_project.organizationId = :organizationId', {
+        organizationId,
+      })
       .andWhere('issue.updatedAt BETWEEN :startDate AND :endDate', {
         startDate,
         endDate,
@@ -196,7 +230,10 @@ export class PostgresReportsReadRepository implements IReportsReadModel {
         'completedStoryPoints',
       )
       .where('epic.projectId = :projectId', { projectId })
-      .andWhere('epic.organizationId = :organizationId', { organizationId })
+      .innerJoin('epic.project', 'tenant_project')
+      .andWhere('tenant_project.organizationId = :organizationId', {
+        organizationId,
+      })
       .andWhere('epic.type = :epicType', { epicType: IssueType.EPIC })
       .andWhere('epic.isArchived = :isArchived', { isArchived: false })
       .setParameter('doneStatus', IssueStatus.DONE)
@@ -244,7 +281,10 @@ export class PostgresReportsReadRepository implements IReportsReadModel {
       this.issueRepo
         .createQueryBuilder('issue')
         .where('issue.projectId = :projectId', { projectId })
-        .andWhere('issue.organizationId = :organizationId', { organizationId })
+        .innerJoin('issue.project', 'tenant_project')
+        .andWhere('tenant_project.organizationId = :organizationId', {
+          organizationId,
+        })
         .andWhere('issue.isArchived = :isArchived', { isArchived: false });
 
     const [
@@ -304,16 +344,7 @@ export class PostgresReportsReadRepository implements IReportsReadModel {
    * projection (no large JSONB/audit columns); explicit raw aliases so the
    * keys match `SchedulableProject` exactly.
    */
-  async findActiveProjectsForScheduling(): Promise<
-    readonly SchedulableProject[]
-  > {
-    return this.projectRepo
-      .createQueryBuilder('project')
-      .select('project.id', 'id')
-      .addSelect('project.name', 'name')
-      .addSelect('project.organizationId', 'organizationId')
-      .where('project.isArchived = :isArchived', { isArchived: false })
-      .andWhere('project.deletedAt IS NULL')
-      .getRawMany<SchedulableProject>();
+  findActiveProjectsForScheduling(): Promise<readonly SchedulableProject[]> {
+    throw new ForbiddenException('Global scheduling authority is not approved');
   }
 }

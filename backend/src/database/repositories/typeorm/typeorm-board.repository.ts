@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -21,11 +25,14 @@ import { mergeWhere } from './where-merge.helper';
  */
 @Injectable()
 export class TypeOrmBoardRepository extends BoardRepository {
+  private readonly repo: TenantRepository<Board>;
   constructor(
     @InjectRepository(Board)
-    private readonly repo: Repository<Board>,
+    repo: Repository<Board>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
   }
 
   findById(id: string): Promise<Board | null> {

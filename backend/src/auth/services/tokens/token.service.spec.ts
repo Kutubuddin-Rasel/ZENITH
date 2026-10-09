@@ -2,7 +2,7 @@ import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { TokenService } from './token.service';
-import { UsersService } from '../../../users/users.service';
+import { AuthUserRepository } from '../../repositories/abstract/auth-user.repository.abstract';
 import { TokenBlacklistService } from '../token-blacklist.service';
 import { SessionsService } from '../../sessions.service';
 import { UserSessionRepository } from '../../repositories/abstract/user-session.repository.abstract';
@@ -63,9 +63,9 @@ describe('Current access credential contract', () => {
           }),
         },
         {
-          provide: UsersService,
+          provide: AuthUserRepository,
           useValue: {
-            findOneById: () => Promise.resolve(user),
+            findById: () => Promise.resolve(user),
             update: jest.fn(),
           },
         },

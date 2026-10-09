@@ -24,7 +24,7 @@ import type { ObjectLiteral } from 'typeorm';
  * The actual filter column is supplied by the factory caller.
  */
 export interface TenantAwareEntity extends ObjectLiteral {
-  organizationId?: string;
+  organizationId?: string | null;
 }
 
 /**

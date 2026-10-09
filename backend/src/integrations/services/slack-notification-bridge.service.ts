@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -30,14 +31,21 @@ export enum ZenithEventType {
  */
 @Injectable()
 export class SlackNotificationBridgeService implements OnModuleInit {
+  private readonly integrationRepo: TenantRepository<Integration>;
   private readonly logger = new Logger(SlackNotificationBridgeService.name);
 
   constructor(
     @InjectRepository(Integration)
-    private integrationRepo: Repository<Integration>,
+    integrationRepo: Repository<Integration>,
     private slackService: SlackIntegrationService,
     private eventEmitter: EventEmitter2,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.integrationRepo = tenantRepositoryFactory.create(
+      integrationRepo,
+      'organizationId',
+    );
+  }
 
   onModuleInit() {
     this.logger.log('Slack Notification Bridge initialized');

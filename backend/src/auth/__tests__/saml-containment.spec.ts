@@ -97,7 +97,10 @@ const profile: SAMLProfile = {
     },
     { provide: UsersService, useValue: users },
     { provide: TokenBlacklistService, useValue: blacklist },
-    { provide: AuthUserRepository, useValue: userStore },
+    {
+      provide: AuthUserRepository,
+      useValue: { ...userStore, findById: users.findOneById },
+    },
     { provide: TOKEN_ISSUER_TOKEN, useValue: issuer },
   ],
   exports: [AuthUserRepository, TOKEN_ISSUER_TOKEN, JwtModule],

@@ -1,4 +1,8 @@
 import {
+  TENANT_CONTEXT_WRITER_TOKEN,
+  type ITenantContextWriter,
+} from '../../core/tenant';
+import {
   CanActivate,
   ExecutionContext,
   ForbiddenException,
@@ -58,6 +62,8 @@ export class ApiKeyGuard implements CanActivate {
     @Inject(CLIENT_IP_RESOLVER_TOKEN)
     private readonly ipResolver: IClientIpResolver,
     private readonly reflector: Reflector,
+    @Inject(TENANT_CONTEXT_WRITER_TOKEN)
+    private readonly tenant: ITenantContextWriter,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -155,6 +161,15 @@ export class ApiKeyGuard implements CanActivate {
       organizationId: keyRecord.organizationId ?? undefined,
     };
     (request as unknown as Record<string, unknown>).apiKey = keyRecord;
+    if (keyRecord.organizationId) {
+      this.tenant.setTenantId(keyRecord.organizationId);
+      this.tenant.setActorId?.(keyRecord.userId);
+      const revoke = this.tenant.scopeRevoker?.();
+      if (revoke) {
+        response.once('finish', revoke);
+        response.once('close', revoke);
+      }
+    }
 
     return true;
   }

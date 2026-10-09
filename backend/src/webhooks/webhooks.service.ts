@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 import {
   Inject,
   Injectable,
@@ -57,20 +58,29 @@ const WEBHOOK_VIEW_ROLES: ProjectRole[] = [
 
 @Injectable()
 export class WebhooksService {
+  private readonly webhookRepo: TenantRepository<Webhook>;
+  private readonly logRepo: TenantRepository<WebhookLog>;
   private readonly logger = new Logger(WebhooksService.name);
 
   constructor(
     @InjectRepository(Webhook)
-    private webhookRepo: Repository<Webhook>,
+    webhookRepo: Repository<Webhook>,
     @InjectRepository(WebhookLog)
-    private logRepo: Repository<WebhookLog>,
+    logRepo: Repository<WebhookLog>,
     @InjectQueue(WEBHOOK_DELIVERY_QUEUE)
     private readonly deliveryQueue: Queue<WebhookDeliveryJobData>,
     @Inject(PROJECT_MEMBER_QUERY_TOKEN)
     private readonly projectMembersService: IProjectMemberQuery,
     @Inject(ENCRYPTION_SERVICE_TOKEN)
     private readonly encryptionService: IEncryptionService,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.webhookRepo = tenantRepositoryFactory.create(
+      webhookRepo,
+      'organizationId',
+    );
+    this.logRepo = tenantRepositoryFactory.create(logRepo, 'organizationId');
+  }
 
   // ==========================================================================
   // AUTHORIZATION HELPER

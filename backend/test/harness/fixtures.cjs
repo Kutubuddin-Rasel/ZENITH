@@ -189,6 +189,12 @@ async function main() {
       );
       // Failure is authoritative: E1 owns CLI/schema repair. Never fabricate schema.
       await run('npm', ['run', 'migration:run'], { env });
+      env.ZENITH_EVIDENCE_DIR = evidence;
+      await run(process.execPath, ['test/harness/tenant-role.cjs'], { env });
+      env.ZENITH_TEST_SETUP_DATABASE_URL = env.TEST_DATABASE_URL;
+      env.TEST_DATABASE_URL = `postgresql://zenith_c1_app:synthetic-c1-app-only@127.0.0.1:${pgPort}/zenith_test_a3`;
+      env.DATABASE_USER = 'zenith_c1_app';
+      env.DATABASE_PASS = 'synthetic-c1-app-only';
       for (const group of selection === 'all'
         ? ['integration', 'e2e']
         : [selection])

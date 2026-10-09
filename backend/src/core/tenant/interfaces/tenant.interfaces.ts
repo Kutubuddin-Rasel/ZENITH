@@ -30,6 +30,7 @@ import type { Request } from 'express';
  * abstract value object.
  */
 export interface TenantIdentity {
+  actorId?: string;
   /** Tenant scope for the request (undefined for public/super-admin endpoints). */
   tenantId?: string;
   /** True for principals that may operate without a tenant scope. */
@@ -71,6 +72,7 @@ export type TenantAuditEvent =
  * never mutate the tenant scope.
  */
 export interface ITenantContextReader {
+  getActorId?(): string | undefined;
   /** Current tenant id, or `undefined` for unscoped requests. */
   getTenantId(): string | undefined;
   /** True when an active `@BypassTenantScope` window is in effect. */
@@ -86,6 +88,9 @@ export interface ITenantContextReader {
  * MUST NOT depend on this contract.
  */
 export interface ITenantContextWriter {
+  setActorId?(actorId: string): void;
+  closeScope?(): void;
+  scopeRevoker?(): () => void;
   /** Bind the tenant id for the remainder of the request lifecycle. */
   setTenantId(organizationId: string): void;
 }

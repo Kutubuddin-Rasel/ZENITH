@@ -37,6 +37,21 @@ entities. HTTP controls are shared with `main.ts`; TLS/listening, Swagger, Pino
 and the WS Redis adapter remain production process concerns. Credentials come
 from actual password login; fixture identities are real database rows.
 
-Current P0-A3 evidence records fresh migration failure (`issues` absent), so
-DB-backed bodies/application lifecycle and remote CI remain BLOCKED. Do not
-substitute schema, fake users/guards or skipped tests to make those jobs green.
+E1 repaired the migration baseline. C1 adds real repository/query, persisted
+ownership and required PostgreSQL audit probes, plus whole-app HTTP/WebSocket
+context checks. Ordinary probes use `zenith_c1_app`, a non-owner role without
+superuser, BYPASSRLS or role membership. `ZENITH_TEST_SETUP_DATABASE_URL` identifies
+the separate fixture owner used only for bounded fault injection (REVOKE/GRANT
+on fixed fixture tables, restored in `finally`). It never supplies ordinary reads
+or mutations. Direct C1 INT/E2E runs need both URLs against the same disposable
+loopback fixture; `test:fixtures` provisions these roles itself.
+
+Fixture-only `withTenantScope` validates the actual persisted fixture user before
+direct setup calls. Transport tests retain the real identity guards. Use a fresh
+Redis/cache key prefix per run; credential scenarios use distinct synthetic IPs
+through the explicitly trusted loopback proxy so independent tests do not consume
+one another's password rate-limit window. No durable security control is mocked.
+
+Local C1 gates do not qualify production rollout or remote CI. Broader E2E still
+characterizes the separately owned D1 OAuth and D2 credential-response defects.
+Do not substitute schema, fake guards or skipped tests to make those jobs green.

@@ -1,3 +1,7 @@
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -25,14 +29,21 @@ import type {
  */
 @Injectable()
 export class TypeormProjectMetricsRepository implements IProjectMetricsRepository {
+  private readonly metricsRepo: TenantRepository<ProjectMetrics>;
   private readonly logger = new Logger(TypeormProjectMetricsRepository.name);
 
   constructor(
     @InjectRepository(ProjectMetrics)
-    private readonly metricsRepo: Repository<ProjectMetrics>,
+    metricsRepo: Repository<ProjectMetrics>,
     @Inject(TENANT_CONTEXT_READER_TOKEN)
     private readonly tenantContext: ITenantContextReader,
-  ) {}
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.metricsRepo = tenantRepositoryFactory.create(
+      metricsRepo,
+      'organizationId',
+    );
+  }
 
   /**
    * Query historical metrics for a project within a date range.
@@ -108,11 +119,8 @@ export class TypeormProjectMetricsRepository implements IProjectMetricsRepositor
     const metricDate = now.toISOString().split('T')[0]; // 'YYYY-MM-DD'
 
     try {
-      await this.metricsRepo
-        .createQueryBuilder()
-        .insert()
-        .into(ProjectMetrics)
-        .values({
+      await this.metricsRepo.upsert(
+        {
           organizationId: input.organizationId,
           projectId: input.projectId,
           metricType: input.metricType,
@@ -121,12 +129,9 @@ export class TypeormProjectMetricsRepository implements IProjectMetricsRepositor
           calculatedAt: now,
           metricDate,
           referenceId: input.referenceId,
-        })
-        .orUpdate(
-          ['value', 'percentiles', 'calculatedAt', 'referenceId'],
-          ['organizationId', 'projectId', 'metricType', 'metricDate'],
-        )
-        .execute();
+        },
+        ['organizationId', 'projectId', 'metricType', 'metricDate'],
+      );
 
       this.logger.debug(
         `Persisted ${input.metricType} for project ${input.projectId} (date: ${metricDate})`,
@@ -134,7 +139,7 @@ export class TypeormProjectMetricsRepository implements IProjectMetricsRepositor
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
       this.logger.error(`Failed to persist metric snapshot: ${msg}`);
-      // Don't re-throw — metric persistence failure should not crash the cron
+      throw err;
     }
   }
 }

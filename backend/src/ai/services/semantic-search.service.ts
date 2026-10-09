@@ -1,3 +1,6 @@
+import { TenantRepositoryFactory } from '../../core/tenant';
+import { ForbiddenException } from '@nestjs/common';
+import { Issue } from '../../issues/entities/issue.entity';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
@@ -121,6 +124,7 @@ export class SemanticSearchService {
     private readonly embeddingsService: EmbeddingsService,
     @Inject(TENANT_CONTEXT_READER_TOKEN)
     private readonly tenantContext: ITenantContextReader,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
   ) {}
 
   /**
@@ -473,6 +477,10 @@ export class SemanticSearchService {
     title: string,
     description?: string,
   ): Promise<void> {
+    const owned = await this.tenantRepositoryFactory
+      .create(this.dataSource.getRepository(Issue), 'organizationId')
+      .findOneBy({ id: issueId });
+    if (!owned) throw new ForbiddenException('Foreign or unavailable issue');
     if (!(await this.isVectorExtensionAvailable())) return;
 
     try {
@@ -483,16 +491,19 @@ export class SemanticSearchService {
       // Generate embedding
       const embedding = await this.embeddingsService.create(text);
 
-      // Store both in float array and vector columns
-      await this.dataSource.query(
-        `
-        UPDATE issues 
-        SET embedding = $1, 
-            embedding_vector = $1::vector(1536)
-        WHERE id = $2
-        `,
-        [embedding, issueId],
-      );
+      await this.dataSource.transaction(async (manager) => {
+        const scoped = this.tenantRepositoryFactory.create(
+          manager.getRepository(Issue),
+          'organizationId',
+        );
+        const changed = await scoped.update(issueId, { embedding });
+        if (changed.affected !== 1)
+          throw new ForbiddenException('Issue ownership unavailable');
+        await manager.query(
+          'UPDATE issues SET embedding_vector = $1::vector(1536) WHERE id = $2',
+          [JSON.stringify(embedding), issueId],
+        );
+      });
 
       this.logger.debug(`Generated embedding for issue ${issueId}`);
     } catch (error) {
@@ -500,6 +511,7 @@ export class SemanticSearchService {
         `Failed to generate embedding for issue ${issueId}:`,
         error,
       );
+      throw error;
     }
   }
 }

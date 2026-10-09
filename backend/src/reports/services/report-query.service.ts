@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import {
   SPRINT_QUERY_TOKEN,
   SprintStatus,
@@ -30,15 +30,10 @@ const CACHE_TTL_SECONDS = 300;
  * This is the QueryBuilder-free replacement for the legacy `ReportsService`
  * read methods. It owns exactly two cross-cutting concerns and NOTHING else:
  *
- *  1. **Caching** — under the legacy keys (`reports:velocity:*`, `reports:cfd:*`,
- *     `reports:epic-progress:*`, `reports:breakdown:*`) so warm production
- *     caches stay valid across the cutover. Burndown is intentionally
- *     uncached (it already delegates to the sprints aggregate's snapshots).
- *  2. **Tenant resolution** — `ctx.organizationId` (explicit; the BullMQ cron
- *     path supplies it from the job payload) falling back to the CLS
- *     `ITenantContextReader` (the HTTP path). This is the seam that makes the
- *     worker-thread report generation tenant-correct: the legacy CLS-only read
- *     would throw in a job with no request scope.
+ *  1. **Caching** — tenant/project keys, with persisted project ownership
+ *     checked before a cached result. Burndown remains uncached.
+ *  2. **Tenant resolution** — authenticated CLS authority; an explicit
+ *     organization is validated as input. Job payloads grant no authority.
  *
  * Every aggregation is delegated to `REPORTS_READ_MODEL_TOKEN` (the
  * ClickHouse-swappable OLTP port) or `SPRINT_QUERY_TOKEN`. No entity, no raw
@@ -72,11 +67,10 @@ export class ReportQueryService {
   async getVelocity(
     ctx: ReportRequestContext,
   ): Promise<readonly VelocityDataPoint[]> {
-    const cacheKey = `reports:velocity:${ctx.projectId}`;
+    const organizationId = await this.resolveOrg(ctx);
+    const cacheKey = `reports:velocity:${organizationId}:${ctx.projectId}`;
     const cached = await this.cacheStore.get<VelocityDataPoint[]>(cacheKey);
     if (cached) return cached;
-
-    const organizationId = this.resolveOrg(ctx);
 
     const sprints = await this.sprints.findAll(ctx.projectId, ctx.userId);
     const completed = sprints.filter(
@@ -149,11 +143,11 @@ export class ReportQueryService {
     ctx: ReportRequestContext,
   ): Promise<readonly CumulativeFlowPoint[]> {
     const days = ctx.days ?? 30;
-    const cacheKey = `reports:cfd:${ctx.projectId}:${days}`;
+    const organizationId = await this.resolveOrg(ctx);
+    const cacheKey = `reports:cfd:${organizationId}:${ctx.projectId}:${days}`;
     const cached = await this.cacheStore.get<CumulativeFlowPoint[]>(cacheKey);
     if (cached) return cached;
 
-    const organizationId = this.resolveOrg(ctx);
     const result = await this.readModel.getCumulativeFlow(
       organizationId,
       ctx.projectId,
@@ -168,11 +162,11 @@ export class ReportQueryService {
   async getEpicProgress(
     ctx: ReportRequestContext,
   ): Promise<readonly EpicProgressDataPoint[]> {
-    const cacheKey = `reports:epic-progress:${ctx.projectId}`;
+    const organizationId = await this.resolveOrg(ctx);
+    const cacheKey = `reports:epic-progress:${organizationId}:${ctx.projectId}`;
     const cached = await this.cacheStore.get<EpicProgressDataPoint[]>(cacheKey);
     if (cached) return cached;
 
-    const organizationId = this.resolveOrg(ctx);
     const result = await this.readModel.getEpicProgress(
       organizationId,
       ctx.projectId,
@@ -186,11 +180,11 @@ export class ReportQueryService {
   async getIssueBreakdown(
     ctx: ReportRequestContext,
   ): Promise<IssueBreakdownResult> {
-    const cacheKey = `reports:breakdown:${ctx.projectId}`;
+    const organizationId = await this.resolveOrg(ctx);
+    const cacheKey = `reports:breakdown:${organizationId}:${ctx.projectId}`;
     const cached = await this.cacheStore.get<IssueBreakdownResult>(cacheKey);
     if (cached) return cached;
 
-    const organizationId = this.resolveOrg(ctx);
     const result = await this.readModel.getIssueBreakdown(
       organizationId,
       ctx.projectId,
@@ -200,20 +194,15 @@ export class ReportQueryService {
     return result;
   }
 
-  /**
-   * Explicit-org-wins tenant resolution. The cron/worker path supplies
-   * `ctx.organizationId` from the job payload (no request scope); the HTTP path
-   * leaves it undefined and we fall back to the CLS reader. Empty → throw, to
-   * forbid an accidental cross-tenant scan.
-   */
-  private resolveOrg(ctx: ReportRequestContext): string {
-    const organizationId =
-      ctx.organizationId ?? this.tenantContext.getTenantId();
-    if (!organizationId) {
-      throw new Error(
-        'TenantContext is empty — refusing to execute report query without tenant scope.',
-      );
-    }
+  // Cached report data still requires authenticated, current persisted ownership.
+  private async resolveOrg(ctx: ReportRequestContext): Promise<string> {
+    const organizationId = this.tenantContext.getTenantId();
+    if (
+      !organizationId ||
+      (ctx.organizationId && ctx.organizationId !== organizationId)
+    )
+      throw new ForbiddenException('Authenticated report tenant required');
+    await this.readModel.assertProjectOwned(organizationId, ctx.projectId);
     return organizationId;
   }
 }

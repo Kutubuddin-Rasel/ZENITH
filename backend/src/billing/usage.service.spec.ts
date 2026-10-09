@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../core/tenant';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -32,6 +33,10 @@ describe('UsageService local persistence/result contracts', () => {
     );
     const module = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         UsageService,
         { provide: ConfigService, useValue: new ConfigService({}) },
         { provide: getRepositoryToken(UsageRecord), useValue: repo },

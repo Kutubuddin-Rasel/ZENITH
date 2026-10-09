@@ -67,7 +67,7 @@ export class UsersService {
 
   /** Get one user by ID, or throw if not found */
   async findOneById(id: string): Promise<User> {
-    const user = await this.userRepo.findById(id);
+    const user = await this.userRepo.findOne({ where: { id } });
     if (!user) {
       throw new NotFoundException(`User with ID ${id} not found`);
     }
@@ -76,7 +76,7 @@ export class UsersService {
 
   /** Get one user by email, or null if not found */
   async findOneByEmail(email: string): Promise<User | null> {
-    return this.userRepo.findByEmail(email.toLowerCase());
+    return this.userRepo.findOne({ where: { email: email.toLowerCase() } });
   }
 
   // ===========================================================================
@@ -116,21 +116,14 @@ export class UsersService {
       user.emailVerificationExpiry &&
       user.emailVerificationExpiry < new Date()
     ) {
-      await this.userRepo.update(user.id, {
-        emailVerificationToken: null,
-        emailVerificationExpiry: null,
-      });
+      await this.userRepo.updateEmailVerification(token, false);
 
       throw new BadRequestException(
         'Verification token has expired. Please request a new verification email.',
       );
     }
 
-    await this.userRepo.update(user.id, {
-      emailVerified: true,
-      emailVerificationToken: null,
-      emailVerificationExpiry: null,
-    });
+    await this.userRepo.updateEmailVerification(token, true);
 
     await this.auditLogsService.log({
       event_uuid: uuidv4(),

@@ -1,3 +1,4 @@
+import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between } from 'typeorm';
@@ -85,16 +86,38 @@ export interface ROICalculationParams {
 
 @Injectable()
 export class ResourceAnalyticsService {
+  private readonly allocationRepo: TenantRepository<ResourceAllocation>;
+  private readonly forecastRepo: TenantRepository<ResourceForecastEntity>;
+  private readonly skillRepo: TenantRepository<SkillMatrix>;
+  private readonly capacityRepo: TenantRepository<UserCapacity>;
   constructor(
     @InjectRepository(ResourceForecastEntity)
-    private forecastRepo: Repository<ResourceForecastEntity>,
+    forecastRepo: Repository<ResourceForecastEntity>,
     @InjectRepository(ResourceAllocation)
-    private allocationRepo: Repository<ResourceAllocation>,
+    allocationRepo: Repository<ResourceAllocation>,
     @InjectRepository(UserCapacity)
-    private capacityRepo: Repository<UserCapacity>,
+    capacityRepo: Repository<UserCapacity>,
     @InjectRepository(SkillMatrix)
-    private skillRepo: Repository<SkillMatrix>,
-  ) {}
+    skillRepo: Repository<SkillMatrix>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+  ) {
+    this.allocationRepo = tenantRepositoryFactory.create(
+      allocationRepo,
+      'organizationId',
+    );
+    this.forecastRepo = tenantRepositoryFactory.create(
+      forecastRepo,
+      'organizationId',
+    );
+    this.skillRepo = tenantRepositoryFactory.create(
+      skillRepo,
+      'organizationId',
+    );
+    this.capacityRepo = tenantRepositoryFactory.create(
+      capacityRepo,
+      'organizationId',
+    );
+  }
 
   async allocateResource(): Promise<void> {}
 

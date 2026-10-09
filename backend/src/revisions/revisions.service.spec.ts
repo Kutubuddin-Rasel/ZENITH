@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { RevisionsService } from './revisions.service';
@@ -27,6 +28,10 @@ describe('RevisionsService', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        {
+          provide: TenantRepositoryFactory,
+          useValue: { create: (repository: unknown) => repository },
+        },
         RevisionsService,
         { provide: getRepositoryToken(Revision), useValue: mockRepo },
         { provide: DiffService, useValue: mockDiffService },

@@ -13,6 +13,71 @@ import { Organization } from '../../src/organizations/entities/organization.enti
 import { User } from '../../src/users/entities/user.entity';
 import { PasswordService } from '../../src/auth/services/password.service';
 import { fixtureUrl, requirePostgres, requireRedis } from './dependencies';
+import { ClsService } from 'nestjs-cls';
+import { TenantContext } from '../../src/core/tenant/tenant-context.service';
+
+/** Trusted fixture setup only; transport assertions still use the actual global guards. */
+export async function withTenantScope<T>(
+  app: NestExpressApplication,
+  identity: User,
+  work: () => Promise<T>,
+): Promise<T> {
+  const persisted = await app
+    .get(DataSource)
+    .getRepository(User)
+    .findOneByOrFail({ id: identity.id });
+  if (
+    !persisted.organizationId ||
+    persisted.organizationId !== identity.organizationId
+  )
+    throw new Error('Fixture identity has no matching persisted tenant');
+  return app.get(ClsService).runWith({}, async () => {
+    const context = app.get(TenantContext);
+    context.setTenantId(persisted.organizationId!);
+    context.setActorId(persisted.id);
+    try {
+      return await work();
+    } finally {
+      context.closeScope();
+    }
+  });
+}
+
+/** Setup connection changes only fixture ACLs; application queries keep the non-owner role. */
+export async function denyFixtureSelect<T>(
+  table: 'ip_access_rules' | 'api_keys',
+  work: () => Promise<T>,
+): Promise<T> {
+  const application = fixtureUrl('TEST_DATABASE_URL');
+  const setup = new URL(process.env.ZENITH_TEST_SETUP_DATABASE_URL || '');
+  if (
+    application.username !== 'zenith_c1_app' ||
+    setup.username !== 'zenith_fixture' ||
+    setup.hostname !== application.hostname ||
+    setup.port !== application.port ||
+    setup.pathname !== application.pathname ||
+    !['ip_access_rules', 'api_keys'].includes(table)
+  )
+    throw new Error(
+      'Separate owner setup and non-owner application fixture required',
+    );
+  const db = new DataSource({
+    type: 'postgres',
+    url: setup.href,
+    synchronize: false,
+  });
+  await db.initialize();
+  try {
+    await db.query(`REVOKE SELECT ON "${table}" FROM zenith_c1_app`);
+    try {
+      return await work();
+    } finally {
+      await db.query(`GRANT SELECT ON "${table}" TO zenith_c1_app`);
+    }
+  } finally {
+    await db.destroy();
+  }
+}
 
 export async function createApplication(
   features: { webSockets?: boolean } = {},

@@ -21,6 +21,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import type { Observable } from 'rxjs';
+import { finalize } from 'rxjs/operators';
 import {
   TENANT_CONTEXT_WRITER_TOKEN,
   TENANT_IDENTITY_RESOLVER_TOKEN,
@@ -51,11 +52,18 @@ export class TenantInterceptor implements NestInterceptor {
 
     if (identity.tenantId) {
       this.contextWriter.setTenantId(identity.tenantId);
+      if (identity.actorId) this.contextWriter.setActorId?.(identity.actorId);
       this.logger.debug(`Tenant context set: ${identity.tenantId}`);
     } else if (identity.isPrivileged) {
       this.logger.debug('Privileged principal request without tenant context');
     }
 
-    return next.handle();
+    const revoke = this.contextWriter.scopeRevoker?.();
+    try {
+      return next.handle().pipe(finalize(() => revoke?.()));
+    } catch (error) {
+      revoke?.();
+      throw error;
+    }
   }
 }
