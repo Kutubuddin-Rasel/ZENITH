@@ -18,6 +18,55 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### P0-C1 implementation (2026-10-09)
+
+**P0-C1 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.** Corrected executable
+`ad0c9279cf24226b67b78b85e134fed94736404a`, backend
+`ba8b5558e0dc171ae7698e907ef6f13c36296388`, production
+`35819f15043972efd961d7b46b15fa2a4c503ec6`. Main remains
+`395d9d12ee92fdfee88425ef5c426ebd1851c9c4`; no merge/push/deployment.
+Exact final documentation HEAD/clean worktree are in the linked A–Z final-state receipt.
+
+D-19: **APPROVED FOR BOUNDED P0-C1 IMPLEMENTATION — PRODUCTION OPERATING POLICY AND ROLLOUT STILL OPEN**.
+Ordinary reads/mutations require authenticated tenant scope and current persisted
+ownership; constrained query composition and transaction/parent locks protect the
+boundary. Direct adapters, JWT/API-key/WS context and warm report caches use it.
+Required PostgreSQL audit acceptance shares the mutation connection and commits
+before read release; hold/replay/unknown-commit reconciliation are tested. No
+individually approved system/emergency grant exists; those operations refuse or
+remain unavailable. No migration or C2 RLS.
+
+The one fresh independent full review of `82fdda6` covered all 24 owner categories
+and found one P1 legacy Session boundary defect despite 90 native probes passing:
+A-admin HTTP disclosed and locked B sessions. Bounded addendum27/commit `ad0c927`
+routes Session/User lookup through current persisted tenant ownership, binds
+verified JWT scope before supplemental session lookup and preserves B2 checks.
+The same reviewer's focused follow-up closes F1: 16 real Session/B2 observation
+groups and 209 SQL records pass; no new material C1 finding. Original R1 and
+focused final reports remain distinct, with exact reviewed SHA and qualifications.
+
+[Full A–Z record](plans/2026-10-09-c1-acceptance.md) links exact commands, hashes,
+all 45 dispositions, scope 187 paths (183 backend+4 docs), and operation matrix 106
+entries (all 89 original candidates+8 controls+9 Session routes). The original
+heuristic inventory omission and two late path declarations remain disclosed.
+Q/build/both typechecks/boundaries/DISC pass; UNIT133/882, composition2/7,
+INT6/115 and three 93-case CONC repetitions (279/279) pass. Whole-app E2E executes 85
+bodies: 83 pass, only unchanged D1 OAuth/D2 credential response fail; all 10 C1 HTTP/WS
+bodies and B2/B3 suites pass. All 873 accepted UNIT bodies retained (870 exact+3
+stronger replacements),9 new; zero skips. Historical failed-run logs appended
+orphan cleanup output; original index/current hash receipt and final gate hashes
+are preserved. The one-second final Jest handle warning ended naturally, and all 93
+recorded author/reviewer/API-child host PIDs/groups are absent. Owned disposable
+PG/Redis containers/network/volumes are removed; fixture ports refuse connections.
+
+Production retention/readers/recovery/allowlists/rollout, global ingress, remote CI
+and database role/RLS qualification remain open. Unapproved jobs remain unavailable.
+Existing Session hex-ID generation versus UUID admin-route compatibility remains
+separate debt; no claim of complete create-to-lock compatibility. No VERIFIED or
+later-milestone implementation. Single recommended next action: obtain a separate
+owner-approved C2 database-RLS preparation contract before starting C2.
+Historical entries below describe their stated date; the prior D-19 gate is resolved.
+
 ### P0-C1 readiness and non-owner characterization (2026-10-08)
 
 **P0-C1 BLOCKED — D-19 DECISION REQUIRED.** Safe preparatory work is complete;

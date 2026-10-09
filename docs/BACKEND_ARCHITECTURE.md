@@ -759,6 +759,26 @@ public ingress, real client-IP topology, remote CI, branch protection or deploym
 
 ---
 
+### D-19 — Bounded C1 implementation approval (2026-10-09)
+
+**APPROVED FOR BOUNDED P0-C1 IMPLEMENTATION — PRODUCTION OPERATING POLICY AND
+ROLLOUT STILL OPEN.** The owner directly submitted the retained approval wording
+in the [C1 handoff](</Users/kutubuddin/.codex/attachments/5bd4d468-de40-429b-95ee-5a996cbfc8d9/Pasted text.txt>).
+PostgreSQL is required durable authority for sensitive privileged audit.
+Privileged mutations and acceptance commit atomically on the same connection;
+privileged reads require committed attributable acceptance before data release.
+Audit failure denies/rolls back; no unaudited emergency/system bypass.
+Authority must bind actor, action, target/scope, reason, lifetime and operation
+identity. Conflicting replay identity rejects; uncertain commit requires durable
+reconciliation. Reuse audit_logs and hold new required records without automatic
+deletion. A separately reviewed forward scope/identity migration is permitted
+only if necessary; E1 remains frozen and C2 RLS is excluded.
+
+This authorizes bounded implementation/local tests, not rollout, provider calls,
+blanket job privileges or later milestones. Production retention, audit readers,
+emergency authority, recovery ownership and system allowlists remain open.
+Operations lacking individual authority must refuse or return unavailable.
+
 ## 27. Architecture review questions
 
 Before approving a non-trivial backend design, ask:
