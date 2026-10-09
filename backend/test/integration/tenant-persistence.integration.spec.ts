@@ -38,6 +38,9 @@ const cases = [
   'C1P-27 job tenant IDs and administrator context grant no system authority',
   'C1P-28 credential rotation follows current owner and preserves CAS',
   'C1P-29 warm report caches require current persisted project ownership',
+  'C1P-30 enterprise session reads and counts follow current tenant',
+  'C1P-31 enterprise session inserts and bulk mutations reject foreign owners',
+  'C1P-32 enterprise session ownership follows the persisted user',
 ] as const;
 describe('C1 persisted ownership and capability closure', () => {
   let directory: string;

@@ -11,6 +11,12 @@ import { Board } from '../../src/boards/entities/board.entity';
 import { ProjectMember } from '../../src/membership/entities/project-member.entity';
 import { ProjectRole } from '../../src/membership/enums/project-role.enum';
 import { User } from '../../src/users/entities/user.entity';
+import {
+  Session,
+  SessionStatus,
+} from '../../src/session/entities/session.entity';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
 
 describe('C1 whole application authenticated tenant context', () => {
   let app: NestExpressApplication;
@@ -22,6 +28,17 @@ describe('C1 whole application authenticated tenant context', () => {
   let token: string;
   let adminToken: string;
   let foreignUser: User;
+  let ownUser: User;
+  let ownSession: Session;
+  let ownExpiredSession: Session;
+  let foreignSession: Session;
+  const recordSessions = (record: Record<string, unknown>) => {
+    if (process.env.ZENITH_EVIDENCE_DIR)
+      appendFileSync(
+        `${process.env.ZENITH_EVIDENCE_DIR}/SESSION_HTTP_OUTCOMES.jsonl`,
+        `${JSON.stringify({ run: process.env.REDIS_KEY_PREFIX, ...record })}\n`,
+      );
+  };
   const sockets = new Set<FixtureSocket>();
   beforeAll(async () => {
     app = await createApplication({ webSockets: true });
@@ -34,7 +51,33 @@ describe('C1 whole application authenticated tenant context', () => {
     expect(role[0].role).toBe('zenith_c1_app');
     const a = await seedIdentity(app);
     const b = await seedIdentity(app);
+    ownUser = a.user;
     foreignUser = b.user;
+    [ownSession, ownExpiredSession, foreignSession] = await db
+      .getRepository(Session)
+      .save([
+        {
+          sessionId: randomUUID(),
+          userId: a.user.id,
+          lastActivity: new Date(),
+          expiresAt: new Date(Date.now() + 600000),
+        },
+        {
+          sessionId: randomUUID(),
+          userId: a.user.id,
+          lastActivity: new Date(),
+          expiresAt: new Date(0),
+        },
+        {
+          sessionId: randomUUID(),
+          userId: b.user.id,
+          lastActivity: new Date(),
+          expiresAt: new Date(0),
+          isSuspicious: true,
+          ipAddress: '192.0.2.42',
+          userAgent: 'C1 foreign session device',
+        },
+      ]);
     const admin = await seedIdentity(app, true);
     admin.user.organizationId = a.organization.id;
     await db.getRepository(User).save(admin.user);
@@ -126,6 +169,121 @@ describe('C1 whole application authenticated tenant context', () => {
     expect(
       await db.getRepository(User).findOneByOrFail({ id: foreignUser.id }),
     ).toEqual(before);
+  });
+  it('scopes administrator session directory and statistics to the persisted tenant', async () => {
+    const ownResponse = await request(app.getHttpServer() as App)
+      .get('/sessions/all')
+      .query({ userId: ownUser.id })
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const foreignResponse = await request(app.getHttpServer() as App)
+      .get('/sessions/all')
+      .query({ userId: foreignUser.id })
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const stats = await request(app.getHttpServer() as App)
+      .get('/sessions/stats')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(
+      (
+        ownResponse.body as { data: { sessions: Array<{ sessionId: string }> } }
+      ).data.sessions
+        .map((row) => row.sessionId)
+        .sort(),
+    ).toEqual([ownSession.sessionId, ownExpiredSession.sessionId].sort());
+    expect(foreignResponse.body).toMatchObject({
+      data: { sessions: [], total: 0 },
+    });
+    expect(JSON.stringify(foreignResponse.body)).not.toContain(
+      foreignSession.sessionId,
+    );
+    expect(stats.body).toMatchObject({
+      data: { totalActive: 2, totalSuspicious: 0, totalLocked: 0 },
+    });
+    recordSessions({
+      case: 'directory and statistics',
+      own: ownResponse.body,
+      foreign: foreignResponse.body,
+      stats: stats.body,
+    });
+  });
+  it('allows an owned session lock and denies a foreign lock with real CSRF', async () => {
+    const db = app.get(DataSource);
+    const before = await db
+      .getRepository(Session)
+      .findOneByOrFail({ id: foreignSession.id });
+    const csrf = await request(app.getHttpServer() as App)
+      .get('/auth/csrf-token')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const csrfToken = (csrf.body as { data: { csrfToken: string } }).data
+      .csrfToken;
+    expect(typeof csrfToken).toBe('string');
+    const denied = await request(app.getHttpServer() as App)
+      .post(`/sessions/${foreignSession.sessionId}/lock`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('X-CSRF-Token', csrfToken)
+      .send({ reason: 'C1 foreign session negative' })
+      .expect(403);
+    const after = await db
+      .getRepository(Session)
+      .findOneByOrFail({ id: foreignSession.id });
+    expect(after).toEqual(before);
+    await request(app.getHttpServer() as App)
+      .post(`/sessions/${ownSession.sessionId}/lock`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('X-CSRF-Token', csrfToken)
+      .send({ reason: 'C1 owned session positive' })
+      .expect(200);
+    const ownAfter = await db
+      .getRepository(Session)
+      .findOneByOrFail({ id: ownSession.id });
+    expect(ownAfter).toMatchObject({
+      isLocked: true,
+      status: SessionStatus.SUSPENDED,
+    });
+    recordSessions({
+      case: 'lock',
+      foreignStatus: denied.status,
+      before,
+      after,
+      ownAfter,
+    });
+  });
+  it('cleans up only current-tenant expired sessions through the actual admin route', async () => {
+    const db = app.get(DataSource);
+    const before = await db
+      .getRepository(Session)
+      .findOneByOrFail({ id: foreignSession.id });
+    const csrf = await request(app.getHttpServer() as App)
+      .get('/auth/csrf-token')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const csrfToken = (csrf.body as { data: { csrfToken: string } }).data
+      .csrfToken;
+    const result = await request(app.getHttpServer() as App)
+      .post('/sessions/cleanup')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('X-CSRF-Token', csrfToken)
+      .send({})
+      .expect(200);
+    expect(result.body).toMatchObject({ data: { cleanedCount: 1 } });
+    const after = await db
+      .getRepository(Session)
+      .findOneByOrFail({ id: foreignSession.id });
+    expect(after).toEqual(before);
+    const ownAfter = await db
+      .getRepository(Session)
+      .findOneByOrFail({ id: ownExpiredSession.id });
+    expect(ownAfter.status).toBe(SessionStatus.TERMINATED);
+    recordSessions({
+      case: 'cleanup',
+      before,
+      after,
+      ownAfter,
+      response: result.body,
+    });
   });
   it('rejects a missing identity before tenant data is released', async () => {
     const response = await request(app.getHttpServer() as App)

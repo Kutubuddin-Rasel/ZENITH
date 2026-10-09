@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { Brackets } = require('typeorm');
+const fs = require('node:fs');
 module.exports = async function persistenceCases({
   ds,
   factory,
@@ -740,6 +741,204 @@ module.exports = async function persistenceCases({
       }
       return true;
     });
+    const { Session, SessionStatus } = src(
+      'session/entities/session.entity.ts',
+    );
+    const { User } = src('users/entities/user.entity.ts');
+    const { PostgresSessionStoreRepository } = src(
+      'session/repositories/postgres/postgres-session-store.repository.ts',
+    );
+    const { PostgresSessionUserLookupRepository } = src(
+      'session/repositories/postgres/postgres-session-user-lookup.repository.ts',
+    );
+    const rawSessions = ds.getRepository(Session);
+    const store = new PostgresSessionStoreRepository(rawSessions, factory);
+    const users = new PostgresSessionUserLookupRepository(
+      ds.getRepository(User),
+      factory,
+    );
+    const sessions = await rawSessions.save([
+      {
+        sessionId: randomUUID(),
+        userId: UA.id,
+        lastActivity: new Date(),
+        expiresAt: new Date(0),
+      },
+      {
+        sessionId: randomUUID(),
+        userId: UA.id,
+        lastActivity: new Date(),
+        expiresAt: new Date(Date.now() + 600000),
+      },
+      {
+        sessionId: randomUUID(),
+        userId: UB.id,
+        lastActivity: new Date(),
+        expiresAt: new Date(0),
+        isSuspicious: true,
+        isLocked: true,
+      },
+      {
+        sessionId: randomUUID(),
+        userId: UB.id,
+        lastActivity: new Date(),
+        expiresAt: new Date(Date.now() + 600000),
+      },
+    ]);
+    const own = sessions.slice(0, 2),
+      foreign = sessions.slice(2);
+    const ids = (rows) => rows.map((row) => row.id).sort();
+    const before = await rawSessions.findBy({ userId: UB.id });
+    let created;
+    try {
+      await checked(
+        'C1P-30 enterprise session reads and counts follow current tenant',
+        async () => {
+          assert.equal(await users.userExists(UA.id), true);
+          assert.equal(await users.userExists(UB.id), false);
+          assert.equal(await store.findById(foreign[0].sessionId), null);
+          assert.equal(await store.findActiveById(foreign[0].sessionId), null);
+          const current = await store.findActiveById(own[0].sessionId);
+          assert.equal(current.id, own[0].id);
+          assert.equal(current.user.organizationId, A.id);
+          assert.deepEqual(ids(await store.findAllActive()), ids(own));
+          assert.deepEqual(ids(await store.findActiveByUser(UA.id)), ids(own));
+          assert.deepEqual(
+            ids(await store.findActiveByUser(UA.id, own[0].sessionId)),
+            [own[1].id],
+          );
+          assert.deepEqual(await store.findActiveByUser(UB.id), []);
+          assert.deepEqual(
+            await store.findRecentActiveByUser(UB.id, new Date(0)),
+            [],
+          );
+          assert.deepEqual(
+            ids(await store.findRecentActiveByUser(UA.id, new Date(0))),
+            ids(own),
+          );
+          assert.deepEqual(ids(await store.findExpiredActive(new Date())), [
+            own[0].id,
+          ]);
+          assert.equal(await store.countByStatus(SessionStatus.ACTIVE), 2);
+          assert.equal(await store.countActiveByUser(UB.id), 0);
+          assert.equal(await store.countActiveByUser(UA.id), 2);
+          assert.equal(await store.countSuspicious(), 0);
+          assert.equal(await store.countLocked(), 0);
+          await rejects(() =>
+            scoped(null, () => store.findById(own[0].sessionId)),
+          );
+          await rejects(() => scoped(null, () => store.findAllActive()));
+          await rejects(() =>
+            scoped(null, () => store.countByStatus(SessionStatus.ACTIVE)),
+          );
+          await rejects(() => scoped(null, () => users.userExists(UA.id)));
+          return true;
+        },
+      );
+      await checked(
+        'C1P-31 enterprise session inserts and bulk mutations reject foreign owners',
+        async () => {
+          const newSession = {
+            sessionId: randomUUID(),
+            userId: UA.id,
+            lastActivity: new Date(),
+            expiresAt: new Date(Date.now() + 600000),
+          };
+          await rejects(() => store.persist({ ...newSession, userId: UB.id }));
+          await rejects(() => scoped(null, () => store.persist(newSession)));
+          created = await store.persist(newSession);
+          assert.equal(created.userId, UA.id);
+          await store.updateActiveByUser(UA.id, { requestCount: 7 });
+          assert(
+            (await store.findActiveByUser(UA.id)).every(
+              (row) => row.requestCount === 7,
+            ),
+          );
+          await store.updateBySessionId(own[1].sessionId, { isLocked: true });
+          assert.equal((await store.findById(own[1].sessionId)).isLocked, true);
+          await rejects(() =>
+            store.updateBySessionId(foreign[0].sessionId, { isLocked: false }),
+          );
+          await rejects(() =>
+            store.updateActiveByUser(UB.id, {
+              status: SessionStatus.TERMINATED,
+            }),
+          );
+          await rejects(() =>
+            store.persist({ id: foreign[0].id, userId: UA.id }),
+          );
+          await rejects(() =>
+            store.updateBySessionId(own[0].sessionId, { userId: UB.id }),
+          );
+          await rejects(() =>
+            scoped(null, () =>
+              store.updateBySessionId(own[0].sessionId, { requestCount: 8 }),
+            ),
+          );
+          await rejects(() =>
+            scoped(null, () =>
+              store.updateActiveByUser(UA.id, { requestCount: 8 }),
+            ),
+          );
+          assert.deepEqual(await rawSessions.findBy({ userId: UB.id }), before);
+          return true;
+        },
+      );
+      await checked(
+        'C1P-32 enterprise session ownership follows the persisted user',
+        async () => {
+          await ds.getRepository(User).update(UA.id, { organizationId: B.id });
+          try {
+            assert.equal(await store.findById(own[0].sessionId), null);
+            assert.equal(await users.userExists(UA.id), false);
+            await rejects(() =>
+              store.updateBySessionId(own[0].sessionId, { requestCount: 9 }),
+            );
+            await scoped(UB, async () => {
+              assert.equal(
+                (await store.findById(own[0].sessionId)).id,
+                own[0].id,
+              );
+              assert.equal(await users.userExists(UA.id), true);
+              await store.updateBySessionId(own[0].sessionId, {
+                requestCount: 10,
+              });
+            });
+            assert.equal(
+              (await rawSessions.findOneByOrFail({ id: own[0].id }))
+                .requestCount,
+              10,
+            );
+            assert.deepEqual(
+              await rawSessions.findBy({ userId: UB.id }),
+              before,
+            );
+          } finally {
+            await ds
+              .getRepository(User)
+              .update(UA.id, { organizationId: A.id });
+          }
+          return true;
+        },
+      );
+      fs.writeFileSync(
+        process.env.ZENITH_EVIDENCE_DIR + '/SESSION_FIX_STATES.json',
+        JSON.stringify(
+          {
+            before,
+            after: await rawSessions.findBy({ userId: UB.id }),
+            ownAfter: await rawSessions.findBy({ userId: UA.id }),
+          },
+          null,
+          2,
+        ),
+      );
+    } finally {
+      await rawSessions.delete([
+        ...sessions.map((row) => row.id),
+        ...(created ? [created.id] : []),
+      ]);
+    }
   } finally {
     if (revisionId) await ds.getRepository(Revision).delete(revisionId);
     await ds.getRepository(Board).delete([boardA.id, boardB.id]);

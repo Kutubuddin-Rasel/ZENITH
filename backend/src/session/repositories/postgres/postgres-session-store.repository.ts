@@ -10,6 +10,10 @@ import {
 } from 'typeorm';
 import { Session, SessionStatus } from '../../entities/session.entity';
 import { ISessionStore } from '../abstract/session-store.repository';
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 
 /**
  * TypeORM-backed implementation of {@link ISessionStore} — the sole DIP seam
@@ -17,11 +21,15 @@ import { ISessionStore } from '../abstract/session-store.repository';
  */
 @Injectable()
 export class PostgresSessionStoreRepository extends ISessionStore {
+  private readonly repo: TenantRepository<Session>;
+
   constructor(
     @InjectRepository(Session)
-    private readonly repo: Repository<Session>,
+    repo: Repository<Session>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
   }
 
   persist(data: DeepPartial<Session>): Promise<Session> {

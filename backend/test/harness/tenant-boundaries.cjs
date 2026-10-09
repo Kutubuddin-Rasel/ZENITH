@@ -1142,7 +1142,7 @@ const barrier = (n) => {
     const expected =
       45 +
       (process.env.ZENITH_AUDIT_SELECTION === '1' ? 16 : 0) +
-      (process.env.ZENITH_PERSISTENCE_SELECTION === '1' ? 29 : 0);
+      (process.env.ZENITH_PERSISTENCE_SELECTION === '1' ? 32 : 0);
     assert.equal(records.length, expected);
     assert(!records.some((r) => r.error?.code === 'ERR_ASSERTION'));
     assert.equal(records.filter((x) => x.category === 'concurrency').length, 4);

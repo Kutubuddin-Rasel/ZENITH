@@ -52,12 +52,30 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       cookies?: { sessionId?: unknown };
       query?: { sessionId?: unknown };
     }>();
+    // Credential validation supplies the current persisted owner before session lookup.
+    if (req.user.organizationId) {
+      this.tenant.setTenantId(req.user.organizationId);
+      this.tenant.setActorId?.(req.user.userId);
+      const revoke = this.tenant.scopeRevoker?.();
+      if (revoke) {
+        const response = context
+          .switchToHttp()
+          .getResponse<{ once(event: string, handler: () => void): void }>();
+        response.once('finish', revoke);
+        response.once('close', revoke);
+      }
+    }
     const id =
       req.headers['x-session-id'] ??
       req.cookies?.sessionId ??
       req.query?.sessionId;
     if (id !== undefined) {
-      if (typeof id !== 'string' || !id || id.length > 512)
+      if (
+        !req.user.organizationId ||
+        typeof id !== 'string' ||
+        !id ||
+        id.length > 512
+      )
         throw new UnauthorizedException('Invalid session');
       const session = await this.sessions.getSession(id);
       if (
@@ -74,18 +92,6 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       }
       req.sessionID = id;
       req.sessionId = id;
-    }
-    if (req.user.organizationId) {
-      this.tenant.setTenantId(req.user.organizationId);
-      this.tenant.setActorId?.(req.user.userId);
-      const revoke = this.tenant.scopeRevoker?.();
-      if (revoke) {
-        const response = context
-          .switchToHttp()
-          .getResponse<{ once(event: string, handler: () => void): void }>();
-        response.once('finish', revoke);
-        response.once('close', revoke);
-      }
     }
     return true;
   }

@@ -3,6 +3,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User } from '../../../users/entities/user.entity';
 import { ISessionUserLookup } from '../abstract/session-store.repository';
+import {
+  TenantRepository,
+  TenantRepositoryFactory,
+} from '../../../core/tenant';
 
 /**
  * TypeORM-backed {@link ISessionUserLookup}. Replaces the direct
@@ -11,11 +15,15 @@ import { ISessionUserLookup } from '../abstract/session-store.repository';
  */
 @Injectable()
 export class PostgresSessionUserLookupRepository extends ISessionUserLookup {
+  private readonly userRepo: TenantRepository<User>;
+
   constructor(
     @InjectRepository(User)
-    private readonly userRepo: Repository<User>,
+    userRepo: Repository<User>,
+    tenantRepositoryFactory: TenantRepositoryFactory,
   ) {
     super();
+    this.userRepo = tenantRepositoryFactory.create(userRepo, 'organizationId');
   }
 
   async userExists(userId: string): Promise<boolean> {

@@ -379,11 +379,13 @@ describe('Whole application credential and invalidation matrix', () => {
   });
   it('binds supplemental Session-domain IDs and never revives expired/locked/foreign state', async () => {
     const command = app.get<ISessionCommand>(SESSION_COMMAND_TOKEN);
-    const own = await command.createSession({
-      userId: identity.user.id,
-      organizationId: identity.organization.id,
-      type: SessionType.WEB,
-    });
+    const own = await withTenantScope(app, identity.user, () =>
+      command.createSession({
+        userId: identity.user.id,
+        organizationId: identity.organization.id,
+        type: SessionType.WEB,
+      }),
+    );
     const admitted = await http()
       .get('/')
       .set('Authorization', `Bearer ${token}`)
@@ -394,10 +396,12 @@ describe('Whole application credential and invalidation matrix', () => {
       data: 'Hello World!',
     });
     const other = await seedIdentity(app);
-    const foreign = await command.createSession({
-      userId: other.user.id,
-      type: SessionType.WEB,
-    });
+    const foreign = await withTenantScope(app, other.user, () =>
+      command.createSession({
+        userId: other.user.id,
+        type: SessionType.WEB,
+      }),
+    );
     await http()
       .get('/')
       .set('Authorization', `Bearer ${token}`)
