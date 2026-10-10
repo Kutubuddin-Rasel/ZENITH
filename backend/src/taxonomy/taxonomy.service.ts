@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../core/auth/authorization/target-authorization.service';
 import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 // src/taxonomy/taxonomy.service.ts
 import {
@@ -47,6 +48,7 @@ export class TaxonomyService {
     @Inject(ISSUE_QUERY_TOKEN) private issuesService: IIssueQuery,
     private auditLogsService: AuditLogsService,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.compRepo = tenantRepositoryFactory.create(compRepo, 'organizationId');
     this.icRepo = tenantRepositoryFactory.create(icRepo, 'organizationId');
@@ -64,6 +66,12 @@ export class TaxonomyService {
     userId: string,
     dto: CreateLabelDto,
   ): Promise<Label> {
+    await this.authorization.authorize(
+      'labels:create',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     await this.projectsQuery.findById(projectId);
     const role = await this.membersService.getUserRole(projectId, userId);
     if (role !== ProjectRole.PROJECT_LEAD) throw new ForbiddenException();
@@ -94,6 +102,12 @@ export class TaxonomyService {
     limit: number = 50,
     search?: string,
   ): Promise<{ data: Label[]; total: number; page: number; limit: number }> {
+    await this.authorization.authorize(
+      'labels:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     await this.projectsQuery.findById(projectId);
     await this.membersService.getUserRole(projectId, userId);
 
@@ -119,11 +133,20 @@ export class TaxonomyService {
     userId: string,
     dto: UpdateLabelDto,
   ): Promise<Label> {
+    await this.authorization.authorize(
+      'labels:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'label', id: labelId },
+      ],
+      userId,
+    );
+
     const lbl = await this.labelRepo.findOneBy({ id: labelId, projectId });
     if (!lbl) throw new NotFoundException();
     const role = await this.membersService.getUserRole(projectId, userId);
     if (role !== ProjectRole.PROJECT_LEAD) throw new ForbiddenException();
-    Object.assign(lbl, dto);
+    if (dto.name !== undefined) lbl.name = dto.name;
     return this.labelRepo.save(lbl);
   }
 
@@ -132,6 +155,15 @@ export class TaxonomyService {
     labelId: string,
     userId: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'labels:delete',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'label', id: labelId },
+      ],
+      userId,
+    );
+
     const lbl = await this.labelRepo.findOneBy({ id: labelId, projectId });
     if (!lbl) throw new NotFoundException();
     const role = await this.membersService.getUserRole(projectId, userId);
@@ -164,6 +196,16 @@ export class TaxonomyService {
     userId: string,
     dto: AssignLabelDto,
   ): Promise<IssueLabel> {
+    await this.authorization.authorize(
+      'labels:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+        { kind: 'label', id: dto.labelId },
+      ],
+      userId,
+    );
+
     await this.issuesService.findOne(projectId, issueId, userId);
     const lbl = await this.labelRepo.findOneBy({ id: dto.labelId, projectId });
     if (!lbl) throw new NotFoundException('Label not found');
@@ -177,6 +219,16 @@ export class TaxonomyService {
     userId: string,
     dto: UnassignLabelDto,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'labels:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+        { kind: 'label', id: dto.labelId },
+      ],
+      userId,
+    );
+
     await this.issuesService.findOne(projectId, issueId, userId);
     const link = await this.ilRepo.findOneBy({
       labelId: dto.labelId,
@@ -193,6 +245,12 @@ export class TaxonomyService {
     userId: string,
     dto: CreateComponentDto,
   ): Promise<Component> {
+    await this.authorization.authorize(
+      'components:create',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     await this.projectsQuery.findById(projectId);
     const role = await this.membersService.getUserRole(projectId, userId);
     if (role !== ProjectRole.PROJECT_LEAD) throw new ForbiddenException();
@@ -228,6 +286,12 @@ export class TaxonomyService {
     page: number;
     limit: number;
   }> {
+    await this.authorization.authorize(
+      'components:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     await this.projectsQuery.findById(projectId);
     await this.membersService.getUserRole(projectId, userId);
 
@@ -253,11 +317,20 @@ export class TaxonomyService {
     userId: string,
     dto: UpdateComponentDto,
   ): Promise<Component> {
+    await this.authorization.authorize(
+      'components:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'component', id: componentId },
+      ],
+      userId,
+    );
+
     const cmp = await this.compRepo.findOneBy({ id: componentId, projectId });
     if (!cmp) throw new NotFoundException();
     const role = await this.membersService.getUserRole(projectId, userId);
     if (role !== ProjectRole.PROJECT_LEAD) throw new ForbiddenException();
-    Object.assign(cmp, dto);
+    if (dto.name !== undefined) cmp.name = dto.name;
     return this.compRepo.save(cmp);
   }
 
@@ -266,6 +339,15 @@ export class TaxonomyService {
     componentId: string,
     userId: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'components:delete',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'component', id: componentId },
+      ],
+      userId,
+    );
+
     const cmp = await this.compRepo.findOneBy({ id: componentId, projectId });
     if (!cmp) throw new NotFoundException();
     const role = await this.membersService.getUserRole(projectId, userId);
@@ -298,6 +380,16 @@ export class TaxonomyService {
     userId: string,
     dto: AssignComponentDto,
   ): Promise<IssueComponent> {
+    await this.authorization.authorize(
+      'components:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+        { kind: 'component', id: dto.componentId },
+      ],
+      userId,
+    );
+
     await this.issuesService.findOne(projectId, issueId, userId);
     const cmp = await this.compRepo.findOneBy({
       id: dto.componentId,
@@ -314,6 +406,16 @@ export class TaxonomyService {
     userId: string,
     dto: UnassignComponentDto,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'components:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+        { kind: 'component', id: dto.componentId },
+      ],
+      userId,
+    );
+
     await this.issuesService.findOne(projectId, issueId, userId);
     const link = await this.icRepo.findOneBy({
       componentId: dto.componentId,

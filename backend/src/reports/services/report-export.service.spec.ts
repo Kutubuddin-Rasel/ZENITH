@@ -1,3 +1,4 @@
+import { UnitAuthority } from '../../../test/harness/unit-authorization';
 import { PassThrough } from 'stream';
 import { ReportExportService } from './report-export.service';
 import { ReportProviderRegistry } from './report-provider.registry';
@@ -43,7 +44,11 @@ describe('ReportExportService', () => {
       get: formatterGet,
     } as unknown as ReportFormatterRegistry;
 
-    const service = new ReportExportService(providers, formatters);
+    const service = new ReportExportService(
+      providers,
+      formatters,
+      new UnitAuthority(),
+    );
     const stream = await service.export(
       ReportType.VELOCITY,
       ReportFormat.CSV,

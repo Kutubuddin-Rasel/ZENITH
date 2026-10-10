@@ -97,6 +97,8 @@ export interface AddMemberCommand {
   readonly userId: string;
   readonly roleName: ProjectRole;
   readonly actorRole?: ProjectRole;
+  /** A persisted pending invitation, bound to the current invitee; not a bypass flag. */
+  readonly inviteId?: string;
 }
 
 /**

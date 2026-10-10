@@ -2,7 +2,21 @@ import {
   TenantRepository,
   TenantRepositoryFactory,
 } from '../../../core/tenant';
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+} from '@nestjs/common';
+import {
+  PROJECT_MEMBER_COMMAND_TOKEN,
+  type IProjectMemberCommand,
+} from '../../../membership';
+import { ProjectRole } from '../../../membership/enums/project-role.enum';
+import {
+  TENANT_CONTEXT_READER_TOKEN,
+  type ITenantContextReader,
+} from '../../../core/tenant';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { Invite } from '../../entities/invite.entity';
@@ -60,12 +74,58 @@ export class PostgresInviteRepository extends AbstractInviteRepository {
     inviteRepo: Repository<Invite>,
     private readonly dataSource: DataSource,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    @Inject(PROJECT_MEMBER_COMMAND_TOKEN)
+    private readonly members: IProjectMemberCommand,
+    @Inject(TENANT_CONTEXT_READER_TOKEN)
+    private readonly tenant: ITenantContextReader,
   ) {
     super();
     this.inviteRepo = tenantRepositoryFactory.create(
       inviteRepo,
       'organizationId',
     );
+  }
+
+  async respondInTransaction(
+    inviteId: string,
+    userId: string,
+    accept: boolean,
+    reason?: string,
+  ): Promise<Invite> {
+    if (this.tenant.getActorId?.() !== userId || this.tenant.isBypassEnabled())
+      throw new ForbiddenException('Current invitee is required');
+    return this.dataSource.transaction(async (manager) => {
+      const repo = this.tenantRepositoryFactory.create(
+        manager.getRepository(Invite),
+        'organizationId',
+      );
+      const invite = await repo.findOne({
+        where: { id: inviteId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!invite || invite.inviteeId !== userId)
+        throw new ForbiddenException('Invitation is unavailable');
+      if (
+        invite.status !== InviteStatus.Pending ||
+        (invite.expiresAt && invite.expiresAt.getTime() <= Date.now())
+      ) {
+        throw new BadRequestException('Invitation is no longer pending');
+      }
+      if (accept)
+        await this.members.addMember(
+          {
+            projectId: invite.projectId,
+            userId,
+            roleName: invite.role as ProjectRole,
+            inviteId,
+          },
+          manager,
+        );
+      invite.status = accept ? InviteStatus.Accepted : InviteStatus.Rejected;
+      invite.respondedAt = new Date();
+      invite.reason = reason;
+      return repo.save(invite);
+    });
   }
 
   async findById(id: string): Promise<Invite | null> {

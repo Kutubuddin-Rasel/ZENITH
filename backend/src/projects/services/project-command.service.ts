@@ -1,11 +1,11 @@
-import { TenantRepositoryFactory } from '../../core/tenant';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   BadRequestException,
   Inject,
   Injectable,
   Logger,
   NotFoundException,
-  Optional,
+  NotImplementedException,
 } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { DataSource } from 'typeorm';
@@ -17,9 +17,6 @@ import {
   TENANT_CONTEXT_READER_TOKEN,
   type ITenantContextReader,
 } from '../../core/tenant';
-import { PROJECT_MEMBER_COMMAND_TOKEN } from '../../membership/constants/membership.tokens';
-import { ProjectRole } from '../../membership/enums/project-role.enum';
-import type { IProjectMemberCommand } from '../../membership/interfaces/membership.interfaces';
 
 import {
   AUDIT_LOG_WRITER_TOKEN,
@@ -34,48 +31,11 @@ import type {
   ProjectSummary,
   UpdateProjectCommand,
 } from '../interfaces/projects.interfaces';
-import { TemplateApplicationPort } from '../ports/template-application.port';
 
 /**
- * ProjectCommandService
- *
- * Write-side surface of the projects aggregate. Bound to
- * `PROJECT_COMMAND_TOKEN`. Owns every mutation against `Project` rows
- * and the cross-aggregate writes that must succeed alongside them
- * (lead-owner membership, optional template seeding).
- *
- * Transactional contract for `create()`
- * -------------------------------------
- * Steps 1–4 below execute inside a single
- * `dataSource.transaction(async manager => …)` block. If ANY step
- * throws, the entire transaction rolls back — no orphan projects, no
- * half-applied templates, no dangling lead-owner row.
- *
- *  1. `manager.save(Project, …)`                      — project row.
- *  2. `membersCommand.addMember(…, manager)`          — lead-owner.
- *  3. `membersCommand.addMember(…, manager)` (opt.)   — creator-as-member
- *                                                       when lead ≠ creator.
- *  4. `templateApp.applyTemplate(…, manager)`         — template seed.
- *
- * Step 5 — audit logging — fires AFTER commit. It is fire-and-forget
- * (BullMQ enqueue), so a failed audit MUST NOT roll back the project.
- * Cache writes also run post-commit because pre-commit cache
- * population would risk publishing rows that don't yet exist.
- *
- * Cycle break
- * -----------
- * The template application is reached through `TemplateApplicationPort`
- * (bound inside `ProjectTemplatesModule`). The legacy
- * `forwardRef(() => TemplateApplicationService)` is gone. When the
- * port is unbound (e.g. test contexts without the templates module)
- * `templateApp` is undefined and the template step is skipped
- * silently — `templateId` is opt-in on the command.
- *
- * DTO surface
- * -----------
- * Returns `ProjectSummary` exclusively; the TypeORM `Project` entity
- * stays internal. The HTTP controller maps to JSON via the DTO so the
- * frontend never observes ORM metadata.
+ * Creates a fresh project and canonical owner membership in one transaction.
+ * Template bootstrap is unavailable until every seeding participant shares it.
+ * Ordinary telemetry and cache invalidation follow committed writes.
  */
 @Injectable()
 export class ProjectCommandService implements IProjectCommand {
@@ -85,8 +45,6 @@ export class ProjectCommandService implements IProjectCommand {
     private readonly projects: ProjectRepository,
     @Inject(PROJECT_QUERY_TOKEN)
     private readonly projectQuery: IProjectQuery,
-    @Inject(PROJECT_MEMBER_COMMAND_TOKEN)
-    private readonly membersCommand: IProjectMemberCommand,
     @Inject(ENTITY_CACHE_TOKEN)
     private readonly entityCache: IEntityCache,
     @Inject(AUDIT_LOG_WRITER_TOKEN)
@@ -95,9 +53,7 @@ export class ProjectCommandService implements IProjectCommand {
     private readonly cls: ClsService,
     @Inject(TENANT_CONTEXT_READER_TOKEN)
     private readonly tenantContext: ITenantContextReader,
-    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
-    @Optional()
-    private readonly templateApp?: TemplateApplicationPort,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -105,50 +61,28 @@ export class ProjectCommandService implements IProjectCommand {
   // ---------------------------------------------------------------------------
 
   async create(command: CreateProjectCommand): Promise<ProjectSummary> {
-    const organizationId = this.tenantContext.getTenantId();
+    const actor = await this.authorization.currentActor(command.actorUserId);
+    if (command.templateId) {
+      throw new NotImplementedException(
+        'PROJECT_TEMPLATE_CREATION_UNAVAILABLE: template seeding requires one transaction across all participants',
+      );
+    }
+    const organizationId = actor.organizationId;
     const leadUserId = command.leadUserId ?? command.actorUserId;
 
     let saved: Project;
     try {
       saved = await this.dataSource.transaction(async (manager) => {
-        const draft = manager.create(Project, {
-          name: command.name,
-          key: command.key,
-          description: command.description,
-          organizationId,
-        });
-        const persisted = await this.tenantRepositoryFactory
-          .create(manager.getRepository(Project), 'organizationId')
-          .save(draft);
-
-        await this.membersCommand.addMember(
+        const persisted = await this.projects.createWithMembers(
           {
-            projectId: persisted.id,
-            userId: leadUserId,
-            roleName: ProjectRole.PROJECT_LEAD,
+            name: command.name,
+            key: command.key,
+            description: command.description,
+            actorUserId: actor.id,
+            leadUserId,
           },
           manager,
         );
-
-        if (leadUserId !== command.actorUserId) {
-          await this.membersCommand.addMember(
-            {
-              projectId: persisted.id,
-              userId: command.actorUserId,
-              roleName: ProjectRole.MEMBER,
-            },
-            manager,
-          );
-        }
-
-        if (command.templateId && this.templateApp) {
-          await this.templateApp.applyTemplate(
-            persisted.id,
-            command.templateId,
-            command.actorUserId,
-            manager,
-          );
-        }
 
         return persisted;
       });
@@ -194,6 +128,9 @@ export class ProjectCommandService implements IProjectCommand {
     projectId: string,
     patch: UpdateProjectCommand,
   ): Promise<ProjectSummary> {
+    await this.authorization.authorize('projects:update', [
+      { kind: 'project', id: projectId },
+    ]);
     const summary = await this.projectQuery.findById(projectId);
     const entity = await this.projects.findById(projectId);
     if (!entity) {
@@ -220,7 +157,7 @@ export class ProjectCommandService implements IProjectCommand {
 
     await this.auditWriter.log({
       tenantId: summary.organizationId ?? 'unknown',
-      actorId: this.safeClsGet('userId') ?? 'system',
+      actorId: this.tenantContext.getActorId?.() ?? '',
       resourceType: 'Project',
       resourceId: projectId,
       actionType: 'UPDATE',
@@ -237,6 +174,9 @@ export class ProjectCommandService implements IProjectCommand {
   }
 
   async archive(projectId: string): Promise<ProjectSummary> {
+    await this.authorization.authorize('projects:update', [
+      { kind: 'project', id: projectId },
+    ]);
     const entity = await this.projects.findById(projectId);
     if (!entity) {
       throw new NotFoundException('Project not found');
@@ -248,6 +188,9 @@ export class ProjectCommandService implements IProjectCommand {
   }
 
   async remove(projectId: string): Promise<void> {
+    await this.authorization.authorize('projects:delete', [
+      { kind: 'project', id: projectId },
+    ]);
     const summary = await this.projectQuery.findById(projectId);
     const entity = await this.projects.findById(projectId);
     if (!entity) {
@@ -258,7 +201,7 @@ export class ProjectCommandService implements IProjectCommand {
 
     await this.auditWriter.log({
       tenantId: summary.organizationId ?? 'unknown',
-      actorId: this.safeClsGet('userId') ?? 'system',
+      actorId: this.tenantContext.getActorId?.() ?? '',
       resourceType: 'Project',
       resourceId: projectId,
       actionType: 'DELETE',

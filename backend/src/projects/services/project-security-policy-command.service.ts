@@ -1,7 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 
-import { CACHE_STORE_TOKEN } from '../../cache/constants/cache.tokens';
-import type { ICacheStore } from '../../cache/interfaces/cache.interfaces';
+import { SECURITY_STORE_TOKEN } from '../../cache/constants/cache.tokens';
+import type { ISecurityStore } from '../../cache/interfaces/cache.interfaces';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
+import type { ProjectSecurityPolicyView } from '../interfaces/projects.interfaces';
 import { ProjectSecurityPolicyRepository } from '../../database/repositories/project-security-policy.repository';
 
 import { ProjectSecurityPolicy } from '../entities/project-security-policy.entity';
@@ -23,6 +25,31 @@ export interface UpdateSecurityPolicyPatch {
   blockedCountries?: string[];
   notifyOnPolicyViolation?: boolean;
   notifyOnAccessDenied?: boolean;
+}
+
+export type SecurityPolicyResponse = Omit<
+  ProjectSecurityPolicyView,
+  'id' | 'createdAt' | 'updatedAt'
+> & {
+  id: string | null;
+  createdAt: Date | null;
+  updatedAt: Date | null;
+};
+
+function defaults(projectId: string) {
+  return {
+    projectId,
+    require2FA: false,
+    requirePasswordMinLength: 8,
+    requirePasswordComplexity: false,
+    passwordMaxAgeDays: 0,
+    maxSessionTimeoutMinutes: 480,
+    enforceSessionTimeout: false,
+    requireIPAllowlist: false,
+    blockedCountries: [] as string[],
+    notifyOnPolicyViolation: true,
+    notifyOnAccessDenied: true,
+  };
 }
 
 /**
@@ -53,33 +80,27 @@ export interface UpdateSecurityPolicyPatch {
 export class ProjectSecurityPolicyCommandService {
   constructor(
     private readonly policyRepo: ProjectSecurityPolicyRepository,
-    @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
+    @Inject(SECURITY_STORE_TOKEN) private readonly cacheStore: ISecurityStore,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   /**
-   * Resolve the project's policy, creating defaults on first access.
-   * Used by the `GET /projects/:id/security-policy` route which must
-   * always return a row (the UI binds against a non-null shape).
+   * Authorized reads return defaults without creating policy state.
    */
-  async getOrCreate(projectId: string): Promise<ProjectSecurityPolicy> {
-    let policy = await this.policyRepo.findByProject(projectId);
-    if (!policy) {
-      policy = this.policyRepo.create({
-        projectId,
-        require2FA: false,
-        requirePasswordMinLength: 8,
-        requirePasswordComplexity: false,
-        passwordMaxAgeDays: 0,
-        maxSessionTimeoutMinutes: 480,
-        enforceSessionTimeout: false,
-        requireIPAllowlist: false,
-        blockedCountries: [],
-        notifyOnPolicyViolation: true,
-        notifyOnAccessDenied: true,
-      });
-      policy = await this.policyRepo.save(policy);
-    }
-    return policy;
+  async getOrCreate(projectId: string): Promise<SecurityPolicyResponse> {
+    await this.authorization.authorize('projects:settings', [
+      { kind: 'project', id: projectId },
+    ]);
+    const policy = await this.policyRepo.findByProject(projectId);
+    return (
+      policy ?? {
+        ...defaults(projectId),
+        id: null,
+        createdAt: null,
+        updatedAt: null,
+        updatedById: null,
+      }
+    );
   }
 
   /**
@@ -91,10 +112,31 @@ export class ProjectSecurityPolicyCommandService {
     userId: string,
     patch: UpdateSecurityPolicyPatch,
   ): Promise<ProjectSecurityPolicy> {
-    const policy = await this.getOrCreate(projectId);
+    const { actor } = await this.authorization.authorize(
+      'projects:settings',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+    const policy =
+      (await this.policyRepo.findByProject(projectId)) ??
+      this.policyRepo.create(defaults(projectId));
 
-    Object.assign(policy, patch);
-    policy.updatedById = userId;
+    for (const key of [
+      'require2FA',
+      'requirePasswordMinLength',
+      'requirePasswordComplexity',
+      'passwordMaxAgeDays',
+      'maxSessionTimeoutMinutes',
+      'enforceSessionTimeout',
+      'requireIPAllowlist',
+      'blockedCountries',
+      'notifyOnPolicyViolation',
+      'notifyOnAccessDenied',
+    ] as const) {
+      if (patch[key] !== undefined)
+        Object.assign(policy, { [key]: patch[key] });
+    }
+    policy.updatedById = actor.id;
 
     const saved = await this.policyRepo.save(policy);
 

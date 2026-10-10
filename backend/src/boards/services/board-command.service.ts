@@ -1,5 +1,12 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { TenantRepositoryFactory } from '../../core/tenant';
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource } from 'typeorm';
 
@@ -75,6 +82,7 @@ export class BoardCommandService
     @Inject(BOARD_EVENT_FACTORY_TOKEN)
     private readonly boardEventFactory: IBoardEventFactory,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     super();
   }
@@ -89,6 +97,20 @@ export class BoardCommandService
     dto: CreateBoardDto,
     organizationId?: string,
   ): Promise<Board> {
+    await this.authorization.authorize(
+      'boards:create',
+      [
+        { kind: 'project', id: projectId },
+        ...(dto.columns ?? [])
+          .filter((column: { statusId?: string }) => column.statusId)
+          .map((column: { statusId: string }) => ({
+            kind: 'status' as const,
+            id: column.statusId,
+          })),
+      ],
+      userId,
+    );
+
     const project = await this.projectRepo.findOne({
       where: { id: projectId, ...(organizationId && { organizationId }) },
     });
@@ -96,12 +118,15 @@ export class BoardCommandService
 
     await this.authz.requireLead(projectId, userId, 'create boards');
 
-    const { columns, ...boardData } = dto;
+    const { columns } = dto;
 
     const saved = await this.dataSource.transaction(async (manager) => {
-      const board = manager
-        .getRepository(Board)
-        .create({ projectId, ...boardData });
+      const board = manager.getRepository(Board).create({
+        projectId,
+        name: dto.name,
+        type: dto.type,
+        description: dto.description,
+      });
       const persistedBoard = await this.tenantRepositoryFactory
         .create(manager.getRepository(Board), 'organizationId')
         .save(board);
@@ -166,6 +191,15 @@ export class BoardCommandService
     dto: UpdateBoardDto,
     organizationId?: string,
   ): Promise<Board> {
+    await this.authorization.authorize(
+      'boards:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'board', id: boardId },
+      ],
+      userId,
+    );
+
     const board = await this.loadBoardAndAuthorize(
       projectId,
       boardId,
@@ -174,7 +208,13 @@ export class BoardCommandService
       'update boards',
     );
 
-    Object.assign(board, dto);
+    if (dto.columns !== undefined)
+      throw new ForbiddenException(
+        'Use the typed column commands to update columns',
+      );
+    for (const key of ['name', 'type', 'description'] as const) {
+      if (dto[key] !== undefined) Object.assign(board, { [key]: dto[key] });
+    }
     const updated = await this.boardRepo.save(board);
 
     this.eventEmitter.emit('board.event', {
@@ -196,6 +236,15 @@ export class BoardCommandService
     userId: string,
     organizationId?: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'boards:delete',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'board', id: boardId },
+      ],
+      userId,
+    );
+
     const board = await this.loadBoardAndAuthorize(
       projectId,
       boardId,

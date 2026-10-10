@@ -1,11 +1,15 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import {
   CACHE_INVALIDATOR_TOKEN,
-  CACHE_STORE_TOKEN,
+  SECURITY_STORE_TOKEN,
 } from '../../cache/constants/cache.tokens';
 import type {
   ICacheInvalidator,
-  ICacheStore,
+  ISecurityStore,
 } from '../../cache/interfaces/cache.interfaces';
 import type { IPermissionCacheStore } from '../interfaces/rbac.interfaces';
 
@@ -17,7 +21,7 @@ const DEFAULT_TTL_SECONDS = 5 * 60; // 5 minutes
  *
  * Cross-pod safe replacement for the in-process `Map` cache that the
  * legacy `RBACService` used to memoize resolved role permissions. Backed
- * by the cache module's segregated `ICacheStore` / `ICacheInvalidator`
+ * by the cache module's segregated `ISecurityStore` / `ICacheInvalidator`
  * surface so RBAC inherits the global Redis lifecycle without owning a
  * client of its own.
  *
@@ -36,20 +40,29 @@ const DEFAULT_TTL_SECONDS = 5 * 60; // 5 minutes
  */
 @Injectable()
 export class RedisPermissionCacheStore implements IPermissionCacheStore {
-  private readonly logger = new Logger(RedisPermissionCacheStore.name);
-
   constructor(
-    @Inject(CACHE_STORE_TOKEN)
-    private readonly cacheStore: ICacheStore,
+    @Inject(SECURITY_STORE_TOKEN)
+    private readonly cacheStore: ISecurityStore,
     @Inject(CACHE_INVALIDATOR_TOKEN)
     private readonly invalidator: ICacheInvalidator,
   ) {}
 
   async get(roleId: string): Promise<readonly string[] | null> {
-    const value = await this.cacheStore.get<string[]>(this.keyFor(roleId), {
+    const value = await this.cacheStore.get<unknown>(this.keyFor(roleId), {
       namespace: NAMESPACE,
     });
-    return value ?? null;
+    if (value === null) return null;
+    if (
+      !Array.isArray(value) ||
+      !value.every(
+        (key: unknown) =>
+          typeof key === 'string' &&
+          /^[a-z][a-z0-9_-]*:[a-z][a-z0-9_-]*$/.test(key),
+      )
+    ) {
+      throw new ServiceUnavailableException('Permission cache is invalid');
+    }
+    return value as string[];
   }
 
   async set(
@@ -57,7 +70,7 @@ export class RedisPermissionCacheStore implements IPermissionCacheStore {
     permissionKeys: readonly string[],
     ttlSeconds?: number,
   ): Promise<void> {
-    await this.cacheStore.set<string[]>(
+    const acknowledged = await this.cacheStore.set<string[]>(
       this.keyFor(roleId),
       [...permissionKeys],
       {
@@ -65,6 +78,10 @@ export class RedisPermissionCacheStore implements IPermissionCacheStore {
         ttl: ttlSeconds ?? DEFAULT_TTL_SECONDS,
       },
     );
+    if (!acknowledged)
+      throw new ServiceUnavailableException(
+        'Permission cache write was not acknowledged',
+      );
   }
 
   async invalidate(roleId: string): Promise<void> {
@@ -76,8 +93,8 @@ export class RedisPermissionCacheStore implements IPermissionCacheStore {
   async invalidateAll(): Promise<void> {
     const flushed = await this.invalidator.flushNamespace(NAMESPACE);
     if (!flushed) {
-      this.logger.warn(
-        `flushNamespace returned false for "${NAMESPACE}" — permission caches may be stale across pods`,
+      throw new ServiceUnavailableException(
+        'Permission cache invalidation was not acknowledged',
       );
     }
   }

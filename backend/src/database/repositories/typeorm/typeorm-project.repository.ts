@@ -2,10 +2,16 @@ import {
   TenantRepository,
   TenantRepositoryFactory,
 } from '../../../core/tenant';
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { v4 as uuidv4 } from 'uuid';
+import {
+  TENANT_CONTEXT_READER_TOKEN,
+  type ITenantContextReader,
+} from '../../../core/tenant';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   DeepPartial,
+  EntityManager,
   FindManyOptions,
   FindOneOptions,
   FindOptionsWhere,
@@ -31,11 +37,82 @@ export class TypeOrmProjectRepository extends ProjectRepository {
   private readonly repo: TenantRepository<Project>;
   constructor(
     @InjectRepository(Project)
-    repo: Repository<Project>,
-    tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly sourceRepo: Repository<Project>,
+    private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    @Inject(TENANT_CONTEXT_READER_TOKEN)
+    private readonly tenant: ITenantContextReader,
   ) {
     super();
-    this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
+    this.repo = tenantRepositoryFactory.create(sourceRepo, 'organizationId');
+  }
+
+  async createWithMembers(
+    command: {
+      name: string;
+      key: string;
+      description?: string;
+      actorUserId: string;
+      leadUserId: string;
+    },
+    manager: EntityManager,
+  ): Promise<Project> {
+    const organizationId = this.tenant.getTenantId();
+    if (
+      !organizationId ||
+      this.tenant.isBypassEnabled() ||
+      command.actorUserId !== this.tenant.getActorId?.() ||
+      manager.connection !== this.sourceRepo.manager.connection ||
+      !manager.queryRunner?.isTransactionActive
+    ) {
+      throw new ForbiddenException(
+        'Trusted project creation transaction is required',
+      );
+    }
+    const users: Array<{ id: string }> = await manager.query(
+      'SELECT id FROM users WHERE id=ANY($1::uuid[]) AND "organizationId"=$2 AND "isActive"=true FOR SHARE',
+      [[...new Set([command.actorUserId, command.leadUserId])], organizationId],
+    );
+    if (
+      users.length !== new Set([command.actorUserId, command.leadUserId]).size
+    )
+      throw new ForbiddenException(
+        'Project owners must be current organization users',
+      );
+    const roles: Array<{ id: string }> = await manager.query(
+      'SELECT id FROM roles WHERE "isSystemRole"=true AND "organizationId" IS NULL AND "legacyEnumValue"=$1',
+      ['ProjectLead'],
+    );
+    if (roles.length !== 1)
+      throw new ForbiddenException(
+        'Canonical project lead role is unavailable',
+      );
+    const id = uuidv4();
+    // INSERT cannot be used to bootstrap authority on an existing project.
+    await manager.query(
+      'INSERT INTO projects (id,name,key,description,"organizationId") VALUES ($1,$2,$3,$4,$5)',
+      [
+        id,
+        command.name,
+        command.key,
+        command.description ?? null,
+        organizationId,
+      ],
+    );
+    await manager.query(
+      'INSERT INTO project_members ("projectId","userId","roleName","roleId") VALUES ($1,$2,$3,$4)',
+      [id, command.leadUserId, 'ProjectLead', roles[0].id],
+    );
+    if (command.actorUserId !== command.leadUserId) {
+      await manager.query(
+        'INSERT INTO project_members ("projectId","userId","roleName","roleId") VALUES ($1,$2,$3,NULL)',
+        [id, command.actorUserId, 'Member'],
+      );
+    }
+    const saved = await this.tenantRepositoryFactory
+      .create(manager.getRepository(Project), 'organizationId')
+      .findOne({ where: { id } });
+    if (!saved) throw new ForbiddenException('Created project is unavailable');
+    return saved;
   }
 
   findById(id: string): Promise<Project | null> {

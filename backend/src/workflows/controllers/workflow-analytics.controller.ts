@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import {
   Controller,
   Get,
@@ -30,6 +31,7 @@ export class WorkflowAnalyticsController {
         data: metrics,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -49,6 +51,7 @@ export class WorkflowAnalyticsController {
         data: metrics,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -70,6 +73,7 @@ export class WorkflowAnalyticsController {
         data: analytics,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -89,6 +93,7 @@ export class WorkflowAnalyticsController {
         data: analytics,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -116,6 +121,7 @@ export class WorkflowAnalyticsController {
         data: executions,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -135,6 +141,7 @@ export class WorkflowAnalyticsController {
         data: alerts,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -162,6 +169,7 @@ export class WorkflowAnalyticsController {
         data: report,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',

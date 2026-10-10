@@ -1,9 +1,10 @@
+import { UnitAuthority } from '../../../test/harness/unit-authorization';
 /* eslint-disable @typescript-eslint/unbound-method, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/require-await */
 // src/releases/services/release-command.service.spec.ts
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ReleaseCommandService } from './release-command.service';
 import { ProjectRole } from '../../membership/enums/project-role.enum';
-import { ReleaseStatus } from '../entities/release.entity';
+import { Release, ReleaseStatus } from '../entities/release.entity';
 import type {
   IReleaseQuery,
   IReleaseNotes,
@@ -50,7 +51,9 @@ describe('ReleaseCommandService', () => {
       getUserRole: jest.fn().mockResolvedValue(ProjectRole.PROJECT_LEAD),
     };
     audit = { log: jest.fn() };
-    notifications = { notifyWatchersOnEvent: jest.fn() };
+    notifications = {
+      notifyWatchersOnEvent: jest.fn().mockResolvedValue(undefined),
+    };
 
     svc = new ReleaseCommandService(
       repo,
@@ -60,10 +63,23 @@ describe('ReleaseCommandService', () => {
       members as never,
       audit as never,
       notifications as never,
+      new UnitAuthority(),
     );
   });
 
   describe('create', () => {
+    it('keeps committed mutation success when optional notification delivery rejects', async () => {
+      notifications.notifyWatchersOnEvent.mockRejectedValueOnce(
+        new Error('synthetic unavailable'),
+      );
+      repo.saveRelease.mockResolvedValue(
+        Object.assign(new Release(), { id: 'r1', name: 'v1.0.0' }),
+      );
+      await expect(
+        svc.create('p1', 'u1', { name: 'v1.0.0' }),
+      ).resolves.toMatchObject({ id: 'r1' });
+      expect(repo.saveRelease).toHaveBeenCalledTimes(1);
+    });
     it('requires ProjectLead', async () => {
       members.getUserRole.mockResolvedValue(ProjectRole.MEMBER);
       await expect(

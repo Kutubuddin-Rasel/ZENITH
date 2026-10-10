@@ -16,6 +16,7 @@
     "<rootDir>/test/e2e/oauth-flow.e2e.spec.ts",
     "<rootDir>/test/e2e/credential-invalidation.e2e.spec.ts",
     "<rootDir>/test/e2e/admission-controls.e2e.spec.ts",
-    "<rootDir>/test/e2e/tenant-context.e2e.spec.ts"
+    "<rootDir>/test/e2e/tenant-context.e2e.spec.ts",
+    "<rootDir>/test/e2e/target-authorization.e2e.spec.ts"
   ]
 }

@@ -1,3 +1,4 @@
+import { UnitAuthority } from '../../../test/harness/unit-authorization';
 /* eslint-disable @typescript-eslint/unbound-method */
 import { SessionLifecycleService } from './session-lifecycle.service';
 import type { Session } from '../entities/session.entity';
@@ -39,7 +40,12 @@ describe('SessionLifecycleService — bug #1 (exceptCurrent)', () => {
     auditor = {
       sessionTerminated: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<ISessionAuditor>;
-    service = new SessionLifecycleService(store, security, auditor);
+    service = new SessionLifecycleService(
+      store,
+      security,
+      auditor,
+      new UnitAuthority(),
+    );
   });
 
   it('forwards exceptSessionId to the store so the current session is excluded', async () => {

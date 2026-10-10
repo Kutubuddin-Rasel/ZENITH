@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -41,6 +42,7 @@ export class WorkflowTemplateService {
     @InjectRepository(Workflow)
     workflowRepo: Repository<Workflow>,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.workflowRepo = tenantRepositoryFactory.create(
       workflowRepo,
@@ -59,18 +61,31 @@ export class WorkflowTemplateService {
       description?: string;
       category: string;
       templateDefinition: WorkflowTemplateDefinition;
-      metadata?: any;
+      metadata?: WorkflowTemplate['metadata'];
       isPublic?: boolean;
       tags?: string[];
       icon?: string;
       color?: string;
       instructions?: string;
-      requirements?: any;
+      requirements?: WorkflowTemplate['requirements'];
     },
   ): Promise<WorkflowTemplate> {
+    const actor = await this.authorization.currentActor(userId);
+
     const template = this.templateRepo.create({
-      createdBy: userId,
-      ...templateData,
+      name: templateData.name,
+      description: templateData.description,
+      category: templateData.category,
+      templateDefinition: templateData.templateDefinition,
+      metadata: templateData.metadata,
+      isPublic: templateData.isPublic,
+      tags: templateData.tags,
+      icon: templateData.icon,
+      color: templateData.color,
+      instructions: templateData.instructions,
+      requirements: templateData.requirements,
+      createdBy: actor.id,
+      organizationId: actor.organizationId,
       status: WorkflowTemplateStatus.DRAFT,
     });
 
@@ -85,15 +100,17 @@ export class WorkflowTemplateService {
       description: string;
       category: string;
       templateDefinition: WorkflowTemplateDefinition;
-      metadata: any;
+      metadata: WorkflowTemplate['metadata'];
       isPublic: boolean;
       tags: string[];
       icon: string;
       color: string;
       instructions: string;
-      requirements: any;
+      requirements: WorkflowTemplate['requirements'];
     }>,
   ): Promise<WorkflowTemplate> {
+    await this.authorization.authorizeTemplate(templateId, true, userId);
+
     const template = await this.templateRepo.findOne({
       where: { id: templateId, createdBy: userId },
     });
@@ -102,7 +119,22 @@ export class WorkflowTemplateService {
       throw new NotFoundException('Template not found');
     }
 
-    Object.assign(template, updates);
+    for (const key of [
+      'name',
+      'description',
+      'category',
+      'templateDefinition',
+      'metadata',
+      'isPublic',
+      'tags',
+      'icon',
+      'color',
+      'instructions',
+      'requirements',
+    ] as const) {
+      if (updates[key] !== undefined)
+        Object.assign(template, { [key]: updates[key] });
+    }
     return this.templateRepo.save(template);
   }
 
@@ -110,6 +142,8 @@ export class WorkflowTemplateService {
     templateId: string,
     userId: string,
   ): Promise<WorkflowTemplate> {
+    await this.authorization.authorizeTemplate(templateId, true, userId);
+
     const template = await this.templateRepo.findOne({
       where: { id: templateId, createdBy: userId },
     });
@@ -126,6 +160,8 @@ export class WorkflowTemplateService {
     templateId: string,
     userId: string,
   ): Promise<WorkflowTemplate> {
+    await this.authorization.authorizeTemplate(templateId, true, userId);
+
     const template = await this.templateRepo.findOne({
       where: { id: templateId, createdBy: userId },
     });
@@ -143,7 +179,13 @@ export class WorkflowTemplateService {
     limit: number = 20,
     offset: number = 0,
   ): Promise<{ templates: WorkflowTemplate[]; total: number }> {
-    const query = this.templateRepo.createQueryBuilder('template');
+    const actor = await this.authorization.currentActor();
+
+    const query = this.templateRepo
+      .createQueryBuilder('template')
+      .where('(template.createdBy = :actorId OR template.isPublic = true)', {
+        actorId: actor.id,
+      });
 
     if (filters.category) {
       query.andWhere('template.category = :category', {
@@ -198,6 +240,8 @@ export class WorkflowTemplateService {
   }
 
   async getTemplateById(templateId: string): Promise<WorkflowTemplate> {
+    await this.authorization.authorizeTemplate(templateId, false);
+
     const template = await this.templateRepo.findOne({
       where: { id: templateId },
     });
@@ -210,10 +254,15 @@ export class WorkflowTemplateService {
   }
 
   async getTemplateCategories(): Promise<string[]> {
+    const actor = await this.authorization.currentActor();
+
     const result = await this.templateRepo
       .createQueryBuilder('template')
       .select('DISTINCT template.category', 'category')
-      .where('template.status = :status', {
+      .where('(template.createdBy = :actorId OR template.isPublic = true)', {
+        actorId: actor.id,
+      })
+      .andWhere('template.status = :status', {
         status: WorkflowTemplateStatus.PUBLISHED,
       })
       .getRawMany();
@@ -222,6 +271,8 @@ export class WorkflowTemplateService {
   }
 
   async getPopularTemplates(limit: number = 10): Promise<WorkflowTemplate[]> {
+    await this.authorization.currentActor();
+
     return this.templateRepo.find({
       where: {
         status: WorkflowTemplateStatus.PUBLISHED,
@@ -236,6 +287,8 @@ export class WorkflowTemplateService {
   }
 
   async getFeaturedTemplates(limit: number): Promise<WorkflowTemplate[]> {
+    await this.authorization.currentActor();
+
     return this.templateRepo.find({
       where: {
         status: WorkflowTemplateStatus.PUBLISHED,
@@ -255,6 +308,13 @@ export class WorkflowTemplateService {
     userId: string,
     customizations?: Record<string, unknown>,
   ): Promise<Workflow> {
+    await this.authorization.authorizeTemplate(templateId, false, userId);
+    const { actor } = await this.authorization.authorize(
+      'projects:update',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     const template = await this.getTemplateById(templateId);
 
     if (template.status !== WorkflowTemplateStatus.PUBLISHED) {
@@ -270,7 +330,8 @@ export class WorkflowTemplateService {
     // Create workflow from template
     const workflowData = {
       projectId,
-      createdBy: userId,
+      createdBy: actor.id,
+      organizationId: actor.organizationId,
       name: template.name,
       description: template.description,
       definition: workflowDefinition as WorkflowDefinition,
@@ -367,6 +428,8 @@ export class WorkflowTemplateService {
       comment: string;
     },
   ): Promise<WorkflowTemplate> {
+    await this.authorization.authorizeTemplate(templateId, false, userId);
+
     const template = await this.getTemplateById(templateId);
 
     const review = {
@@ -393,6 +456,8 @@ export class WorkflowTemplateService {
   }
 
   async getTemplateUsageStats(templateId: string): Promise<TemplateUsageStats> {
+    await this.authorization.authorizeTemplate(templateId, false);
+
     const template = await this.getTemplateById(templateId);
 
     return {
@@ -607,6 +672,8 @@ export class WorkflowTemplateService {
   }
 
   async deleteTemplate(templateId: string, userId: string): Promise<void> {
+    await this.authorization.authorizeTemplate(templateId, true, userId);
+
     const template = await this.templateRepo.findOne({
       where: { id: templateId, createdBy: userId },
     });
@@ -623,6 +690,8 @@ export class WorkflowTemplateService {
     userId: string,
     newName: string,
   ): Promise<WorkflowTemplate> {
+    await this.authorization.authorizeTemplate(templateId, false, userId);
+
     const originalTemplate = await this.getTemplateById(templateId);
 
     const duplicatedTemplate = this.templateRepo.create({

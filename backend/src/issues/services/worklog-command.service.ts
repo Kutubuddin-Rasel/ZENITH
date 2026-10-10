@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   ForbiddenException,
   Inject,
@@ -34,6 +35,7 @@ export class WorklogCommandService implements IWorkLogCommand {
     private readonly issueRepo: IssueRepository,
     @Inject(PROJECT_MEMBER_QUERY_TOKEN)
     private readonly membersService: IProjectMemberQuery,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async addWorkLog(
@@ -45,6 +47,15 @@ export class WorklogCommandService implements IWorkLogCommand {
     billable?: boolean,
     hourlyRate?: number,
   ): Promise<WorkLog> {
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     // Preserve prior `findOneByOrFail` semantics (throws when absent).
     const issue = await this.issueRepo.findOne({
       where: { id: issueId, projectId },
@@ -73,6 +84,16 @@ export class WorklogCommandService implements IWorkLogCommand {
     workLogId: string,
     userId: string,
   ): Promise<WorkLogMutationAck> {
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+        { kind: 'worklog', id: workLogId },
+      ],
+      userId,
+    );
+
     const workLog = await this.workLogRepo.findOne({
       where: { id: workLogId, projectId, issueId },
     });
@@ -94,6 +115,16 @@ export class WorklogCommandService implements IWorkLogCommand {
     minutesSpent?: number,
     note?: string,
   ): Promise<WorkLog> {
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+        { kind: 'worklog', id: workLogId },
+      ],
+      userId,
+    );
+
     const workLog = await this.workLogRepo.findOne({
       where: { id: workLogId, projectId, issueId },
     });

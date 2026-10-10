@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
 /* eslint-disable @typescript-eslint/unbound-method --
  * jest mock-method references are intentional. */
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
@@ -91,6 +92,7 @@ describe('BoardOrderingService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         BoardOrderingService,
         BoardAuthzService,
         { provide: BoardRepository, useValue: boardRepo },

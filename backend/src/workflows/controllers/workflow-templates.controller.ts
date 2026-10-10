@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import {
   Controller,
   Get,
@@ -27,7 +28,7 @@ export class WorkflowTemplatesController {
   @Post()
   @RequirePermission('projects:edit')
   async createTemplate(
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
     @Body()
     body: {
       name: string;
@@ -45,7 +46,7 @@ export class WorkflowTemplatesController {
   ) {
     try {
       const template = await this.workflowTemplateService.createTemplate(
-        req.user.id,
+        req.user.userId,
         body,
       );
 
@@ -54,6 +55,7 @@ export class WorkflowTemplatesController {
         data: template,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -97,6 +99,7 @@ export class WorkflowTemplatesController {
         total: result.total,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -115,6 +118,7 @@ export class WorkflowTemplatesController {
         data: templates,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -135,6 +139,7 @@ export class WorkflowTemplatesController {
         data: templates,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -155,6 +160,7 @@ export class WorkflowTemplatesController {
         data: templates,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -174,6 +180,7 @@ export class WorkflowTemplatesController {
         data: categories,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -192,6 +199,7 @@ export class WorkflowTemplatesController {
         data: template,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -203,7 +211,7 @@ export class WorkflowTemplatesController {
   @RequirePermission('projects:edit')
   async updateTemplate(
     @Param('id') id: string,
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
     @Body()
     body: {
       name?: string;
@@ -222,7 +230,7 @@ export class WorkflowTemplatesController {
     try {
       const template = await this.workflowTemplateService.updateTemplate(
         id,
-        req.user.id,
+        req.user.userId,
         body,
       );
 
@@ -231,6 +239,7 @@ export class WorkflowTemplatesController {
         data: template,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -242,12 +251,12 @@ export class WorkflowTemplatesController {
   @RequirePermission('projects:edit')
   async publishTemplate(
     @Param('id') id: string,
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
   ) {
     try {
       const template = await this.workflowTemplateService.publishTemplate(
         id,
-        req.user.id,
+        req.user.userId,
       );
 
       return {
@@ -255,6 +264,7 @@ export class WorkflowTemplatesController {
         data: template,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -266,12 +276,12 @@ export class WorkflowTemplatesController {
   @RequirePermission('projects:edit')
   async archiveTemplate(
     @Param('id') id: string,
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
   ) {
     try {
       const template = await this.workflowTemplateService.archiveTemplate(
         id,
-        req.user.id,
+        req.user.userId,
       );
 
       return {
@@ -279,6 +289,7 @@ export class WorkflowTemplatesController {
         data: template,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -290,16 +301,17 @@ export class WorkflowTemplatesController {
   @RequirePermission('projects:edit')
   async deleteTemplate(
     @Param('id') id: string,
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
   ) {
     try {
-      await this.workflowTemplateService.deleteTemplate(id, req.user.id);
+      await this.workflowTemplateService.deleteTemplate(id, req.user.userId);
 
       return {
         success: true,
         message: 'Template deleted successfully',
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -311,13 +323,13 @@ export class WorkflowTemplatesController {
   @RequirePermission('projects:edit')
   async duplicateTemplate(
     @Param('id') id: string,
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
     @Body() body: { newName: string },
   ) {
     try {
       const template = await this.workflowTemplateService.duplicateTemplate(
         id,
-        req.user.id,
+        req.user.userId,
         body.newName,
       );
 
@@ -326,6 +338,7 @@ export class WorkflowTemplatesController {
         data: template,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -337,7 +350,7 @@ export class WorkflowTemplatesController {
   @RequirePermission('projects:edit')
   async createWorkflowFromTemplate(
     @Param('id') id: string,
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
     @Body()
     body: {
       projectId: string;
@@ -349,7 +362,7 @@ export class WorkflowTemplatesController {
         await this.workflowTemplateService.createWorkflowFromTemplate(
           id,
           body.projectId,
-          req.user.id,
+          req.user.userId,
           body.customizations,
         );
 
@@ -358,6 +371,7 @@ export class WorkflowTemplatesController {
         data: workflow,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -369,7 +383,7 @@ export class WorkflowTemplatesController {
   @RequirePermission('projects:view')
   async addTemplateReview(
     @Param('id') id: string,
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
     @Body()
     body: {
       rating: number;
@@ -379,7 +393,7 @@ export class WorkflowTemplatesController {
     try {
       const template = await this.workflowTemplateService.addTemplateReview(
         id,
-        req.user.id,
+        req.user.userId,
         body,
       );
 
@@ -388,6 +402,7 @@ export class WorkflowTemplatesController {
         data: template,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -407,6 +422,7 @@ export class WorkflowTemplatesController {
         data: analytics,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',

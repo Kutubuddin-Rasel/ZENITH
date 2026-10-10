@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../test/harness/unit-authorization';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -86,6 +87,7 @@ describe('SprintMembershipService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         SprintMembershipService,
         { provide: AbstractSprintRepository, useValue: sprintRepo },
         { provide: DataSource, useValue: dataSource },

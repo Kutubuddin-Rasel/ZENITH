@@ -6,6 +6,11 @@ import { WorkflowTransition } from '../entities/workflow-transition.entity';
 import { WorkflowStatusesService } from './workflow-statuses.service';
 import { NotFoundException } from '@nestjs/common';
 import { Issue } from '../../issues/entities/issue.entity';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
+import {
+  UnitAuthority,
+  unitAuthorityProvider,
+} from '../../../test/harness/unit-authorization';
 
 const createRepo = () => ({
   find: jest.fn(),
@@ -26,6 +31,7 @@ describe('WorkflowTransitionsService', () => {
   let service: WorkflowTransitionsService;
   let repo: ReturnType<typeof createRepo>;
   let statusesService: ReturnType<typeof createStatusesService>;
+  let authority: UnitAuthority;
 
   const mockTransition = {
     id: 'trans-123',
@@ -53,6 +59,7 @@ describe('WorkflowTransitionsService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         {
           provide: TenantRepositoryFactory,
           useValue: { create: (repository: unknown) => repository },
@@ -71,6 +78,12 @@ describe('WorkflowTransitionsService', () => {
     );
     repo = mockRepo;
     statusesService = mockStatusesService;
+    authority = module.get(TargetAuthorizationService);
+    authority.authorize.mockResolvedValue({
+      projectId: 'p1',
+      actor: { id: 'unit-actor', organizationId: 'org-1', isSuperAdmin: false },
+      membership: { roleId: 'unit-role', roleName: 'Developer' },
+    });
   });
 
   it('should be defined', () => {
@@ -137,6 +150,15 @@ describe('WorkflowTransitionsService', () => {
     });
 
     it('should deny if role mismatch', async () => {
+      authority.authorize.mockResolvedValue({
+        projectId: 'p1',
+        actor: {
+          id: 'unit-actor',
+          organizationId: 'org-1',
+          isSuperAdmin: false,
+        },
+        membership: { roleId: 'unit-role', roleName: 'Guest' },
+      });
       statusesService.findByProjectAndName.mockResolvedValue({ id: 's2' });
       repo.find.mockResolvedValue([mockTransition]);
 
@@ -244,6 +266,15 @@ describe('WorkflowTransitionsService', () => {
     });
 
     it('should filter out restricted transitions', async () => {
+      authority.authorize.mockResolvedValue({
+        projectId: 'p1',
+        actor: {
+          id: 'unit-actor',
+          organizationId: 'org-1',
+          isSuperAdmin: false,
+        },
+        membership: { roleId: 'unit-role', roleName: 'Guest' },
+      });
       statusesService.findByProjectAndName.mockResolvedValue({ id: 's1' });
       repo.find.mockResolvedValue([mockTransition]); // requires Developer
 

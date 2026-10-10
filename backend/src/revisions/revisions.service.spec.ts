@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../test/harness/unit-authorization';
 import { TenantRepositoryFactory } from '../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -28,6 +29,7 @@ describe('RevisionsService', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         {
           provide: TenantRepositoryFactory,
           useValue: { create: (repository: unknown) => repository },

@@ -1,4 +1,4 @@
-import { FindManyOptions } from 'typeorm';
+import { FindManyOptions, EntityManager } from 'typeorm';
 
 import { Project } from '../../projects/entities/project.entity';
 import {
@@ -20,6 +20,17 @@ export abstract class ProjectRepository
   extends BaseRepository<Project>
   implements IProjectReader, IProjectWriter
 {
+  /** Always inserts a fresh server-ID project and its initial memberships atomically. */
+  abstract createWithMembers(
+    command: {
+      name: string;
+      key: string;
+      description?: string;
+      actorUserId: string;
+      leadUserId: string;
+    },
+    manager: EntityManager,
+  ): Promise<Project>;
   /** Look up a project by its unique `key` (Project entity column). */
   abstract findByKey(key: string): Promise<Project | null>;
 

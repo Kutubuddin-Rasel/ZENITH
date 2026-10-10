@@ -1,5 +1,11 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  NotImplementedException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
@@ -20,6 +26,7 @@ export class AutomationRulesService {
     @InjectRepository(AutomationRule)
     ruleRepo: Repository<AutomationRule>,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.ruleRepo = tenantRepositoryFactory.create(ruleRepo, 'organizationId');
   }
@@ -38,10 +45,24 @@ export class AutomationRulesService {
       category?: string;
     },
   ): Promise<AutomationRule> {
+    const { actor } = await this.authorization.authorize(
+      'projects:update',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     const rule = this.ruleRepo.create({
       projectId,
-      createdBy: userId,
-      ...ruleData,
+      createdBy: actor.id,
+      organizationId: actor.organizationId,
+      name: ruleData.name,
+      description: ruleData.description,
+      triggerType: ruleData.triggerType,
+      triggerConfig: ruleData.triggerConfig,
+      conditions: ruleData.conditions,
+      actions: ruleData.actions,
+      tags: ruleData.tags,
+      category: ruleData.category,
       status: AutomationRuleStatus.ACTIVE,
     });
 
@@ -62,6 +83,12 @@ export class AutomationRulesService {
       category: string;
     }>,
   ): Promise<AutomationRule> {
+    await this.authorization.authorize(
+      'projects:update',
+      [{ kind: 'rule', id: ruleId }],
+      userId,
+    );
+
     const rule = await this.ruleRepo.findOne({
       where: { id: ruleId, createdBy: userId },
     });
@@ -70,7 +97,19 @@ export class AutomationRulesService {
       throw new NotFoundException('Rule not found');
     }
 
-    Object.assign(rule, updates);
+    for (const key of [
+      'name',
+      'description',
+      'triggerConfig',
+      'conditions',
+      'actions',
+      'isActive',
+      'tags',
+      'category',
+    ] as const) {
+      if (updates[key] !== undefined)
+        Object.assign(rule, { [key]: updates[key] });
+    }
     return this.ruleRepo.save(rule);
   }
 
@@ -83,6 +122,10 @@ export class AutomationRulesService {
       search?: string;
     },
   ): Promise<AutomationRule[]> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
+
     const query = this.ruleRepo
       .createQueryBuilder('rule')
       .where('rule.projectId = :projectId', { projectId });
@@ -118,6 +161,10 @@ export class AutomationRulesService {
   }
 
   async getRuleById(ruleId: string): Promise<AutomationRule> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'rule', id: ruleId },
+    ]);
+
     const rule = await this.ruleRepo.findOne({
       where: { id: ruleId },
     });
@@ -130,6 +177,12 @@ export class AutomationRulesService {
   }
 
   async deleteRule(ruleId: string, userId: string): Promise<void> {
+    await this.authorization.authorize(
+      'projects:update',
+      [{ kind: 'rule', id: ruleId }],
+      userId,
+    );
+
     const rule = await this.ruleRepo.findOne({
       where: { id: ruleId, createdBy: userId },
     });
@@ -142,6 +195,12 @@ export class AutomationRulesService {
   }
 
   async toggleRule(ruleId: string, userId: string): Promise<AutomationRule> {
+    await this.authorization.authorize(
+      'projects:update',
+      [{ kind: 'rule', id: ruleId }],
+      userId,
+    );
+
     const rule = await this.ruleRepo.findOne({
       where: { id: ruleId, createdBy: userId },
     });
@@ -158,6 +217,12 @@ export class AutomationRulesService {
     ruleId: string,
     context: Record<string, unknown>,
   ): Promise<{ success: boolean; result?: any; error?: string }> {
+    await this.authorization.authorizeActionContext(
+      'projects:update',
+      { kind: 'rule', id: ruleId },
+      context,
+    );
+
     const rule = await this.getRuleById(ruleId);
 
     if (!rule.isActive) {
@@ -179,6 +244,10 @@ export class AutomationRulesService {
       }
 
       // Execute actions
+      if (rule.actions.some((action) => action.type !== 'delay'))
+        throw new NotImplementedException(
+          'AUTOMATION_ACTION_UNAVAILABLE: D-05/D-06 action execution is not approved',
+        );
       const result = await this.executeActions(rule.actions, context);
 
       // Update rule statistics
@@ -186,6 +255,7 @@ export class AutomationRulesService {
 
       return { success: true, result };
     } catch (error: unknown) {
+      if (error instanceof NotImplementedException) throw error;
       const errorMessage =
         error instanceof Error ? error.message : 'Unknown error';
       const errorStack = error instanceof Error ? error.stack : undefined;
@@ -569,9 +639,20 @@ export class AutomationRulesService {
     ruleId: string,
     testContext: Record<string, unknown>,
   ): Promise<{ success: boolean; result?: any; error?: string }> {
+    await this.authorization.authorizeActionContext(
+      'projects:update',
+      { kind: 'rule', id: ruleId },
+      testContext,
+    );
+
     // Verify rule exists
     await this.getRuleById(ruleId);
 
+    const currentRule = await this.getRuleById(ruleId);
+    if (currentRule.actions.some((action) => action.type !== 'delay'))
+      throw new NotImplementedException(
+        'AUTOMATION_ACTION_UNAVAILABLE: D-05/D-06 action execution is not approved',
+      );
     // Temporarily set rule to testing status
     await this.ruleRepo.update(ruleId, {
       status: AutomationRuleStatus.TESTING,
@@ -605,6 +686,10 @@ export class AutomationRulesService {
     lastExecutedAt: Date;
     errorRate: number;
   }> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'rule', id: ruleId },
+    ]);
+
     const rule = await this.getRuleById(ruleId);
 
     return {

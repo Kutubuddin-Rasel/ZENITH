@@ -1,8 +1,10 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 // src/releases/services/release-command.service.ts
 import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
@@ -45,6 +47,7 @@ import type { UnassignIssueDto } from '../dto/unassign-issue.dto';
  */
 @Injectable()
 export class ReleaseCommandService implements IReleaseCommand {
+  private readonly logger = new Logger(ReleaseCommandService.name);
   constructor(
     @Inject(RELEASE_REPOSITORY_TOKEN)
     private readonly repo: IReleaseRepository,
@@ -55,6 +58,7 @@ export class ReleaseCommandService implements IReleaseCommand {
     private readonly membersService: IProjectMemberQuery,
     private readonly audit: AuditPort,
     private readonly notifications: ReleaseNotificationPort,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   /** Assert the caller is the project's lead (write authority). */
@@ -74,13 +78,24 @@ export class ReleaseCommandService implements IReleaseCommand {
     userId: string,
     dto: CreateReleaseDto,
   ): Promise<Release> {
+    await this.authorization.authorize(
+      'releases:create',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     await this.assertLead(
       projectId,
       userId,
       'Only ProjectLead can create releases',
     );
     const saved = await this.repo.saveRelease(
-      this.repo.createRelease({ projectId, ...dto }),
+      this.repo.createRelease({
+        projectId,
+        name: dto.name,
+        releaseDate: dto.releaseDate,
+        description: dto.description,
+      }),
     );
 
     void this.audit.log({
@@ -97,12 +112,16 @@ export class ReleaseCommandService implements IReleaseCommand {
         status: saved.status,
       },
     });
-    void this.notifications.notifyWatchersOnEvent(
-      projectId,
-      null,
-      `created release ${saved.name}`,
-      userId,
-    );
+    void this.notifications
+      .notifyWatchersOnEvent(
+        projectId,
+        null,
+        `created release ${saved.name}`,
+        userId,
+      )
+      .catch(() =>
+        this.logger.warn('Post-commit release notification unavailable'),
+      );
     return saved;
   }
 
@@ -112,6 +131,15 @@ export class ReleaseCommandService implements IReleaseCommand {
     userId: string,
     dto: UpdateReleaseDto,
   ): Promise<Release> {
+    await this.authorization.authorize(
+      'releases:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'release', id: releaseId },
+      ],
+      userId,
+    );
+
     const rel = await this.query.findOne(projectId, releaseId, userId);
     await this.assertLead(
       projectId,
@@ -127,7 +155,15 @@ export class ReleaseCommandService implements IReleaseCommand {
       dto.isReleased = true;
     }
 
-    Object.assign(rel, dto);
+    for (const key of [
+      'name',
+      'releaseDate',
+      'description',
+      'status',
+      'isReleased',
+    ] as const) {
+      if (dto[key] !== undefined) Object.assign(rel, { [key]: dto[key] });
+    }
     const saved = await this.repo.saveRelease(rel);
 
     void this.audit.log({
@@ -152,12 +188,16 @@ export class ReleaseCommandService implements IReleaseCommand {
     });
 
     if (!wasReleased && saved.status === ReleaseStatus.RELEASED) {
-      void this.notifications.notifyWatchersOnEvent(
-        projectId,
-        null,
-        `released ${saved.name}`,
-        userId,
-      );
+      void this.notifications
+        .notifyWatchersOnEvent(
+          projectId,
+          null,
+          `released ${saved.name}`,
+          userId,
+        )
+        .catch(() =>
+          this.logger.warn('Post-commit release notification unavailable'),
+        );
     }
     return saved;
   }
@@ -167,6 +207,15 @@ export class ReleaseCommandService implements IReleaseCommand {
     releaseId: string,
     userId: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'releases:delete',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'release', id: releaseId },
+      ],
+      userId,
+    );
+
     const rel = await this.query.findOne(projectId, releaseId, userId);
     await this.assertLead(
       projectId,
@@ -193,12 +242,16 @@ export class ReleaseCommandService implements IReleaseCommand {
         severity: 'HIGH',
       },
     });
-    void this.notifications.notifyWatchersOnEvent(
-      projectId,
-      null,
-      `deleted release ${releaseName}`,
-      userId,
-    );
+    void this.notifications
+      .notifyWatchersOnEvent(
+        projectId,
+        null,
+        `deleted release ${releaseName}`,
+        userId,
+      )
+      .catch(() =>
+        this.logger.warn('Post-commit release notification unavailable'),
+      );
   }
 
   async archive(
@@ -217,6 +270,16 @@ export class ReleaseCommandService implements IReleaseCommand {
     userId: string,
     dto: AssignIssueDto,
   ): Promise<IssueRelease> {
+    await this.authorization.authorize(
+      'releases:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'release', id: releaseId },
+        { kind: 'issue', id: dto.issueId },
+      ],
+      userId,
+    );
+
     await this.query.findOne(projectId, releaseId, userId);
     await this.issuesService.findOne(projectId, dto.issueId, userId);
 
@@ -226,12 +289,16 @@ export class ReleaseCommandService implements IReleaseCommand {
     const saved = await this.repo.saveLink(
       this.repo.createLink(releaseId, dto.issueId),
     );
-    void this.notifications.notifyWatchersOnEvent(
-      projectId,
-      dto.issueId,
-      'assigned issue to release',
-      userId,
-    );
+    void this.notifications
+      .notifyWatchersOnEvent(
+        projectId,
+        dto.issueId,
+        'assigned issue to release',
+        userId,
+      )
+      .catch(() =>
+        this.logger.warn('Post-commit release notification unavailable'),
+      );
     return saved;
   }
 
@@ -241,17 +308,31 @@ export class ReleaseCommandService implements IReleaseCommand {
     userId: string,
     dto: UnassignIssueDto,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'releases:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'release', id: releaseId },
+        { kind: 'issue', id: dto.issueId },
+      ],
+      userId,
+    );
+
     await this.query.findOne(projectId, releaseId, userId);
     const link = await this.repo.findLink(releaseId, dto.issueId);
     if (!link) throw new NotFoundException('Issue not assigned to release');
     await this.repo.removeLink(link);
 
-    void this.notifications.notifyWatchersOnEvent(
-      projectId,
-      dto.issueId,
-      'unassigned issue from release',
-      userId,
-    );
+    void this.notifications
+      .notifyWatchersOnEvent(
+        projectId,
+        dto.issueId,
+        'unassigned issue from release',
+        userId,
+      )
+      .catch(() =>
+        this.logger.warn('Post-commit release notification unavailable'),
+      );
   }
 
   async addAttachment(
@@ -260,6 +341,15 @@ export class ReleaseCommandService implements IReleaseCommand {
     userId: string,
     file: ReleaseAttachmentFile,
   ): Promise<ReleaseAttachment> {
+    await this.authorization.authorize(
+      'releases:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'release', id: releaseId },
+      ],
+      userId,
+    );
+
     await this.query.findOne(projectId, releaseId, userId);
     return this.repo.saveAttachment(
       this.repo.createAttachment({
@@ -279,6 +369,16 @@ export class ReleaseCommandService implements IReleaseCommand {
     attachmentId: string,
     userId: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'releases:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'release', id: releaseId },
+        { kind: 'release-attachment', id: attachmentId },
+      ],
+      userId,
+    );
+
     await this.query.findOne(projectId, releaseId, userId);
     const attachment = await this.repo.findAttachment(releaseId, attachmentId);
     if (!attachment) throw new NotFoundException('Attachment not found');
@@ -291,6 +391,15 @@ export class ReleaseCommandService implements IReleaseCommand {
     userId: string,
     gitInfo: ReleaseGitInfo,
   ): Promise<Release> {
+    await this.authorization.authorize(
+      'releases:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'release', id: releaseId },
+      ],
+      userId,
+    );
+
     const rel = await this.query.findOne(projectId, releaseId, userId);
     await this.assertLead(
       projectId,
@@ -298,15 +407,28 @@ export class ReleaseCommandService implements IReleaseCommand {
       'Only ProjectLead can link releases to Git',
     );
 
-    Object.assign(rel, gitInfo);
+    for (const key of [
+      'gitTagName',
+      'gitBranch',
+      'commitSha',
+      'gitProvider',
+      'gitRepoUrl',
+    ] as const) {
+      if (gitInfo[key] !== undefined)
+        Object.assign(rel, { [key]: gitInfo[key] });
+    }
     const saved = await this.repo.saveRelease(rel);
 
-    void this.notifications.notifyWatchersOnEvent(
-      projectId,
-      null,
-      `linked ${saved.name} to Git tag ${gitInfo.gitTagName || 'N/A'}`,
-      userId,
-    );
+    void this.notifications
+      .notifyWatchersOnEvent(
+        projectId,
+        null,
+        `linked ${saved.name} to Git tag ${gitInfo.gitTagName || 'N/A'}`,
+        userId,
+      )
+      .catch(() =>
+        this.logger.warn('Post-commit release notification unavailable'),
+      );
     return saved;
   }
 
@@ -315,6 +437,15 @@ export class ReleaseCommandService implements IReleaseCommand {
     releaseId: string,
     userId: string,
   ): Promise<Release> {
+    await this.authorization.authorize(
+      'releases:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'release', id: releaseId },
+      ],
+      userId,
+    );
+
     const { notes } = await this.notes.generateReleaseNotes(
       projectId,
       releaseId,
@@ -329,6 +460,15 @@ export class ReleaseCommandService implements IReleaseCommand {
     userId: string,
     newVersionName?: string,
   ): Promise<Release> {
+    await this.authorization.authorize(
+      'releases:create',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'release', id: targetReleaseId },
+      ],
+      userId,
+    );
+
     const targetRelease = await this.query.findOne(
       projectId,
       targetReleaseId,
@@ -389,12 +529,16 @@ export class ReleaseCommandService implements IReleaseCommand {
         severity: 'CRITICAL',
       },
     });
-    void this.notifications.notifyWatchersOnEvent(
-      projectId,
-      null,
-      `created rollback release ${saved.name} from ${targetRelease.name}`,
-      userId,
-    );
+    void this.notifications
+      .notifyWatchersOnEvent(
+        projectId,
+        null,
+        `created rollback release ${saved.name} from ${targetRelease.name}`,
+        userId,
+      )
+      .catch(() =>
+        this.logger.warn('Post-commit release notification unavailable'),
+      );
     return saved;
   }
 }

@@ -33,12 +33,11 @@ export class PermissionPolicyService implements IPermissionPolicyService {
 
   async resolveRolePermissions(roleId: string): Promise<readonly string[]> {
     const cached = await this.cache.get(roleId);
-    if (cached) {
-      return cached;
-    }
-
     const resolved = await this.hierarchy.resolveInheritedPermissions(roleId);
-    await this.cache.set(roleId, resolved);
+    // A warm snapshot is never authority after a committed grant change.
+    if (!cached || JSON.stringify(cached) !== JSON.stringify(resolved)) {
+      await this.cache.set(roleId, resolved);
+    }
     return resolved;
   }
 

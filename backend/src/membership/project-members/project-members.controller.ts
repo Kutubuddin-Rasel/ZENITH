@@ -117,7 +117,7 @@ export class ProjectMembersController {
     return { message: 'Member removed' };
   }
 
-  @RequirePermission('members:add')
+  @RequirePermission('members:update')
   @RequireCsrf()
   @Patch(':userId')
   async updateRole(

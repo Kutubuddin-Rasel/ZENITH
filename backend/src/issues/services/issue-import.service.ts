@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   BadRequestException,
   ForbiddenException,
@@ -45,6 +46,7 @@ export class IssueImportService implements IIssueImport {
     @Inject(CACHE_COUNTER_TOKEN) private readonly cacheCounter: ICacheCounter,
     private readonly userLookup: UserLookupPort,
     private readonly auditPort: AuditPort,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async importIssues(
@@ -53,6 +55,12 @@ export class IssueImportService implements IIssueImport {
     userId: string,
     organizationId?: string,
   ): Promise<IssueImportResult> {
+    await this.authorization.authorize(
+      'issues:create',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     if (organizationId) {
       const project = await this.projects.findOne({
         where: { id: projectId, organizationId },

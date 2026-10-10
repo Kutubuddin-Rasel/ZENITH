@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { BacklogQueryService } from '../backlog-query.service';
@@ -31,6 +32,7 @@ describe('BacklogQueryService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         BacklogQueryService,
         { provide: PROJECT_MEMBER_QUERY_TOKEN, useValue: mockMembers },
         { provide: BacklogReadRepository, useValue: mockReads },

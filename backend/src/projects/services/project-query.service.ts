@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   Inject,
   Injectable,
@@ -73,6 +74,7 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
     private readonly tenantRepoFactory: TenantRepositoryFactory,
     @Inject(TENANT_CONTEXT_READER_TOKEN)
     private readonly tenantContext: ITenantContextReader,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     void this.cacheStore;
   }
@@ -91,6 +93,10 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
   // ---------------------------------------------------------------------------
 
   async findById(projectId: string): Promise<ProjectSummary> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
+
     const cached = (await this.entityCache.getCachedProject(
       projectId,
     )) as SerializedProject | null;
@@ -128,21 +134,20 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
       ? await this.tenantProjectRepo.findOne({ where: { key } })
       : await this.projects.findByKey(key);
 
+    if (project)
+      await this.authorization.authorize('projects:view', [
+        { kind: 'project', id: project.id },
+      ]);
     return project ? this.entityToSummary(project) : null;
   }
 
   async findForUser(
     userId: string,
-    isSuperAdmin: boolean,
+    _isSuperAdmin: boolean,
   ): Promise<readonly ProjectWithMembership[]> {
-    const organizationId = this.tenantContext.getTenantId();
+    await this.authorization.currentActor(userId);
 
-    if (isSuperAdmin && organizationId && this.tenantProjectRepo) {
-      const projects = await this.tenantProjectRepo.find({
-        where: { isArchived: false },
-      });
-      return projects.map((p) => this.entityToMembership(p, null));
-    }
+    const organizationId = this.tenantContext.getTenantId();
 
     if (!organizationId) {
       return [];

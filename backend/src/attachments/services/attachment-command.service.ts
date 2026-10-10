@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 // src/attachments/services/attachment-command.service.ts
 //
 // Attachment Command Service — CQRS Write Side (IAttachmentCommand)
@@ -46,12 +47,19 @@ export class AttachmentCommandService implements IAttachmentCommand {
     @Inject(PROJECT_MEMBER_QUERY_TOKEN)
     private readonly memberQuery: IProjectMemberQuery,
     private readonly dataSource: DataSource,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async createForTarget(
     ctx: AttachmentContext,
     file: UploadedFileMeta,
   ): Promise<AttachmentView> {
+    await this.authorization.authorize(
+      'attachments:create',
+      this.registry.authorizationTargets(ctx),
+      ctx.userId,
+    );
+
     const spec = this.registry.resolve(ctx.target);
     await spec.assertParent(ctx);
 
@@ -105,6 +113,15 @@ export class AttachmentCommandService implements IAttachmentCommand {
     ctx: AttachmentContext,
     attachmentId: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'attachments:delete',
+      [
+        ...this.registry.authorizationTargets(ctx),
+        { kind: 'attachment', id: attachmentId },
+      ],
+      ctx.userId,
+    );
+
     const spec = this.registry.resolve(ctx.target);
     await spec.assertParent(ctx);
 
@@ -119,11 +136,7 @@ export class AttachmentCommandService implements IAttachmentCommand {
 
     // Single membership fetch drives the uploader-or-lead authz (legacy did 2×).
     const role = await this.memberQuery.getUserRole(ctx.projectId, ctx.userId);
-    if (
-      att.uploaderId !== ctx.userId &&
-      role !== ProjectRole.PROJECT_LEAD &&
-      (role as unknown as string) !== 'Super-Admin'
-    ) {
+    if (att.uploaderId !== ctx.userId && role !== ProjectRole.PROJECT_LEAD) {
       throw new ForbiddenException('Cannot delete this attachment');
     }
 

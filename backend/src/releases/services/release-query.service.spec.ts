@@ -1,3 +1,4 @@
+import { UnitAuthority } from '../../../test/harness/unit-authorization';
 /* eslint-disable @typescript-eslint/unbound-method */
 // src/releases/services/release-query.service.spec.ts
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
@@ -25,6 +26,7 @@ describe('ReleaseQueryService', () => {
       repo,
       projectsQuery as never,
       members as never,
+      new UnitAuthority(),
     );
   });
 

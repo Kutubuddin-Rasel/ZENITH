@@ -10,6 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { WorkflowStatus } from '../entities/workflow-status.entity';
 import { WorkflowCategoriesService } from './workflow-categories.service';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 
 export interface CreateWorkflowStatusDto {
   projectId: string;
@@ -31,6 +32,7 @@ export class WorkflowStatusesService {
     statusRepo: Repository<WorkflowStatus>,
     private readonly categoriesService: WorkflowCategoriesService,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.statusRepo = tenantRepositoryFactory.create(
       statusRepo,
@@ -42,6 +44,9 @@ export class WorkflowStatusesService {
    * Create a new workflow status for a project
    */
   async create(dto: CreateWorkflowStatusDto): Promise<WorkflowStatus> {
+    await this.authorization.authorize('projects:update', [
+      { kind: 'project', id: dto.projectId },
+    ]);
     let category = await this.categoriesService.findByKey(dto.categoryKey);
 
     // If category not found, try seeding defaults first (race condition protection)
@@ -115,6 +120,9 @@ export class WorkflowStatusesService {
    * Get all statuses for a project, ordered by position
    */
   async findByProject(projectId: string): Promise<WorkflowStatus[]> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
     return this.statusRepo.find({
       where: { projectId },
       relations: ['category'],
@@ -126,6 +134,9 @@ export class WorkflowStatusesService {
    * Find a status by ID
    */
   async findById(id: string): Promise<WorkflowStatus | null> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'status', id },
+    ]);
     return this.statusRepo.findOne({
       where: { id },
       relations: ['category'],
@@ -139,6 +150,9 @@ export class WorkflowStatusesService {
     projectId: string,
     name: string,
   ): Promise<WorkflowStatus | null> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
     return this.statusRepo.findOne({
       where: { projectId, name },
       relations: ['category'],
@@ -149,6 +163,9 @@ export class WorkflowStatusesService {
    * Get the default status for a project (used when creating new issues)
    */
   async getDefaultStatus(projectId: string): Promise<WorkflowStatus | null> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
     return this.statusRepo.findOne({
       where: { projectId, isDefault: true },
       relations: ['category'],
@@ -167,12 +184,24 @@ export class WorkflowStatusesService {
       >
     >,
   ): Promise<WorkflowStatus> {
+    await this.authorization.authorize('projects:update', [
+      { kind: 'status', id },
+    ]);
     const status = await this.findById(id);
     if (!status) {
       throw new NotFoundException(`Status not found: ${id}`);
     }
 
-    Object.assign(status, updates);
+    for (const key of [
+      'name',
+      'description',
+      'colorHex',
+      'position',
+      'isDefault',
+    ] as const) {
+      if (updates[key] !== undefined)
+        Object.assign(status, { [key]: updates[key] });
+    }
     return this.statusRepo.save(status);
   }
 
@@ -180,6 +209,9 @@ export class WorkflowStatusesService {
    * Delete a status (will fail if issues are using it)
    */
   async delete(id: string): Promise<void> {
+    await this.authorization.authorize('projects:update', [
+      { kind: 'status', id },
+    ]);
     const result = await this.statusRepo.delete(id);
     if (result.affected === 0) {
       throw new NotFoundException(`Status not found: ${id}`);

@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { BoardRepository } from '../../database/repositories/board.repository';
@@ -69,6 +70,7 @@ export class BoardQueryService implements IBoardQuery {
     private readonly projectRepo: ProjectRepository,
     private readonly authz: BoardAuthzService,
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   /**
@@ -86,6 +88,12 @@ export class BoardQueryService implements IBoardQuery {
     userId: string,
     organizationId?: string,
   ): Promise<Board[]> {
+    await this.authorization.authorize(
+      'boards:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     if (organizationId) {
       const project = await this.projectRepo.findOne({
         where: { id: projectId, organizationId },
@@ -118,6 +126,15 @@ export class BoardQueryService implements IBoardQuery {
     userId: string,
     organizationId?: string,
   ): Promise<Board> {
+    await this.authorization.authorize(
+      'boards:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'board', id: boardId },
+      ],
+      userId,
+    );
+
     const board = await this.boardRepo.findScopedWithColumnsAndProject(
       projectId,
       boardId,
@@ -156,6 +173,15 @@ export class BoardQueryService implements IBoardQuery {
     userId: string,
     organizationId?: string,
   ): Promise<KanbanBoardView> {
+    await this.authorization.authorize(
+      'boards:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'board', id: boardId },
+      ],
+      userId,
+    );
+
     const cacheKey = `board:${boardId}:slim`;
     const cached = await this.cacheStore.get<KanbanBoardView>(cacheKey, {
       namespace: 'boards',

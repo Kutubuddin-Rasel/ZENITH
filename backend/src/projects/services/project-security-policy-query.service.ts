@@ -1,7 +1,12 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 
-import { CACHE_STORE_TOKEN } from '../../cache/constants/cache.tokens';
-import type { ICacheStore } from '../../cache/interfaces/cache.interfaces';
+import { SECURITY_STORE_TOKEN } from '../../cache/constants/cache.tokens';
+import type { ISecurityStore } from '../../cache/interfaces/cache.interfaces';
 import { ProjectSecurityPolicyRepository } from '../../database/repositories/project-security-policy.repository';
 
 import { ProjectSecurityPolicy } from '../entities/project-security-policy.entity';
@@ -11,24 +16,8 @@ import type {
 } from '../interfaces/projects.interfaces';
 
 /**
- * ProjectSecurityPolicyQueryService
- *
- * Read-side surface for `ProjectSecurityPolicy`. Bound to
- * `PROJECT_SECURITY_POLICY_TOKEN`. Sole external consumer is
- * `ProjectSecurityPolicyGuard` — every hot-path request hits this
- * service, so the cache layer is non-negotiable.
- *
- * Cache strategy
- * --------------
- * - 30-second TTL (matches the legacy guard's "in-memory map" cache
- *   contract). Short enough that policy edits propagate within a
- *   request lifetime, long enough that high-RPS routes don't melt the
- *   primary DB.
- * - Keyed by `project:{projectId}:security-policy`. The
- *   `ProjectSecurityPolicyCommandService.update` path invalidates by
- *   the same key after a successful write.
- * - `Date` columns are serialized to ISO strings by Redis JSON
- *   coercion; the hydrator restores them before returning the view.
+ * Checks current authority and PostgreSQL policy on every read. Redis stores
+ * acknowledged snapshots; a stale writer cannot lower the current requirements.
  */
 @Injectable()
 export class ProjectSecurityPolicyQueryService implements IProjectSecurityPolicyQuery {
@@ -36,29 +25,42 @@ export class ProjectSecurityPolicyQueryService implements IProjectSecurityPolicy
 
   constructor(
     private readonly policyRepo: ProjectSecurityPolicyRepository,
-    @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
+    @Inject(SECURITY_STORE_TOKEN) private readonly cacheStore: ISecurityStore,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async getPolicy(
     projectId: string,
   ): Promise<ProjectSecurityPolicyView | null> {
+    await this.authorization.authorize('projects:settings', [
+      { kind: 'project', id: projectId },
+    ]);
     const cacheKey = this.cacheKey(projectId);
-
-    const cached =
-      await this.cacheStore.get<SerializedSecurityPolicy>(cacheKey);
-    if (cached) {
-      return this.hydrateView(cached);
+    const cached = await this.cacheStore.get<unknown>(cacheKey);
+    if (
+      cached !== null &&
+      (!cached ||
+        typeof cached !== 'object' ||
+        (cached as Partial<SerializedSecurityPolicy>).projectId !== projectId)
+    ) {
+      throw new ServiceUnavailableException('Security policy cache is invalid');
     }
-
+    // Recheck persistence so an overlapping stale cache writer cannot weaken policy.
     const policy = await this.policyRepo.findByProject(projectId);
     if (!policy) {
+      if (cached !== null) await this.cacheStore.del(cacheKey);
       return null;
     }
-
-    await this.cacheStore.set(cacheKey, this.toSerialized(policy), {
-      ttl: ProjectSecurityPolicyQueryService.CACHE_TTL_SECONDS,
-    });
-
+    const serialized = this.toSerialized(policy);
+    if (JSON.stringify(cached) !== JSON.stringify(serialized)) {
+      const acknowledged = await this.cacheStore.set(cacheKey, serialized, {
+        ttl: ProjectSecurityPolicyQueryService.CACHE_TTL_SECONDS,
+      });
+      if (!acknowledged)
+        throw new ServiceUnavailableException(
+          'Security policy cache write was not acknowledged',
+        );
+    }
     return this.toView(policy);
   }
 
@@ -123,28 +125,6 @@ export class ProjectSecurityPolicyQueryService implements IProjectSecurityPolicy
       updatedById: entity.updatedById ?? null,
       createdAt: entity.createdAt.toISOString(),
       updatedAt: entity.updatedAt.toISOString(),
-    };
-  }
-
-  private hydrateView(
-    cached: SerializedSecurityPolicy,
-  ): ProjectSecurityPolicyView {
-    return {
-      id: cached.id,
-      projectId: cached.projectId,
-      require2FA: cached.require2FA,
-      requirePasswordMinLength: cached.requirePasswordMinLength,
-      requirePasswordComplexity: cached.requirePasswordComplexity,
-      passwordMaxAgeDays: cached.passwordMaxAgeDays,
-      maxSessionTimeoutMinutes: cached.maxSessionTimeoutMinutes,
-      enforceSessionTimeout: cached.enforceSessionTimeout,
-      requireIPAllowlist: cached.requireIPAllowlist,
-      blockedCountries: cached.blockedCountries,
-      notifyOnPolicyViolation: cached.notifyOnPolicyViolation,
-      notifyOnAccessDenied: cached.notifyOnAccessDenied,
-      updatedById: cached.updatedById,
-      createdAt: new Date(cached.createdAt),
-      updatedAt: new Date(cached.updatedAt),
     };
   }
 }

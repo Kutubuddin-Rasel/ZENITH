@@ -1,3 +1,4 @@
+import { UnitAuthority } from '../../../test/harness/unit-authorization';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { AttachmentQueryService } from './attachment-query.service';
 import type {
@@ -9,6 +10,9 @@ import { ProjectRole } from '../../membership/enums/project-role.enum';
 describe('AttachmentQueryService', () => {
   const assertParent = jest.fn();
   const registry = {
+    authorizationTargets: jest.fn((ctx: AttachmentContext) => [
+      { kind: 'project', id: ctx.projectId },
+    ]),
     resolve: jest.fn(() => ({ column: 'issueId', assertParent })),
   };
   const repo = {
@@ -23,6 +27,7 @@ describe('AttachmentQueryService', () => {
       registry as never,
       repo as never,
       memberQuery as never,
+      new UnitAuthority(),
     );
 
   const att = { id: 'a1', filename: 'f.png' } as AttachmentView;

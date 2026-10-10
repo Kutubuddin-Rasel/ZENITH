@@ -1,3 +1,9 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
+import {
+  PERMISSION_ROUTES,
+  routeTargets,
+  type AuthorizationRequest,
+} from '../../core/auth/authorization/permission-routes';
 import {
   Injectable,
   CanActivate,
@@ -17,19 +23,6 @@ import { I2FASecretStore } from '../interfaces/two-factor.interfaces';
 /**
  * Typed request interface for this guard
  */
-interface GuardRequest {
-  user?: {
-    userId: string;
-    isSuperAdmin: boolean;
-  };
-  params?: {
-    id?: string;
-    projectId?: string;
-  };
-  query?: {
-    projectId?: string;
-  };
-}
 
 /**
  * SKIP_POLICY_CHECK Decorator
@@ -75,6 +68,7 @@ export class ProjectSecurityPolicyGuard implements CanActivate {
     @Inject(TWO_FACTOR_SECRET_STORE_TOKEN)
     private readonly twoFactorSecretStore: I2FASecretStore,
     private readonly reflector: Reflector,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -87,31 +81,20 @@ export class ProjectSecurityPolicyGuard implements CanActivate {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest<GuardRequest>();
-    const user = request.user;
+    const request = context.switchToHttp().getRequest<AuthorizationRequest>();
+    const contract =
+      PERMISSION_ROUTES[
+        `${context.getClass().name}.${context.getHandler().name}`
+      ];
+    if (!contract || contract.mode !== 'targets')
+      throw new ForbiddenException('Policy target is required');
+    const { projectId, actor } = await this.authorization.authorize(
+      contract.permission,
+      routeTargets(contract, request),
+      request.user?.userId,
+    );
+    const user = { userId: actor.id };
 
-    // Must have an authenticated user
-    if (!user?.userId) {
-      return true; // Let auth guard handle this
-    }
-
-    // Extract project ID from route params or query
-    const projectId =
-      request.params?.id ||
-      request.params?.projectId ||
-      request.query?.projectId;
-
-    // If no project context, skip policy enforcement
-    if (!projectId) {
-      return true;
-    }
-
-    // Super Admins bypass policy checks (they need access to fix issues)
-    if (user.isSuperAdmin) {
-      return true;
-    }
-
-    // Fetch project security policy (cached for 30 seconds)
     const policy = await this.policyService.getPolicy(projectId);
 
     // No policy = no restrictions

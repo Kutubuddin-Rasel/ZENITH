@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { Injectable } from '@nestjs/common';
 
 import { WorkLogRepository } from '../../database/repositories/work-log.repository';
@@ -18,9 +19,17 @@ import type { IWorkLogQuery } from '../interfaces/issues.interfaces';
  */
 @Injectable()
 export class WorklogQueryService implements IWorkLogQuery {
-  constructor(private readonly workLogRepo: WorkLogRepository) {}
+  constructor(
+    private readonly workLogRepo: WorkLogRepository,
+    private readonly authorization: TargetAuthorizationService,
+  ) {}
 
   async listWorkLogs(projectId: string, issueId: string): Promise<WorkLog[]> {
+    await this.authorization.authorize('issues:view', [
+      { kind: 'project', id: projectId },
+      { kind: 'issue', id: issueId },
+    ]);
+
     return this.workLogRepo.findMany({
       where: { projectId, issueId },
       order: { createdAt: 'DESC' },
@@ -29,6 +38,10 @@ export class WorklogQueryService implements IWorkLogQuery {
   }
 
   async getTotalTimeByIssue(issueId: string): Promise<TimeAggregationResult> {
+    await this.authorization.authorize('issues:view', [
+      { kind: 'issue', id: issueId },
+    ]);
+
     const total = await this.workLogRepo.sumMinutesByIssue(issueId);
     return toAggregationResult({ total });
   }
@@ -36,6 +49,10 @@ export class WorklogQueryService implements IWorkLogQuery {
   async getTotalTimeByProject(
     projectId: string,
   ): Promise<TimeAggregationResult> {
+    await this.authorization.authorize('issues:view', [
+      { kind: 'project', id: projectId },
+    ]);
+
     const total = await this.workLogRepo.sumMinutesByProject(projectId);
     return toAggregationResult({ total });
   }
@@ -45,6 +62,8 @@ export class WorklogQueryService implements IWorkLogQuery {
     startDate?: Date,
     endDate?: Date,
   ): Promise<TimeAggregationResult> {
+    await this.authorization.currentActor(userId);
+
     const total = await this.workLogRepo.sumMinutesByUser(
       userId,
       startDate,
@@ -54,6 +73,10 @@ export class WorklogQueryService implements IWorkLogQuery {
   }
 
   async getTotalTimeBySprint(sprintId: string): Promise<TimeAggregationResult> {
+    await this.authorization.authorize('issues:view', [
+      { kind: 'sprint', id: sprintId },
+    ]);
+
     const total = await this.workLogRepo.sumMinutesBySprint(sprintId);
     return toAggregationResult({ total });
   }

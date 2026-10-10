@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../core/auth/authorization/target-authorization.service';
 import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 // src/watchers/watchers.service.ts
 import { Inject, Injectable } from '@nestjs/common';
@@ -45,6 +46,7 @@ export class WatchersService {
     // REFACTORED: Using EventEmitter2 instead of NotificationsService
     private eventEmitter: EventEmitter2,
     tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.watcherRepo = tenantRepositoryFactory.create(
       watcherRepo,
@@ -66,6 +68,12 @@ export class WatchersService {
     userId: string,
     preference: WatchPreference = WatchPreference.ALL,
   ): Promise<{ watching: boolean; preference?: WatchPreference }> {
+    await this.authorization.authorize(
+      'watchers:update',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     // ensure membership
     await this.membersService.getUserRole(projectId, userId);
     // find existing
@@ -87,6 +95,12 @@ export class WatchersService {
     projectId: string,
     userId: string,
   ): Promise<string[]> {
+    await this.authorization.authorize(
+      'watchers:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     // only project members can view
     await this.membersService.getUserRole(projectId, userId);
     const watchers = await this.watcherRepo.find({
@@ -103,6 +117,15 @@ export class WatchersService {
     userId: string,
     preference: WatchPreference = WatchPreference.ALL,
   ): Promise<{ watching: boolean; preference?: WatchPreference }> {
+    await this.authorization.authorize(
+      'watchers:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     // REFACTORED: Direct repo query instead of issuesService.findOne
     const issue = await this.issueRepo.findOne({
       where: { id: issueId, projectId },
@@ -126,6 +149,15 @@ export class WatchersService {
     issueId: string,
     userId: string,
   ): Promise<string[]> {
+    await this.authorization.authorize(
+      'watchers:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     // REFACTORED: Direct repo query instead of issuesService.findOne
     const issue = await this.issueRepo.findOne({
       where: { id: issueId, projectId },
@@ -151,6 +183,15 @@ export class WatchersService {
     issueIds: string[],
     preference: WatchPreference = WatchPreference.ALL,
   ): Promise<BatchWatchResult> {
+    await this.authorization.authorize(
+      'watchers:update',
+      [
+        { kind: 'project', id: projectId },
+        ...issueIds.map((id) => ({ kind: 'issue' as const, id })),
+      ],
+      userId,
+    );
+
     // Membership check once for the whole batch (fail-fast if not a member).
     await this.membersService.getUserRole(projectId, userId);
 

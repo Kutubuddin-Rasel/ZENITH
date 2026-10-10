@@ -1,3 +1,4 @@
+import { UnitAuthority } from '../../../test/harness/unit-authorization';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { AttachmentCommandService } from './attachment-command.service';
 import type {
@@ -11,6 +12,9 @@ import { ProjectRole } from '../../membership/enums/project-role.enum';
 describe('AttachmentCommandService', () => {
   const assertParent = jest.fn();
   const registry = {
+    authorizationTargets: jest.fn((ctx: AttachmentContext) => [
+      { kind: 'project', id: ctx.projectId },
+    ]),
     resolve: jest.fn(() => ({ column: 'issueId', assertParent })),
   };
   const repo = {
@@ -36,6 +40,7 @@ describe('AttachmentCommandService', () => {
       storage as never,
       memberQuery as never,
       dataSource as never,
+      new UnitAuthority(),
     );
 
   const file: UploadedFileMeta = {

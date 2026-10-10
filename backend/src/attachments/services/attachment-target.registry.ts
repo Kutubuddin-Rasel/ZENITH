@@ -29,6 +29,7 @@ import {
   AttachmentTargetSpec,
 } from '../interfaces/attachments.interfaces';
 import { resolveTargetSpec } from '../utils/resolve-target-spec.util';
+import type { AuthorizationTarget } from '../../core/auth/authorization/authorization-target';
 
 @Injectable()
 export class AttachmentTargetRegistry {
@@ -112,6 +113,16 @@ export class AttachmentTargetRegistry {
   /** O(1) lookup of a target's column + parent guard; unknown → BadRequest. */
   resolve(target: string): AttachmentTargetSpec {
     return resolveTargetSpec(this.registry, target);
+  }
+
+  authorizationTargets(ctx: AttachmentContext): AuthorizationTarget[] {
+    return [
+      { kind: 'project', id: ctx.projectId },
+      ...(ctx.target === 'project'
+        ? []
+        : [{ kind: ctx.target, id: ctx.parentId ?? '' }]),
+      ...(ctx.issueId ? [{ kind: 'issue' as const, id: ctx.issueId }] : []),
+    ];
   }
 
   /**

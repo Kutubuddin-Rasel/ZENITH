@@ -1,6 +1,7 @@
+import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
 import { Test, TestingModule } from '@nestjs/testing';
 
-import { CACHE_STORE_TOKEN } from '../../../cache/constants/cache.tokens';
+import { SECURITY_STORE_TOKEN } from '../../../cache/constants/cache.tokens';
 import { ProjectSecurityPolicyRepository } from '../../../database/repositories/project-security-policy.repository';
 
 import { ProjectSecurityPolicyQueryService } from '../project-security-policy-query.service';
@@ -31,12 +32,14 @@ describe('ProjectSecurityPolicyQueryService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    cacheStore.set.mockResolvedValue(true);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         ProjectSecurityPolicyQueryService,
         { provide: ProjectSecurityPolicyRepository, useValue: policyRepo },
-        { provide: CACHE_STORE_TOKEN, useValue: cacheStore },
+        { provide: SECURITY_STORE_TOKEN, useValue: cacheStore },
       ],
     }).compile();
 
@@ -59,11 +62,12 @@ describe('ProjectSecurityPolicyQueryService', () => {
         updatedAt: fullPolicy.updatedAt.toISOString(),
       });
 
+      policyRepo.findByProject.mockResolvedValue(fullPolicy);
       const view = await service.getPolicy('p1');
 
       expect(view?.createdAt).toBeInstanceOf(Date);
       expect(view?.updatedAt).toBeInstanceOf(Date);
-      expect(policyRepo.findByProject).not.toHaveBeenCalled();
+      expect(policyRepo.findByProject).toHaveBeenCalledWith('p1');
     });
 
     it('reads through DB on miss and writes a 30s-TTL cache entry', async () => {

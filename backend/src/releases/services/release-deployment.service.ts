@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 // src/releases/services/release-deployment.service.ts
 import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
@@ -42,9 +43,16 @@ export class ReleaseDeploymentService implements IReleaseDeployment {
     private readonly membersService: IProjectMemberQuery,
     private readonly audit: AuditPort,
     private readonly notifications: ReleaseNotificationPort,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async listWebhooks(projectId: string, userId: string): Promise<unknown[]> {
+    await this.authorization.authorize(
+      'releases:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     await this.projectsQuery.findById(projectId);
     const role = await this.membersService.getUserRole(projectId, userId);
     if (!role) throw new ForbiddenException('Not a project member');
@@ -65,6 +73,15 @@ export class ReleaseDeploymentService implements IReleaseDeployment {
     webhookUrl: string,
     userId: string,
   ): Promise<DeployResult> {
+    await this.authorization.authorize(
+      'releases:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'release', id: releaseId },
+      ],
+      userId,
+    );
+
     const release = await this.query.findOne(projectId, releaseId, userId);
     const role = await this.membersService.getUserRole(projectId, userId);
     if (role !== ProjectRole.PROJECT_LEAD) {

@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   BadRequestException,
   Inject,
@@ -37,7 +38,6 @@ import {
   PROJECT_MEMBER_COMMAND_TOKEN,
   IProjectMemberCommand,
 } from '../../membership';
-import { ProjectRole } from '../../membership/enums/project-role.enum';
 import { USER_PROFILE_READER, type IUserProfileReader } from '../../users';
 
 /**
@@ -89,6 +89,7 @@ export class InviteCommandService implements IInviteCommand {
     private readonly userReader: IUserProfileReader,
     private readonly projectLookup: ProjectLookupPort,
     private readonly eventEmitter: EventEmitter2,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -96,6 +97,11 @@ export class InviteCommandService implements IInviteCommand {
   // ---------------------------------------------------------------------------
 
   async createInvite(command: InviteCreateCommand): Promise<InviteSummary> {
+    await this.authorization.authorize(
+      'invites:create',
+      [{ kind: 'project', id: command.projectId }],
+      command.inviterId,
+    );
     const { projectId, inviteeId, email, inviterId, role, expiresInHours } =
       command;
 
@@ -136,6 +142,11 @@ export class InviteCommandService implements IInviteCommand {
     inviteId: string,
     actorId: string,
   ): Promise<InviteSummary> {
+    await this.authorization.authorize(
+      'invites:delete',
+      [{ kind: 'invite', id: inviteId }],
+      actorId,
+    );
     const invite = await this.requireInvite(inviteId);
     const snapshot = this.toSummary(invite);
 
@@ -152,6 +163,11 @@ export class InviteCommandService implements IInviteCommand {
   }
 
   async resendInvite(inviteId: string, actorId: string): Promise<void> {
+    await this.authorization.authorize(
+      'invites:create',
+      [{ kind: 'invite', id: inviteId }],
+      actorId,
+    );
     const invite = await this.requireInvite(inviteId);
     const summary = this.toSummary(invite);
 
@@ -164,6 +180,7 @@ export class InviteCommandService implements IInviteCommand {
   async respondToInvite(
     command: InviteResponseCommand,
   ): Promise<InviteSummary> {
+    await this.authorization.currentActor(command.userId);
     const { inviteId, userId, accept, reason } = command;
 
     const invite = await this.requireInvite(inviteId);
@@ -181,19 +198,13 @@ export class InviteCommandService implements IInviteCommand {
       throw new BadRequestException('Invite has expired');
     }
 
-    invite.status = accept ? InviteStatus.Accepted : InviteStatus.Rejected;
-    invite.respondedAt = new Date();
-    invite.reason = reason;
-    const updated = await this.repository.save(invite);
+    const updated = await this.repository.respondInTransaction(
+      inviteId,
+      userId,
+      accept,
+      reason,
+    );
     const summary = this.toSummary(updated);
-
-    if (accept) {
-      await this.memberCommand.addMember({
-        projectId: invite.projectId,
-        userId,
-        roleName: invite.role as ProjectRole,
-      });
-    }
 
     const inviteeRef = await this.resolveInviteeRef(userId);
     await this.emitRespondedEvent(summary, accept, inviteeRef, reason);
@@ -215,6 +226,11 @@ export class InviteCommandService implements IInviteCommand {
   }
 
   async bulkInvite(command: BulkInviteCommand): Promise<BulkInviteResult> {
+    await this.authorization.authorize(
+      'invites:create',
+      [{ kind: 'project', id: command.projectId }],
+      command.inviterId,
+    );
     const { projectId, inviterId, entries } = command;
 
     const resolved: BulkInviteRepoEntry[] = [];

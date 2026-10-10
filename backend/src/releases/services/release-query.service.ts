@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 // src/releases/services/release-query.service.ts
 import {
   ForbiddenException,
@@ -51,6 +52,7 @@ export class ReleaseQueryService implements IReleaseQuery {
     private readonly projectsQuery: IProjectQuery,
     @Inject(PROJECT_MEMBER_QUERY_TOKEN)
     private readonly membersService: IProjectMemberQuery,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   /** Assert the caller is a member of the project (any role). */
@@ -64,6 +66,15 @@ export class ReleaseQueryService implements IReleaseQuery {
     releaseId: string,
     userId: string,
   ): Promise<Release> {
+    await this.authorization.authorize(
+      'releases:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'release', id: releaseId },
+      ],
+      userId,
+    );
+
     const rel = await this.repo.findReleaseDetail(projectId, releaseId);
     if (!rel) throw new NotFoundException('Release not found');
     await this.assertMember(projectId, userId);
@@ -72,6 +83,12 @@ export class ReleaseQueryService implements IReleaseQuery {
 
   /** @deprecated unpaginated list — prefer `findAllPaginated`. */
   async findAll(projectId: string, userId: string): Promise<Release[]> {
+    await this.authorization.authorize(
+      'releases:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     await this.projectsQuery.findById(projectId);
     await this.assertMember(projectId, userId);
     return this.repo.findAllReleases(projectId);
@@ -82,6 +99,12 @@ export class ReleaseQueryService implements IReleaseQuery {
     userId: string,
     query: PaginatedReleasesQueryDto,
   ): Promise<PaginatedResponse<Release>> {
+    await this.authorization.authorize(
+      'releases:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     await this.projectsQuery.findById(projectId);
     await this.assertMember(projectId, userId);
 
@@ -173,6 +196,12 @@ export class ReleaseQueryService implements IReleaseQuery {
     projectId: string,
     userId: string,
   ): Promise<string | null> {
+    await this.authorization.authorize(
+      'releases:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     await this.assertMember(projectId, userId);
     // Single projected read + O(n) max-scan (was: full findAll + O(n log n) sort).
     const names = await this.repo.findVersionNames(projectId);
@@ -184,6 +213,12 @@ export class ReleaseQueryService implements IReleaseQuery {
     userId: string,
     bumpType: 'major' | 'minor' | 'patch' = 'patch',
   ): Promise<VersionSuggestion> {
+    await this.authorization.authorize(
+      'releases:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     await this.assertMember(projectId, userId);
     // ONE fetch feeds both `allVersions` and the latest-version scan (the god
     // class issued two full `findAll`s — one here, one inside getLatestVersion).

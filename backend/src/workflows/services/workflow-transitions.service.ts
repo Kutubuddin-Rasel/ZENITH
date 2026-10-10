@@ -6,6 +6,7 @@ import { Repository, IsNull } from 'typeorm';
 import { WorkflowTransition } from '../entities/workflow-transition.entity';
 import { WorkflowStatusesService } from './workflow-statuses.service';
 import { Issue } from '../../issues/entities/issue.entity';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 
 export interface TransitionCheckResult {
   allowed: boolean;
@@ -33,6 +34,7 @@ export class WorkflowTransitionsService {
     repo: Repository<WorkflowTransition>,
     private readonly statusesService: WorkflowStatusesService,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
   }
@@ -52,6 +54,11 @@ export class WorkflowTransitionsService {
     userRole: string,
     issue?: Issue,
   ): Promise<TransitionCheckResult> {
+    const { membership } = await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+      ...(issue ? [{ kind: 'issue' as const, id: issue.id }] : []),
+    ]);
+    userRole = membership.roleName;
     // Get status entities
     const currentStatus = await this.statusesService.findByProjectAndName(
       projectId,
@@ -173,6 +180,10 @@ export class WorkflowTransitionsService {
     currentStatusName: string,
     userRole: string,
   ): Promise<Array<{ toStatusName: string; transitionName: string }>> {
+    const { membership } = await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
+    userRole = membership.roleName;
     const currentStatus = await this.statusesService.findByProjectAndName(
       projectId,
       currentStatusName,
@@ -211,6 +222,13 @@ export class WorkflowTransitionsService {
    * Create a new transition rule.
    */
   async create(dto: CreateTransitionDto): Promise<WorkflowTransition> {
+    await this.authorization.authorize('projects:update', [
+      { kind: 'project', id: dto.projectId },
+      { kind: 'status', id: dto.toStatusId },
+      ...(dto.fromStatusId
+        ? [{ kind: 'status' as const, id: dto.fromStatusId }]
+        : []),
+    ]);
     // Validate target status exists
     const targetStatus = await this.statusesService.findById(dto.toStatusId);
     if (!targetStatus) {
@@ -268,6 +286,9 @@ export class WorkflowTransitionsService {
    * Get all transition rules for a project.
    */
   async findByProject(projectId: string): Promise<WorkflowTransition[]> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
     return this.repo.find({
       where: { projectId },
       relations: ['fromStatus', 'toStatus'],
@@ -292,12 +313,25 @@ export class WorkflowTransitionsService {
       >
     >,
   ): Promise<WorkflowTransition> {
+    await this.authorization.authorize('projects:update', [
+      { kind: 'transition', id },
+    ]);
     const transition = await this.repo.findOneBy({ id });
     if (!transition) {
       throw new NotFoundException(`Transition not found: ${id} `);
     }
 
-    Object.assign(transition, updates);
+    for (const key of [
+      'name',
+      'description',
+      'allowedRoles',
+      'conditions',
+      'isActive',
+      'position',
+    ] as const) {
+      if (updates[key] !== undefined)
+        Object.assign(transition, { [key]: updates[key] });
+    }
     return this.repo.save(transition);
   }
 
@@ -305,6 +339,9 @@ export class WorkflowTransitionsService {
    * Delete a transition rule.
    */
   async delete(id: string): Promise<void> {
+    await this.authorization.authorize('projects:update', [
+      { kind: 'transition', id },
+    ]);
     const result = await this.repo.delete(id);
     if (result.affected === 0) {
       throw new NotFoundException(`Transition not found: ${id} `);

@@ -32,6 +32,80 @@ module.exports = async function persistenceCases({
   );
   const { Role } = src('rbac/entities/role.entity.ts');
   const { ProjectMember } = src('membership/entities/project-member.entity.ts');
+  const { TargetAuthorizationService } = src(
+    'core/auth/authorization/target-authorization.service.ts',
+  );
+  const { PostgresAuthorizationTargetAdapter } = src(
+    'database/authorization/postgres-authorization-target.adapter.ts',
+  );
+  const { PostgresRoleRepository } = src(
+    'rbac/repositories/postgres/postgres-role.repository.ts',
+  );
+  const { RoleHierarchyResolverService } = src(
+    'rbac/services/role-hierarchy-resolver.service.ts',
+  );
+  const { PermissionPolicyService } = src(
+    'rbac/services/permission-policy.service.ts',
+  );
+  const { RedisPermissionCacheStore } = src(
+    'rbac/cache/redis-permission-cache.store.ts',
+  );
+  const { RedisSecurityStore } = src(
+    'cache/providers/redis-security-store.provider.ts',
+  );
+  const { PostgresRequiredAuditAdapter } = src(
+    'audit/adapters/postgres-required-audit.adapter.ts',
+  );
+  const Redis = require('ioredis');
+  const authorityRedis = new Redis(process.env.TEST_REDIS_URL, {
+    lazyConnect: true,
+  });
+  await authorityRedis.connect();
+  const authority = new TargetAuthorizationService(
+    new PostgresAuthorizationTargetAdapter(ds),
+    context,
+    new PermissionPolicyService(
+      new RoleHierarchyResolverService(
+        new PostgresRoleRepository(ds.getRepository(Role), factory),
+      ),
+      new RedisPermissionCacheStore(
+        new RedisSecurityStore(authorityRedis),
+        undefined,
+      ),
+    ),
+  );
+  const canonicalRoles = await setupDs
+    .getRepository(Role)
+    .find({ where: { isSystemRole: true } });
+  const roleId = (name) => {
+    const role = canonicalRoles.find((r) => r.legacyEnumValue === name);
+    assert(role);
+    return role.id;
+  };
+  for (const [project, user] of [
+    [PA, UA],
+    [PB, UB],
+  ])
+    await setupDs
+      .getRepository(ProjectMember)
+      .update(
+        { projectId: project.id, userId: user.id },
+        { roleId: roleId('Developer') },
+      );
+  const asSessionAdmin = async (user, work) => {
+    const { User } = src('users/entities/user.entity.ts');
+    const before = await setupDs
+      .getRepository(User)
+      .findOneByOrFail({ id: user.id });
+    await setupDs.getRepository(User).update(user.id, { isSuperAdmin: true });
+    try {
+      return await work();
+    } finally {
+      await setupDs
+        .getRepository(User)
+        .update(user.id, { isSuperAdmin: before.isSuperAdmin });
+    }
+  };
   const repo = (entity) =>
     factory.create(ds.getRepository(entity), 'organizationId');
   const checked = (name, fn, user = UA) =>
@@ -634,22 +708,18 @@ module.exports = async function persistenceCases({
         const documents = [];
         try {
           for (const project of [PA, PB]) {
-            const document = await setupDs
-              .getRepository(Document)
-              .save({
-                projectId: project.id,
-                path: `c1-${randomUUID()}`,
-                hash: 'synthetic',
-              });
+            const document = await setupDs.getRepository(Document).save({
+              projectId: project.id,
+              path: `c1-${randomUUID()}`,
+              hash: 'synthetic',
+            });
             documents.push(document.id);
-            await setupDs
-              .getRepository(DocumentSegment)
-              .save({
-                documentId: document.id,
-                content: project.id,
-                embedding: [1, 0, 0],
-                metadata: {},
-              });
+            await setupDs.getRepository(DocumentSegment).save({
+              documentId: document.id,
+              content: project.id,
+              embedding: [1, 0, 0],
+              metadata: {},
+            });
           }
           const result = await retrieval.query(PA.id, 'synthetic query');
           assert(result.some((row) => row.content === PA.id));
@@ -800,7 +870,7 @@ module.exports = async function persistenceCases({
           .getRepository(ProjectMember)
           .update(
             { projectId: PA.id, userId: UA.id },
-            { roleName: 'ProjectLead' },
+            { roleName: 'ProjectLead', roleId: roleId('ProjectLead') },
           );
         const authz = new BoardAuthzService({
           getUserRole: async (projectId, userId) =>
@@ -815,6 +885,7 @@ module.exports = async function persistenceCases({
           { invalidateByTags: async () => {} },
           { create: (value) => value },
           factory,
+          authority,
         );
         const own = await commands.create(PA.id, UA.id, {
           name: `C1 command ${randomUUID()}`,
@@ -832,7 +903,7 @@ module.exports = async function persistenceCases({
                 name: 'foreign command',
                 type: 'kanban',
               }),
-            (error) => error.getStatus?.() === 404,
+            (error) => error.getStatus?.() === 403,
           );
         } finally {
           await setupDs.getRepository(BoardColumn).delete({ boardId: own.id });
@@ -841,7 +912,7 @@ module.exports = async function persistenceCases({
             .getRepository(ProjectMember)
             .update(
               { projectId: PA.id, userId: UA.id },
-              { roleName: membership.roleName },
+              { roleName: membership.roleName, roleId: membership.roleId },
             );
         }
         return true;
@@ -964,12 +1035,10 @@ module.exports = async function persistenceCases({
             foreign,
           );
         } finally {
-          await setupDs
-            .getRepository(User)
-            .update(UA.id, {
-              passwordHash: before.passwordHash,
-              passwordVersion: before.passwordVersion,
-            });
+          await setupDs.getRepository(User).update(UA.id, {
+            passwordHash: before.passwordHash,
+            passwordVersion: before.passwordVersion,
+          });
         }
         return true;
       },
@@ -993,6 +1062,30 @@ module.exports = async function persistenceCases({
           factory,
         );
         const redis = new Redis(process.env.TEST_REDIS_URL);
+        const { Permission } = src('rbac/entities/permission.entity.ts');
+        const permission =
+          (await setupDs
+            .getRepository(Permission)
+            .findOneBy({ resource: 'reports', action: 'view' })) ||
+          (await setupDs.getRepository(Permission).save({
+            resource: 'reports',
+            action: 'view',
+            description: 'Synthetic explicit C3 report grant',
+          }));
+        const explicitRole = await setupDs.getRepository(Role).save({
+          name: `C3 report ${randomUUID()}`,
+          organizationId: A.id,
+          permissions: [permission],
+        });
+        const previousMember = await setupDs
+          .getRepository(ProjectMember)
+          .findOneByOrFail({ projectId: PA.id, userId: UA.id });
+        await setupDs
+          .getRepository(ProjectMember)
+          .update(
+            { projectId: PA.id, userId: UA.id },
+            { roleId: explicitRole.id },
+          );
         const prefix = `c1-report-probe:${randomUUID()}:`;
         const keys = [];
         let cacheReads = 0;
@@ -1012,6 +1105,7 @@ module.exports = async function persistenceCases({
           model,
           cache,
           context,
+          authority,
         );
         const routes = [
           ['getVelocity', 'velocity', ''],
@@ -1080,6 +1174,13 @@ module.exports = async function persistenceCases({
             .update(PA.id, { organizationId: A.id });
           if (keys.length) await redis.del(...keys);
           await redis.quit();
+          await setupDs
+            .getRepository(ProjectMember)
+            .update(
+              { projectId: PA.id, userId: UA.id },
+              { roleId: previousMember.roleId },
+            );
+          await setupDs.getRepository(Role).delete(explicitRole.id);
         }
         return true;
       },
@@ -1098,6 +1199,9 @@ module.exports = async function persistenceCases({
     const store = new PostgresSessionStoreRepository(
       ds.getRepository(Session),
       factory,
+      ds,
+      authority,
+      new PostgresRequiredAuditAdapter(ds, context, factory),
     );
     const users = new PostgresSessionUserLookupRepository(
       ds.getRepository(User),
@@ -1147,29 +1251,43 @@ module.exports = async function persistenceCases({
           const current = await store.findActiveById(own[0].sessionId);
           assert.equal(current.id, own[0].id);
           assert.equal(current.user.organizationId, A.id);
-          assert.deepEqual(ids(await store.findAllActive()), ids(own));
+          await rejects(() => store.findAllActive());
+          assert.deepEqual(
+            ids(await asSessionAdmin(UA, () => store.findAllActive())),
+            ids(own),
+          );
           assert.deepEqual(ids(await store.findActiveByUser(UA.id)), ids(own));
           assert.deepEqual(
             ids(await store.findActiveByUser(UA.id, own[0].sessionId)),
             [own[1].id],
           );
-          assert.deepEqual(await store.findActiveByUser(UB.id), []);
-          assert.deepEqual(
-            await store.findRecentActiveByUser(UB.id, new Date(0)),
-            [],
-          );
+          await rejects(() => store.findActiveByUser(UB.id));
+          await rejects(() => store.findRecentActiveByUser(UB.id, new Date(0)));
           assert.deepEqual(
             ids(await store.findRecentActiveByUser(UA.id, new Date(0))),
             ids(own),
           );
-          assert.deepEqual(ids(await store.findExpiredActive(new Date())), [
-            own[0].id,
-          ]);
-          assert.equal(await store.countByStatus(SessionStatus.ACTIVE), 2);
-          assert.equal(await store.countActiveByUser(UB.id), 0);
+          assert.deepEqual(
+            ids(
+              await asSessionAdmin(UA, () =>
+                store.findExpiredActive(new Date()),
+              ),
+            ),
+            [own[0].id],
+          );
+          assert.equal(
+            await asSessionAdmin(UA, () =>
+              store.countByStatus(SessionStatus.ACTIVE),
+            ),
+            2,
+          );
+          await rejects(() => store.countActiveByUser(UB.id));
           assert.equal(await store.countActiveByUser(UA.id), 2);
-          assert.equal(await store.countSuspicious(), 0);
-          assert.equal(await store.countLocked(), 0);
+          assert.equal(
+            await asSessionAdmin(UA, () => store.countSuspicious()),
+            0,
+          );
+          assert.equal(await asSessionAdmin(UA, () => store.countLocked()), 0);
           await rejects(() =>
             scoped(null, () => store.findById(own[0].sessionId)),
           );
@@ -1237,19 +1355,22 @@ module.exports = async function persistenceCases({
             .getRepository(User)
             .update(UA.id, { organizationId: B.id });
           try {
-            assert.equal(await store.findById(own[0].sessionId), null);
+            await rejects(() => store.findById(own[0].sessionId));
             assert.equal(await users.userExists(UA.id), false);
             await rejects(() =>
               store.updateBySessionId(own[0].sessionId, { requestCount: 9 }),
             );
             await scoped(UB, async () => {
-              assert.equal(
-                (await store.findById(own[0].sessionId)).id,
-                own[0].id,
-              );
-              assert.equal(await users.userExists(UA.id), true);
-              await store.updateBySessionId(own[0].sessionId, {
-                requestCount: 10,
+              await rejects(() => store.findById(own[0].sessionId));
+              await asSessionAdmin(UB, async () => {
+                assert.equal(
+                  (await store.findById(own[0].sessionId)).id,
+                  own[0].id,
+                );
+                assert.equal(await users.userExists(UA.id), true);
+                await store.updateBySessionId(own[0].sessionId, {
+                  requestCount: 10,
+                });
               });
             });
             assert.equal(
@@ -1288,6 +1409,7 @@ module.exports = async function persistenceCases({
       ]);
     }
   } finally {
+    await authorityRedis.quit();
     if (revisionId) await setupDs.getRepository(Revision).delete(revisionId);
     await setupDs.getRepository(Board).delete([boardA.id, boardB.id]);
   }

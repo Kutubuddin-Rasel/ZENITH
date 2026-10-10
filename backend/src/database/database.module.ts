@@ -1,3 +1,5 @@
+import { AuthorizationTargetReader } from '../core/auth/authorization/authorization-target';
+import { PostgresAuthorizationTargetAdapter } from './authorization/postgres-authorization-target.adapter';
 import { DynamicModule, Global, Module, Provider } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -74,6 +76,10 @@ const REPOSITORY_PROVIDERS: Provider[] = [
 ];
 
 const SERVICE_PROVIDERS: Provider[] = [
+  {
+    provide: AuthorizationTargetReader,
+    useClass: PostgresAuthorizationTargetAdapter,
+  },
   QueryCacheService,
   PaginationService,
   QueryAnalyzerService,
@@ -81,6 +87,7 @@ const SERVICE_PROVIDERS: Provider[] = [
 ];
 
 const EXPORTED_TOKENS = [
+  AuthorizationTargetReader,
   QueryCacheService,
   PaginationService,
   QueryAnalyzerService,

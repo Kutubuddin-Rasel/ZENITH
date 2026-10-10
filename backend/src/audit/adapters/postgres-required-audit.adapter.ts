@@ -38,6 +38,8 @@ const TARGETS = {
   issue: 'issues',
   comment: 'comments',
   attachment: 'attachments',
+  session: 'sessions',
+  organization: 'organizations',
 } as const;
 
 @Injectable()

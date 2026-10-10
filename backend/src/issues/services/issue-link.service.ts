@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   BadRequestException,
   Injectable,
@@ -24,6 +25,7 @@ export class IssueLinkService implements IIssueLinkCommand {
     private readonly query: IssueQueryService,
     private readonly issueRepo: IssueRepository,
     private readonly issueLinkRepo: IssueLinkRepository,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   /** Add a semantic link between issues. */
@@ -34,6 +36,16 @@ export class IssueLinkService implements IIssueLinkCommand {
     type: LinkType,
     userId: string,
   ): Promise<IssueLink> {
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: sourceIssueId },
+        { kind: 'issue', id: targetIssueId },
+      ],
+      userId,
+    );
+
     // Verify source exists and user has access.
     await this.query.findOne(projectId, sourceIssueId, userId);
 
@@ -66,6 +78,15 @@ export class IssueLinkService implements IIssueLinkCommand {
     linkId: string,
     userId: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue-link', id: linkId },
+      ],
+      userId,
+    );
+
     const link = await this.issueLinkRepo.findOne({
       where: { id: linkId },
       relations: ['sourceIssue'],

@@ -84,14 +84,18 @@ export class PostgresReleaseRepository implements IReleaseRepository {
     await repo.remove(release);
   }
 
-  findReleaseDetail(
+  async findReleaseDetail(
     projectId: string,
     releaseId: string,
   ): Promise<Release | null> {
-    return this.relRepo.findOne({
-      where: { id: releaseId, projectId },
-      relations: ['issueLinks', 'issueLinks.issue'],
+    const release = await this.relRepo.findOneBy({ id: releaseId, projectId });
+    if (!release) return null;
+    // Keep each scoped relation query shallow so TypeORM preserves its SQL aliases.
+    release.issueLinks = await this.linkRepo.find({
+      where: { releaseId },
+      relations: ['issue'],
     });
+    return release;
   }
 
   findAllReleases(projectId: string): Promise<Release[]> {

@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../core/auth/authorization/target-authorization.service';
 import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 import {
   Inject,
@@ -74,6 +75,7 @@ export class WebhooksService {
     @Inject(ENCRYPTION_SERVICE_TOKEN)
     private readonly encryptionService: IEncryptionService,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.webhookRepo = tenantRepositoryFactory.create(
       webhookRepo,
@@ -130,6 +132,10 @@ export class WebhooksService {
    * Only the ciphertext (iv:authTag:encrypted) is stored.
    */
   async create(projectId: string, dto: CreateWebhookDto): Promise<Webhook> {
+    await this.authorization.authorize('projects:settings', [
+      { kind: 'project', id: projectId },
+    ]);
+
     const plainSecret = generateHexToken(64);
     const encryptedSecret = this.encryptionService.encrypt(plainSecret);
 
@@ -150,6 +156,10 @@ export class WebhooksService {
    * Authorization: ProjectRoleGuard validates projectId in controller.
    */
   async findAll(projectId: string): Promise<Webhook[]> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
+
     return this.webhookRepo.find({
       where: { projectId },
       order: { createdAt: 'DESC' },
@@ -161,6 +171,12 @@ export class WebhooksService {
    * Authorization: Service-level — resolves webhook.projectId → role check.
    */
   async findOne(id: string, userId?: string): Promise<Webhook> {
+    await this.authorization.authorize(
+      'projects:view',
+      [{ kind: 'webhook', id: id }],
+      userId,
+    );
+
     const webhook = await this.webhookRepo.findOne({ where: { id } });
     if (!webhook) {
       throw new NotFoundException('Webhook not found');
@@ -182,6 +198,12 @@ export class WebhooksService {
     updates: { url?: string; events?: string[]; isActive?: boolean },
     userId?: string,
   ): Promise<Webhook> {
+    await this.authorization.authorize(
+      'projects:settings',
+      [{ kind: 'webhook', id: id }],
+      userId,
+    );
+
     const webhook = await this.webhookRepo.findOne({ where: { id } });
     if (!webhook) {
       throw new NotFoundException('Webhook not found');
@@ -191,7 +213,10 @@ export class WebhooksService {
       await this.authorizeWebhookAccess(webhook, userId, WEBHOOK_ADMIN_ROLES);
     }
 
-    Object.assign(webhook, updates);
+    for (const key of ['url', 'events', 'isActive'] as const) {
+      if (updates[key] !== undefined)
+        Object.assign(webhook, { [key]: updates[key] });
+    }
     return this.webhookRepo.save(webhook);
   }
 
@@ -200,6 +225,12 @@ export class WebhooksService {
    * Authorization: Service-level — only PROJECT_LEAD can delete.
    */
   async remove(id: string, userId?: string): Promise<void> {
+    await this.authorization.authorize(
+      'projects:settings',
+      [{ kind: 'webhook', id: id }],
+      userId,
+    );
+
     const webhook = await this.webhookRepo.findOne({ where: { id } });
     if (!webhook) {
       throw new NotFoundException('Webhook not found');
@@ -228,6 +259,10 @@ export class WebhooksService {
     event: string,
     payload: object,
   ): Promise<void> {
+    await this.authorization.authorize('projects:settings', [
+      { kind: 'project', id: projectId },
+    ]);
+
     const webhooks = await this.webhookRepo.find({
       where: { projectId, isActive: true },
     });
@@ -265,6 +300,12 @@ export class WebhooksService {
     limit = 50,
     userId?: string,
   ): Promise<WebhookLog[]> {
+    await this.authorization.authorize(
+      'projects:view',
+      [{ kind: 'webhook', id: webhookId }],
+      userId,
+    );
+
     if (userId) {
       const webhook = await this.webhookRepo.findOne({
         where: { id: webhookId },
@@ -287,6 +328,12 @@ export class WebhooksService {
    * Authorization: Service-level — only PROJECT_LEAD can test.
    */
   async test(webhookId: string, userId?: string): Promise<void> {
+    await this.authorization.authorize(
+      'projects:settings',
+      [{ kind: 'webhook', id: webhookId }],
+      userId,
+    );
+
     const webhook = await this.webhookRepo.findOne({
       where: { id: webhookId },
     });
@@ -311,16 +358,28 @@ export class WebhooksService {
 
   @OnEvent('issue.**')
   handleIssueEvent(event: { projectId: string; action: string; data: any }) {
-    void this.trigger(event.projectId, `issue.${event.action}`, event.data);
+    void this.trigger(
+      event.projectId,
+      `issue.${event.action}`,
+      event.data,
+    ).catch(() => this.logger.warn('Webhook event admission denied'));
   }
 
   @OnEvent('sprint.**')
   handleSprintEvent(event: { projectId: string; action: string; data: any }) {
-    void this.trigger(event.projectId, `sprint.${event.action}`, event.data);
+    void this.trigger(
+      event.projectId,
+      `sprint.${event.action}`,
+      event.data,
+    ).catch(() => this.logger.warn('Webhook event admission denied'));
   }
 
   @OnEvent('project.**')
   handleProjectEvent(event: { projectId: string; action: string; data: any }) {
-    void this.trigger(event.projectId, `project.${event.action}`, event.data);
+    void this.trigger(
+      event.projectId,
+      `project.${event.action}`,
+      event.data,
+    ).catch(() => this.logger.warn('Webhook event admission denied'));
   }
 }

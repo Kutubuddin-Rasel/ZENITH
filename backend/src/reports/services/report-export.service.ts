@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { PassThrough } from 'stream';
 import { ReportProviderRegistry } from './report-provider.registry';
 import { ReportFormatterRegistry } from './report-formatter.registry';
@@ -28,6 +29,7 @@ export class ReportExportService implements IReportExporter {
   constructor(
     private readonly providers: ReportProviderRegistry,
     private readonly formatters: ReportFormatterRegistry,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async export(
@@ -35,6 +37,16 @@ export class ReportExportService implements IReportExporter {
     format: ReportFormat,
     ctx: ReportRequestContext,
   ): Promise<PassThrough> {
+    await this.authorization.authorize(
+      'reports:export',
+      [
+        { kind: 'project', id: ctx.projectId },
+        ...(ctx.sprintId
+          ? [{ kind: 'sprint' as const, id: ctx.sprintId }]
+          : []),
+      ],
+      ctx.userId,
+    );
     const table = await this.providers.get(type).fetch(ctx);
     const stream = this.formatters.get(format).render(table);
     this.logger.log(`Exported "${type}" as ${format} ("${table.title}")`);

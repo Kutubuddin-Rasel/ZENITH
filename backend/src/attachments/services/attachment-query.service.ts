@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 // src/attachments/services/attachment-query.service.ts
 //
 // Attachment Query Service — CQRS Read Side (IAttachmentQuery)
@@ -34,11 +35,18 @@ export class AttachmentQueryService implements IAttachmentQuery {
     private readonly repo: IAttachmentRepository,
     @Inject(PROJECT_MEMBER_QUERY_TOKEN)
     private readonly memberQuery: IProjectMemberQuery,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async listForTarget(
     ctx: AttachmentContext,
   ): Promise<readonly AttachmentView[]> {
+    await this.authorization.authorize(
+      'attachments:view',
+      this.registry.authorizationTargets(ctx),
+      ctx.userId,
+    );
+
     const spec = this.registry.resolve(ctx.target);
     await spec.assertParent(ctx);
     return this.repo.findByTarget(spec.column, this.targetValue(ctx), true);
@@ -48,12 +56,15 @@ export class AttachmentQueryService implements IAttachmentQuery {
     projectId: string,
     userId: string,
   ): Promise<readonly AttachmentHistoryView[]> {
+    await this.authorization.authorize(
+      'attachments:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     // Audit trail is privileged: ProjectLead / Super-Admin only (legacy parity).
     const role = await this.memberQuery.getUserRole(projectId, userId);
-    if (
-      role !== ProjectRole.PROJECT_LEAD &&
-      (role as unknown as string) !== 'Super-Admin'
-    ) {
+    if (role !== ProjectRole.PROJECT_LEAD) {
       throw new ForbiddenException(
         'Only ProjectLead and Super-Admin can view attachment history',
       );
@@ -65,6 +76,15 @@ export class AttachmentQueryService implements IAttachmentQuery {
     ctx: AttachmentContext,
     attachmentId: string,
   ): Promise<AttachmentView> {
+    await this.authorization.authorize(
+      'attachments:view',
+      [
+        ...this.registry.authorizationTargets(ctx),
+        { kind: 'attachment', id: attachmentId },
+      ],
+      ctx.userId,
+    );
+
     // SECURITY: enforce membership here (the legacy handler fetched the role and
     // discarded it — downloads were effectively unauthenticated against tenancy).
     const role = await this.memberQuery.getUserRole(ctx.projectId, ctx.userId);

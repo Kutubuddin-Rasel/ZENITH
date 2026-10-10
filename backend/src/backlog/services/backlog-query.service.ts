@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { Inject, Injectable } from '@nestjs/common';
 
 import { PROJECT_MEMBER_QUERY_TOKEN } from '../../membership/constants/membership.tokens';
@@ -33,6 +34,7 @@ export class BacklogQueryService implements IBacklogQuery {
     private readonly members: IProjectMemberQuery,
     private readonly reads: BacklogReadRepository,
     private readonly cache: BacklogCacheService,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async getBacklog(
@@ -40,6 +42,12 @@ export class BacklogQueryService implements IBacklogQuery {
     userId: string,
     query?: BacklogQueryDto,
   ): Promise<PaginatedBacklogResponse<IssueView>> {
+    await this.authorization.authorize(
+      'backlog:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     // Membership assertion (throws if the user is not a project member).
     await this.members.getUserRole(projectId, userId);
 

@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import {
   Controller,
   Get,
@@ -26,7 +27,7 @@ export class AutomationRulesController {
   @Post()
   @RequirePermission('projects:edit')
   async createRule(
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
     @Body()
     body: {
       projectId: string;
@@ -43,7 +44,7 @@ export class AutomationRulesController {
     try {
       const rule = await this.automationRulesService.createRule(
         body.projectId,
-        req.user.id,
+        req.user.userId,
         body,
       );
 
@@ -52,6 +53,7 @@ export class AutomationRulesController {
         data: rule,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -81,6 +83,7 @@ export class AutomationRulesController {
         data: rules,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -99,6 +102,7 @@ export class AutomationRulesController {
         data: rule,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -110,7 +114,7 @@ export class AutomationRulesController {
   @RequirePermission('projects:edit')
   async updateRule(
     @Param('id') id: string,
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
     @Body()
     body: {
       name?: string;
@@ -126,7 +130,7 @@ export class AutomationRulesController {
     try {
       const rule = await this.automationRulesService.updateRule(
         id,
-        req.user.id,
+        req.user.userId,
         body,
       );
 
@@ -135,6 +139,7 @@ export class AutomationRulesController {
         data: rule,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -146,16 +151,17 @@ export class AutomationRulesController {
   @RequirePermission('projects:edit')
   async deleteRule(
     @Param('id') id: string,
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
   ) {
     try {
-      await this.automationRulesService.deleteRule(id, req.user.id);
+      await this.automationRulesService.deleteRule(id, req.user.userId);
 
       return {
         success: true,
         message: 'Rule deleted successfully',
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -167,12 +173,12 @@ export class AutomationRulesController {
   @RequirePermission('projects:edit')
   async toggleRule(
     @Param('id') id: string,
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
   ) {
     try {
       const rule = await this.automationRulesService.toggleRule(
         id,
-        req.user.id,
+        req.user.userId,
       );
 
       return {
@@ -180,6 +186,7 @@ export class AutomationRulesController {
         data: rule,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -208,6 +215,7 @@ export class AutomationRulesController {
         data: result,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -235,6 +243,7 @@ export class AutomationRulesController {
         data: result,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -253,6 +262,7 @@ export class AutomationRulesController {
         data: analytics,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',

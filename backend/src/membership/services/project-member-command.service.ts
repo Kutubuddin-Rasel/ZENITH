@@ -1,3 +1,5 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
+import { RBAC_ROLE_QUERY_TOKEN, type IRoleQueryService } from '../../rbac';
 import {
   BadRequestException,
   Inject,
@@ -58,6 +60,8 @@ export class ProjectMemberCommandService implements IProjectMemberCommand {
     private readonly auditLogsService: AuditLogsService,
     private readonly eventEmitter: EventEmitter2,
     private readonly cls: ClsService,
+    private readonly authorization: TargetAuthorizationService,
+    @Inject(RBAC_ROLE_QUERY_TOKEN) private readonly roles: IRoleQueryService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -68,22 +72,37 @@ export class ProjectMemberCommandService implements IProjectMemberCommand {
     command: AddMemberCommand,
     manager?: EntityManager,
   ): Promise<ProjectMemberSummary> {
-    const { projectId, userId, roleName, actorRole } = command;
-
-    if (actorRole) {
-      this.policy.assertCanManageRole(actorRole, roleName);
-    }
+    const { projectId, userId, roleName } = command;
+    const authority = command.inviteId
+      ? await this.authorization.authorizeInvitationMembership(
+          command.inviteId,
+          projectId,
+          userId,
+          roleName,
+        )
+      : (
+          await this.authorization.authorize('members:add', [
+            { kind: 'project', id: projectId },
+          ])
+        ).membership;
+    this.policy.assertCanManageRole(
+      authority.roleName as ProjectRole,
+      roleName,
+    );
+    await this.authorization.assertTenantUser(userId);
+    const roleId = await this.canonicalRoleId(roleName);
 
     const existing = await this.repository.findOne(projectId, userId, manager);
 
     if (existing) {
-      if (existing.roleName === roleName) {
+      if (existing.roleName === roleName && existing.roleId === roleId) {
         throw new BadRequestException('User already a member of this project');
       }
 
       // Idempotent re-add with a different role → role change.
       const oldRole = existing.roleName;
       existing.roleName = roleName;
+      existing.roleId = roleId;
       const updated = await this.repository.save(existing, manager);
 
       await this.emitAuditLog({
@@ -106,6 +125,7 @@ export class ProjectMemberCommandService implements IProjectMemberCommand {
     pm.projectId = projectId;
     pm.userId = userId;
     pm.roleName = roleName;
+    pm.roleId = roleId;
     const saved = await this.repository.save(pm, manager);
 
     await this.emitAuditLog({
@@ -121,6 +141,9 @@ export class ProjectMemberCommandService implements IProjectMemberCommand {
   }
 
   async removeMember(projectId: string, userId: string): Promise<void> {
+    await this.authorization.authorize('members:remove', [
+      { kind: 'project', id: projectId },
+    ]);
     const existing = await this.repository.findOne(projectId, userId);
     if (!existing) {
       throw new BadRequestException('User not a member of this project');
@@ -142,22 +165,29 @@ export class ProjectMemberCommandService implements IProjectMemberCommand {
   async updateMemberRole(
     command: UpdateMemberRoleCommand,
   ): Promise<ProjectMemberSummary> {
-    const { projectId, userId, newRole, actorRole } = command;
-
-    if (actorRole) {
-      this.policy.assertCanManageRole(actorRole, newRole);
-    }
+    const { projectId, userId, newRole } = command;
+    const { membership } = await this.authorization.authorize(
+      'members:update',
+      [{ kind: 'project', id: projectId }],
+    );
+    this.policy.assertCanManageRole(
+      membership.roleName as ProjectRole,
+      newRole,
+    );
+    await this.authorization.assertTenantUser(userId);
+    const roleId = await this.canonicalRoleId(newRole);
 
     const existing = await this.repository.findOne(projectId, userId);
     if (!existing) {
       throw new BadRequestException('User not a member of this project');
     }
-    if (existing.roleName === newRole) {
+    if (existing.roleName === newRole && existing.roleId === roleId) {
       throw new BadRequestException('User already has this role');
     }
 
     const oldRole = existing.roleName;
     existing.roleName = newRole;
+    existing.roleId = roleId;
     const updated = await this.repository.save(existing);
 
     await this.emitAuditLog({
@@ -199,7 +229,7 @@ export class ProjectMemberCommandService implements IProjectMemberCommand {
     await this.auditLogsService.log({
       event_uuid: uuidv4(),
       timestamp: new Date(),
-      tenant_id: params.projectId,
+      tenant_id: this.cls.get<string>('tenantId') ?? '',
       actor_id: this.getActorId(),
       resource_type: 'ProjectMember',
       resource_id: `${params.projectId}:${params.userId}`,
@@ -273,11 +303,18 @@ export class ProjectMemberCommandService implements IProjectMemberCommand {
     );
   }
 
+  private async canonicalRoleId(roleName: ProjectRole): Promise<string | null> {
+    const role = await this.roles.findByLegacyEnum(roleName);
+    if (!role && roleName !== ProjectRole.MEMBER)
+      throw new BadRequestException('Unknown project role');
+    return role?.id ?? null;
+  }
+
   private getActorId(): string {
     try {
-      return this.cls.get('userId') || 'system';
+      return this.cls.get<string>('actorId') || '';
     } catch {
-      return 'system';
+      return '';
     }
   }
 }

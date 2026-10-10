@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { Inject, Injectable } from '@nestjs/common';
 
 import { AbstractSprintRepository } from '../repositories/abstract/sprint.repository.abstract';
@@ -43,12 +44,19 @@ export class SprintAnalyticsService implements ISprintMetrics {
     private readonly projectLookup: ProjectLookupPort,
     private readonly query: SprintQueryService,
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async getVelocity(
     projectId: string,
     _userId: string,
   ): Promise<VelocityResponseDto> {
+    await this.authorization.authorize(
+      'sprints:view',
+      [{ kind: 'project', id: projectId }],
+      _userId,
+    );
+
     const cacheKey = `project:${projectId}:velocity`;
     const cached = await this.cacheStore.get<VelocityResponseDto>(cacheKey);
     if (cached) return cached;
@@ -98,6 +106,15 @@ export class SprintAnalyticsService implements ISprintMetrics {
     sprintId: string,
     userId: string,
   ): Promise<BurndownResponseDto> {
+    await this.authorization.authorize(
+      'sprints:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'sprint', id: sprintId },
+      ],
+      userId,
+    );
+
     const cacheKey = `sprint:${sprintId}:burndown`;
     const cached = await this.cacheStore.get<BurndownResponseDto>(cacheKey);
     if (cached) return cached;
@@ -145,6 +162,15 @@ export class SprintAnalyticsService implements ISprintMetrics {
     sprintId: string,
     userId: string,
   ): Promise<BurnupResponseDto> {
+    await this.authorization.authorize(
+      'sprints:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'sprint', id: sprintId },
+      ],
+      userId,
+    );
+
     const cacheKey = `sprint:${sprintId}:burnup`;
     const cached = await this.cacheStore.get<BurnupResponseDto>(cacheKey);
     if (cached) return cached;

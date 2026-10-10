@@ -1,5 +1,7 @@
+import { TargetAuthorizationService } from '../core/auth/authorization/target-authorization.service';
 import {
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   InternalServerErrorException,
@@ -26,6 +28,7 @@ export class TimerService implements ITimer {
   constructor(
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
     private readonly workLogsService: WorklogCommandService,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async start(
@@ -33,6 +36,15 @@ export class TimerService implements ITimer {
     projectId: string,
     issueId: string,
   ): Promise<ActiveTimerPayload> {
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     const key = buildTimerKey(userId);
     const existing = await this.cacheStore.get<ActiveTimerPayload>(key, {
       namespace: TIMER_NAMESPACE,
@@ -64,6 +76,8 @@ export class TimerService implements ITimer {
     userId: string,
     options: { note?: string; billable?: boolean; hourlyRate?: number },
   ): Promise<WorkLog> {
+    await this.authorization.currentActor(userId);
+
     const key = buildTimerKey(userId);
     const payload = await this.cacheStore.get<ActiveTimerPayload>(key, {
       namespace: TIMER_NAMESPACE,
@@ -72,6 +86,16 @@ export class TimerService implements ITimer {
       throw new NotFoundException('No active timer found');
     }
 
+    if (payload.userId !== userId)
+      throw new ForbiddenException('Timer actor mismatch');
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: payload.projectId },
+        { kind: 'issue', id: payload.issueId },
+      ],
+      userId,
+    );
     // ATOMIC BOUNDARY: delete first; only persist a WorkLog if Redis ACK'd the delete.
     const deleted = await this.cacheStore.del(key, {
       namespace: TIMER_NAMESPACE,
@@ -111,11 +135,23 @@ export class TimerService implements ITimer {
   }
 
   async status(userId: string): Promise<TimerStatus | null> {
+    await this.authorization.currentActor(userId);
+
     const key = buildTimerKey(userId);
     const payload = await this.cacheStore.get<ActiveTimerPayload>(key, {
       namespace: TIMER_NAMESPACE,
     });
     if (!payload) return null;
+    if (payload.userId !== userId)
+      throw new ForbiddenException('Timer actor mismatch');
+    await this.authorization.authorize(
+      'issues:view',
+      [
+        { kind: 'project', id: payload.projectId },
+        { kind: 'issue', id: payload.issueId },
+      ],
+      userId,
+    );
     const elapsedMs = Date.now() - new Date(payload.startedAt).getTime();
     return {
       userId: payload.userId,

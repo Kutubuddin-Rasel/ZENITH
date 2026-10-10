@@ -100,6 +100,17 @@ describe('C1 whole application authenticated tenant context', () => {
         roleName: ProjectRole.MEMBER,
       },
     ]);
+    const [leadRole] = await db.query<Array<{ id: string }>>(
+      'SELECT id FROM roles WHERE "isSystemRole"=true AND "legacyEnumValue"=$1',
+      [ProjectRole.PROJECT_LEAD],
+    );
+    expect(leadRole).toBeDefined();
+    await db.getRepository(ProjectMember).save({
+      userId: admin.user.id,
+      projectId: own.id,
+      roleName: ProjectRole.PROJECT_LEAD,
+      roleId: leadRole.id,
+    });
     ownBoard = await db
       .getRepository(Board)
       .save({ name: 'C1 A board', projectId: own.id });
@@ -134,10 +145,11 @@ describe('C1 whole application authenticated tenant context', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
     expect((response.body as { data: { id: string } }).data.id).toBe(own.id);
-    await request(app.getHttpServer() as App)
+    const denied = await request(app.getHttpServer() as App)
       .get(`/projects/${foreign.id}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .expect(404);
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect([403, 404]).toContain(denied.status);
+    expect(JSON.stringify(denied.body)).not.toContain(foreign.name);
   });
   it('denies an ordinary foreign-resource request', async () => {
     const response = await request(app.getHttpServer() as App)

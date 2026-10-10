@@ -70,6 +70,12 @@ export interface BulkInviteRepoResult {
 }
 
 export abstract class AbstractInviteRepository {
+  abstract respondInTransaction(
+    inviteId: string,
+    userId: string,
+    accept: boolean,
+    reason?: string,
+  ): Promise<Invite>;
   /** Resolve by primary key. Returns `null` if not found. */
   abstract findById(id: string): Promise<Invite | null>;
 

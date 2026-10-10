@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
 /* eslint-disable @typescript-eslint/unbound-method */
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -60,6 +61,7 @@ describe('BoardQueryService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         BoardQueryService,
         BoardAuthzService,
         { provide: BoardRepository, useValue: boardRepo },

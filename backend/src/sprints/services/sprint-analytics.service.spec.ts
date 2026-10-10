@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../test/harness/unit-authorization';
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { SprintAnalyticsService } from './sprint-analytics.service';
@@ -63,6 +64,7 @@ describe('SprintAnalyticsService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         SprintAnalyticsService,
         { provide: AbstractSprintRepository, useValue: sprintRepo },
         { provide: AbstractSprintSnapshotRepository, useValue: snapshotRepo },

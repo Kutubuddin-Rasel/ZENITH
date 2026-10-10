@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import { Controller, Get, Post, Body, UseGuards } from '@nestjs/common';
 import { WorkflowDesignerService } from '../services/workflow-designer.service';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
@@ -52,6 +53,7 @@ export class WorkflowDesignerController {
         data: validation,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -79,6 +81,7 @@ export class WorkflowDesignerController {
         data: result,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -99,6 +102,7 @@ export class WorkflowDesignerController {
         data: { code },
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',

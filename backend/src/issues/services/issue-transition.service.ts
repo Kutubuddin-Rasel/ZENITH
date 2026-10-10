@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { TenantRepositoryFactory } from '../../core/tenant';
 import {
   BadRequestException,
@@ -59,6 +60,7 @@ export class IssueTransitionService implements IIssueTransition {
     private readonly auditPort: AuditPort,
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   /**
@@ -72,6 +74,15 @@ export class IssueTransitionService implements IIssueTransition {
     userId: string,
     manager?: EntityManager,
   ): Promise<Issue> {
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     const issue = await this.query.findOne(projectId, issueId, userId);
     const userRole = await this.projectMembersService.getUserRole(
       projectId,
@@ -143,6 +154,21 @@ export class IssueTransitionService implements IIssueTransition {
     userId: string,
     dto: MoveIssueDto,
   ): Promise<Issue> {
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+        ...(dto.targetSprintId
+          ? [{ kind: 'sprint' as const, id: dto.targetSprintId }]
+          : []),
+        ...(dto.targetStatusId
+          ? [{ kind: 'status' as const, id: dto.targetStatusId }]
+          : []),
+      ],
+      userId,
+    );
+
     const issue = await this.query.findOne(projectId, issueId, userId);
 
     if (

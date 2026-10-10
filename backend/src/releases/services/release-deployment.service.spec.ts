@@ -1,3 +1,4 @@
+import { UnitAuthority } from '../../../test/harness/unit-authorization';
 /* eslint-disable @typescript-eslint/unbound-method, @typescript-eslint/no-unsafe-assignment */
 // src/releases/services/release-deployment.service.spec.ts
 import { ForbiddenException } from '@nestjs/common';
@@ -46,6 +47,7 @@ describe('ReleaseDeploymentService', () => {
       members as never,
       audit as never,
       notifications as never,
+      new UnitAuthority(),
     );
   });
 

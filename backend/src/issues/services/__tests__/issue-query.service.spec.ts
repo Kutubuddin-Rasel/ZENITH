@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 
@@ -47,6 +48,7 @@ describe('IssueQueryService', () => {
     jest.clearAllMocks();
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         IssueQueryService,
         { provide: IssueRepository, useValue: mockIssueRepo },
         { provide: IssueLinkRepository, useValue: mockIssueLinkRepo },

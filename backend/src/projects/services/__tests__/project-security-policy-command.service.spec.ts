@@ -1,7 +1,8 @@
+import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
 /* eslint-disable @typescript-eslint/require-await */
 import { Test, TestingModule } from '@nestjs/testing';
 
-import { CACHE_STORE_TOKEN } from '../../../cache/constants/cache.tokens';
+import { SECURITY_STORE_TOKEN } from '../../../cache/constants/cache.tokens';
 import { ProjectSecurityPolicyRepository } from '../../../database/repositories/project-security-policy.repository';
 
 import { ProjectSecurityPolicyCommandService } from '../project-security-policy-command.service';
@@ -18,12 +19,14 @@ describe('ProjectSecurityPolicyCommandService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    cacheStore.set.mockResolvedValue(true);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         ProjectSecurityPolicyCommandService,
         { provide: ProjectSecurityPolicyRepository, useValue: policyRepo },
-        { provide: CACHE_STORE_TOKEN, useValue: cacheStore },
+        { provide: SECURITY_STORE_TOKEN, useValue: cacheStore },
       ],
     }).compile();
 
@@ -50,16 +53,19 @@ describe('ProjectSecurityPolicyCommandService', () => {
 
       const result = await service.getOrCreate('p1');
 
-      expect(policyRepo.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: 'p1',
-          require2FA: false,
-          requirePasswordMinLength: 8,
-          maxSessionTimeoutMinutes: 480,
-          notifyOnPolicyViolation: true,
-        }),
-      );
-      expect(result).toBe(draft);
+      // C3 preserves the default view while making authorized GET nonpersisting.
+      expect(result).toMatchObject({
+        id: null,
+        projectId: 'p1',
+        require2FA: false,
+        requirePasswordMinLength: 8,
+        maxSessionTimeoutMinutes: 480,
+        notifyOnPolicyViolation: true,
+        createdAt: null,
+        updatedAt: null,
+      });
+      expect(policyRepo.create).not.toHaveBeenCalled();
+      expect(policyRepo.save).not.toHaveBeenCalled();
     });
   });
 

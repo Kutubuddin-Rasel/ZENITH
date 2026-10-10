@@ -1,3 +1,5 @@
+import { HttpException } from '@nestjs/common';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import {
   Controller,
@@ -49,6 +51,7 @@ export class WorkflowsController {
     @InjectRepository(WorkflowExecution)
     executionRepo: Repository<WorkflowExecution>,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.workflowRepo = tenantRepositoryFactory.create(
       workflowRepo,
@@ -63,12 +66,18 @@ export class WorkflowsController {
   @Post()
   @RequirePermission('projects:edit')
   async createWorkflow(
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
     @Body() dto: CreateWorkflowDto,
   ) {
+    const { actor } = await this.authorization.authorize(
+      'projects:update',
+      [{ kind: 'project', id: dto.projectId }],
+      req.user.userId,
+    );
     const workflow = this.workflowRepo.create({
       projectId: dto.projectId,
-      createdBy: req.user.id,
+      createdBy: actor.id,
+      organizationId: actor.organizationId,
       name: dto.name,
       description: dto.description,
       definition: dto.definition as unknown as WorkflowDefinition,
@@ -89,7 +98,7 @@ export class WorkflowsController {
   @Get()
   @RequirePermission('projects:view')
   async getWorkflows(
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
     @Query('projectId') projectId?: string,
     @Query('category') category?: string,
     @Query('search') search?: string,
@@ -150,11 +159,11 @@ export class WorkflowsController {
   @RequirePermission('projects:edit')
   async updateWorkflow(
     @Param('id') id: string,
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
     @Body() dto: UpdateWorkflowDto,
   ) {
     const workflow = await this.workflowRepo.findOne({
-      where: { id, createdBy: req.user.id },
+      where: { id, createdBy: req.user.userId },
     });
 
     if (!workflow) {
@@ -187,10 +196,10 @@ export class WorkflowsController {
   @RequirePermission('projects:edit')
   async deleteWorkflow(
     @Param('id') id: string,
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: { userId: string } },
   ) {
     const workflow = await this.workflowRepo.findOne({
-      where: { id, createdBy: req.user.id },
+      where: { id, createdBy: req.user.userId },
     });
 
     if (!workflow) {
@@ -230,6 +239,7 @@ export class WorkflowsController {
         data: execution,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -268,6 +278,7 @@ export class WorkflowsController {
         data: execution,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -286,6 +297,7 @@ export class WorkflowsController {
         message: 'Execution cancelled successfully',
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -306,6 +318,7 @@ export class WorkflowsController {
         data: execution,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -344,6 +357,7 @@ export class WorkflowsController {
         data: result,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -370,6 +384,7 @@ export class WorkflowsController {
         data: validation,
       };
     } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',

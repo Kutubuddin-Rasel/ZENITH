@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
@@ -34,6 +35,7 @@ describe('IssueLinkService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         IssueLinkService,
         { provide: IssueQueryService, useValue: mockQuery },
         { provide: IssueRepository, useValue: mockIssueRepo },

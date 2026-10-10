@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ForbiddenException } from '@nestjs/common';
 
@@ -32,6 +33,7 @@ describe('BacklogOrderingService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         BacklogOrderingService,
         { provide: PROJECT_MEMBER_QUERY_TOKEN, useValue: mockMembers },
         { provide: ISSUE_RANKING_TOKEN, useValue: mockRanking },

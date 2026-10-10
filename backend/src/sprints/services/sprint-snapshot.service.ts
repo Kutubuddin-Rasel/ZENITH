@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
+import { Inject, Injectable, NotImplementedException } from '@nestjs/common';
 
 import { AbstractSprintRepository } from '../repositories/abstract/sprint.repository.abstract';
 import { AbstractSprintSnapshotRepository } from '../repositories/abstract/sprint-snapshot.repository.abstract';
@@ -28,9 +29,14 @@ export class SprintSnapshotService implements ISprintSnapshot {
     private readonly snapshotRepo: AbstractSprintSnapshotRepository,
     @Inject(CACHE_INVALIDATOR_TOKEN)
     private readonly cacheInvalidator: ICacheInvalidator,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async captureSnapshot(sprintId: string): Promise<void> {
+    await this.authorization.authorize('sprints:update', [
+      { kind: 'sprint', id: sprintId },
+    ]);
+
     const sprint = await this.sprintRepo.findById(sprintId);
     if (!sprint || sprint.status !== SprintStatus.ACTIVE) return;
 
@@ -66,6 +72,6 @@ export class SprintSnapshotService implements ISprintSnapshot {
   }
 
   findAllActiveSystemWide(): Promise<readonly SprintView[]> {
-    return this.sprintRepo.findAllActiveSystemWide();
+    throw new NotImplementedException('SYSTEM_SPRINT_SNAPSHOTS_UNAVAILABLE');
   }
 }

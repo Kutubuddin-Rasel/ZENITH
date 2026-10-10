@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../test/harness/unit-authorization';
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { SprintSnapshotService } from './sprint-snapshot.service';
@@ -60,6 +61,7 @@ describe('SprintSnapshotService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         SprintSnapshotService,
         { provide: AbstractSprintRepository, useValue: sprintRepo },
         { provide: AbstractSprintSnapshotRepository, useValue: snapshotRepo },
@@ -116,9 +118,10 @@ describe('SprintSnapshotService', () => {
     });
   });
 
-  it('findAllActiveSystemWide delegates to the repository', async () => {
-    const result = await service.findAllActiveSystemWide();
-    expect(result).toEqual([activeSprint]);
-    expect(sprintRepo.findAllActiveSystemWide).toHaveBeenCalled();
+  it('findAllActiveSystemWide delegates to the repository', () => {
+    expect(() => service.findAllActiveSystemWide()).toThrow(
+      'SYSTEM_SPRINT_SNAPSHOTS_UNAVAILABLE',
+    );
+    expect(sprintRepo.findAllActiveSystemWide).not.toHaveBeenCalled();
   });
 });

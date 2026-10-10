@@ -82,7 +82,9 @@ export function ownershipPredicate(
   });
   for (const edge of scalarOwnershipParents(metadata)) {
     const parentAlias = `${alias}_scalar_${predicates.length}`;
-    const predicate = `EXISTS (SELECT 1 FROM ${quote(edge.parent.tableName)} ${quote(parentAlias)} WHERE ${quote(parentAlias)}."id" = ${column(edge.column)} AND (${ownershipPredicate(edge.parent, parentAlias, tenantId, visited)}))`;
+    // Invites persist projectId as varchar in the accepted schema.
+    const parentId = `${quote(parentAlias)}."id"${metadata.tableName === 'invites' && edge.column === 'projectId' ? '::text' : ''}`;
+    const predicate = `EXISTS (SELECT 1 FROM ${quote(edge.parent.tableName)} ${quote(parentAlias)} WHERE ${parentId} = ${column(edge.column)} AND (${ownershipPredicate(edge.parent, parentAlias, tenantId, visited)}))`;
     predicates.push({ predicate, key: column(edge.column) });
   }
   if (direct)

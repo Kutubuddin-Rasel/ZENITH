@@ -1,7 +1,7 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
+  HttpException,
   Get,
   HttpCode,
   HttpStatus,
@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RequirePermission } from '../auth/decorators/require-permission.decorator';
 import { UpdateProjectSecurityPolicyDto } from './dto/project-security-policy.dto';
 import { ProjectSecurityPolicyCommandService } from './services/project-security-policy-command.service';
 
@@ -40,35 +41,31 @@ export class ProjectSecurityPolicyController {
   ) {}
 
   @Get(':id/security-policy')
+  @RequirePermission('projects:settings')
   async getPolicy(@Param('id') projectId: string) {
     return this.policyCommand.getOrCreate(projectId);
   }
 
   @Patch(':id/security-policy')
+  @RequirePermission('projects:settings')
   @HttpCode(HttpStatus.OK)
   async updatePolicy(
     @Param('id') projectId: string,
     @Body() dto: UpdateProjectSecurityPolicyDto,
     @Request() req: AuthRequest,
   ) {
-    // TODO: Add proper role check via ProjectMembersService
-    // For now, allow Super Admins (and any authenticated caller — the
-    // legacy controller had the same in-progress check structure).
     return this.policyCommand.update(projectId, req.user.userId, dto);
   }
 
   @Get(':id/security-policy/compliance')
-  getCompliance(@Param('id') projectId: string, @Request() req: AuthRequest) {
-    if (!req.user.isSuperAdmin) {
-      throw new ForbiddenException('Access denied');
-    }
-
-    return {
-      projectId,
-      totalMembers: 0,
-      compliantMembers: 0,
-      violations: [],
-      message: 'Compliance check not yet implemented',
-    };
+  @RequirePermission('projects:settings')
+  getCompliance() {
+    throw new HttpException(
+      {
+        message:
+          'COMPLIANCE_UNAVAILABLE: Compliance criteria have not been approved (D-04)',
+      },
+      HttpStatus.NOT_IMPLEMENTED,
+    );
   }
 }

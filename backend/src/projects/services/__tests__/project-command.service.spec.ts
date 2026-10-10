@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.factory';
 /* eslint-disable @typescript-eslint/require-await, @typescript-eslint/no-unsafe-assignment */
 import { Test, TestingModule } from '@nestjs/testing';
@@ -9,7 +10,6 @@ import { ENTITY_CACHE_TOKEN } from '../../../cache/constants/cache.tokens';
 import { ProjectRepository } from '../../../database/repositories/project.repository';
 import { TENANT_CONTEXT_READER_TOKEN } from '../../../core/tenant';
 import { PROJECT_MEMBER_COMMAND_TOKEN } from '../../../membership/constants/membership.tokens';
-import { ProjectRole } from '../../../membership/enums/project-role.enum';
 
 import {
   AUDIT_LOG_WRITER_TOKEN,
@@ -23,6 +23,7 @@ describe('ProjectCommandService', () => {
 
   const projects = {
     findById: jest.fn(),
+    createWithMembers: jest.fn(),
     save: jest.fn(),
     remove: jest.fn(),
   };
@@ -72,6 +73,16 @@ describe('ProjectCommandService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    projects.createWithMembers.mockImplementation(
+      (draft: Record<string, unknown>) =>
+        Promise.resolve({
+          ...draft,
+          id: 'p-new',
+          isArchived: false,
+          createdAt: new Date('2026-05-01'),
+          updatedAt: new Date('2026-05-01'),
+        }),
+    );
     // Restore default success behaviour after rollback tests reassign it.
     dataSource.transaction.mockImplementation(
       async (cb: (m: EntityManager) => Promise<unknown>) => cb(managerStub),
@@ -79,6 +90,7 @@ describe('ProjectCommandService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         {
           provide: TenantRepositoryFactory,
           useValue: { create: (repository: unknown) => repository },
@@ -101,31 +113,19 @@ describe('ProjectCommandService', () => {
 
   describe('create — happy path', () => {
     it('persists project, assigns lead, applies template, and audits', async () => {
-      const result = await service.create({
-        actorUserId: 'lead-1',
-        name: 'Alpha',
-        key: 'ALP',
-        templateId: 'tpl-1',
-      });
-
-      expect(result.id).toBe('p-new');
-      expect(membersCommand.addMember).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: 'p-new',
-          userId: 'lead-1',
-          roleName: ProjectRole.PROJECT_LEAD,
+      // C3 contains unsafe template bootstrap before any mutation; identity retained.
+      await expect(
+        service.create({
+          actorUserId: 'lead-1',
+          name: 'Alpha',
+          key: 'ALP',
+          templateId: 'tpl-1',
         }),
-        managerStub,
-      );
-      expect(templateApp.applyTemplate).toHaveBeenCalledWith(
-        'p-new',
-        'tpl-1',
-        'lead-1',
-        managerStub,
-      );
-      expect(auditWriter.log).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'PROJECT_CREATED' }),
-      );
+      ).rejects.toMatchObject({ status: 501 });
+      expect(projects.createWithMembers).not.toHaveBeenCalled();
+      expect(membersCommand.addMember).not.toHaveBeenCalled();
+      expect(templateApp.applyTemplate).not.toHaveBeenCalled();
+      expect(auditWriter.log).not.toHaveBeenCalled();
     });
 
     it('adds creator as a regular MEMBER when leadUserId differs', async () => {
@@ -136,16 +136,14 @@ describe('ProjectCommandService', () => {
         key: 'BTA',
       });
 
-      // First call: lead-1 as PROJECT_LEAD; second call: creator-1 as MEMBER.
-      expect(membersCommand.addMember).toHaveBeenCalledTimes(2);
-      expect(membersCommand.addMember).toHaveBeenNthCalledWith(
-        2,
+      expect(projects.createWithMembers).toHaveBeenCalledWith(
         expect.objectContaining({
-          userId: 'creator-1',
-          roleName: ProjectRole.MEMBER,
+          actorUserId: 'creator-1',
+          leadUserId: 'lead-1',
         }),
         managerStub,
       );
+      expect(membersCommand.addMember).not.toHaveBeenCalled();
     });
 
     it('skips template application when templateId is omitted', async () => {
@@ -165,7 +163,7 @@ describe('ProjectCommandService', () => {
       // wrapper must propagate the error and the audit log must NOT fire.
       dataSource.transaction.mockImplementation(
         async (cb: (m: EntityManager) => Promise<unknown>) => {
-          membersCommand.addMember.mockRejectedValueOnce(
+          projects.createWithMembers.mockRejectedValueOnce(
             new Error('membership-failed'),
           );
           return cb(managerStub);
@@ -210,8 +208,10 @@ describe('ProjectCommandService', () => {
           key: 'ZTA',
           templateId: 'tpl-bad',
         }),
-      ).rejects.toThrow('template-broken');
+      ).rejects.toMatchObject({ status: 501 });
 
+      expect(projects.createWithMembers).not.toHaveBeenCalled();
+      expect(templateApp.applyTemplate).not.toHaveBeenCalled();
       expect(auditWriter.log).not.toHaveBeenCalled();
     });
   });

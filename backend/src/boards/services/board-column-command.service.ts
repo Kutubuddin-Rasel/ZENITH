@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 
@@ -51,6 +52,7 @@ export class BoardColumnCommandService implements IBoardColumnCommand {
     private readonly eventEmitter: EventEmitter2,
     @Inject(CACHE_INVALIDATOR_TOKEN)
     private readonly cacheInvalidator: ICacheInvalidator,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async addColumn(
@@ -60,6 +62,18 @@ export class BoardColumnCommandService implements IBoardColumnCommand {
     dto: CreateColumnDto,
     organizationId?: string,
   ): Promise<BoardColumn> {
+    await this.authorization.authorize(
+      'boards:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'board', id: boardId },
+        ...(dto.statusId
+          ? [{ kind: 'status' as const, id: dto.statusId }]
+          : []),
+      ],
+      userId,
+    );
+
     const board = await this.loadBoardAndAuthorize(
       projectId,
       boardId,
@@ -68,7 +82,12 @@ export class BoardColumnCommandService implements IBoardColumnCommand {
       'add columns',
     );
 
-    const col = this.columnRepo.create({ boardId, ...dto });
+    const col = this.columnRepo.create({
+      boardId,
+      name: dto.name,
+      columnOrder: dto.columnOrder,
+      statusId: dto.statusId,
+    });
     const saved = await this.columnRepo.save(col);
 
     this.eventEmitter.emit('board.event', {
@@ -93,6 +112,19 @@ export class BoardColumnCommandService implements IBoardColumnCommand {
     dto: UpdateColumnDto,
     organizationId?: string,
   ): Promise<BoardColumn> {
+    await this.authorization.authorize(
+      'boards:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'board', id: boardId },
+        { kind: 'column', id: colId },
+        ...(dto.statusId
+          ? [{ kind: 'status' as const, id: dto.statusId }]
+          : []),
+      ],
+      userId,
+    );
+
     const board = await this.loadBoardAndAuthorize(
       projectId,
       boardId,
@@ -103,7 +135,9 @@ export class BoardColumnCommandService implements IBoardColumnCommand {
 
     const col = await this.columnRepo.findOneByBoard(boardId, colId);
     if (!col) throw new NotFoundException('Column not found');
-    Object.assign(col, dto);
+    for (const key of ['name', 'columnOrder', 'statusId'] as const) {
+      if (dto[key] !== undefined) Object.assign(col, { [key]: dto[key] });
+    }
     const updated = await this.columnRepo.save(col);
 
     this.eventEmitter.emit('board.event', {
@@ -127,6 +161,16 @@ export class BoardColumnCommandService implements IBoardColumnCommand {
     userId: string,
     organizationId?: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'boards:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'board', id: boardId },
+        { kind: 'column', id: colId },
+      ],
+      userId,
+    );
+
     const board = await this.loadBoardAndAuthorize(
       projectId,
       boardId,

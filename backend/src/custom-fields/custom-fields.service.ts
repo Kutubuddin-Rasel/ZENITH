@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../core/auth/authorization/target-authorization.service';
 import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 // src/custom-fields/custom-fields.service.ts
 import {
@@ -46,6 +47,7 @@ export class CustomFieldsService {
     private membersService: IProjectMemberQuery,
     private readonly auditLogsService: AuditLogsService,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.definitionsRepository = tenantRepositoryFactory.create(
       definitionsRepository,
@@ -95,6 +97,12 @@ export class CustomFieldsService {
     userContext: UserContext,
     createDto: CreateCustomFieldDto,
   ): Promise<CustomFieldDefinition> {
+    await this.authorization.authorize(
+      'custom-fields:create',
+      [{ kind: 'project', id: createDto.projectId }],
+      userContext.userId,
+    );
+
     // IDOR Protection: Validate user is PROJECT_LEAD in target project
     await this.validateProjectAccess(
       userContext.userId,
@@ -139,6 +147,12 @@ export class CustomFieldsService {
     userContext: UserContext,
     projectId: string,
   ): Promise<CustomFieldDefinition[]> {
+    await this.authorization.authorize(
+      'custom-fields:view',
+      [{ kind: 'project', id: projectId }],
+      userContext.userId,
+    );
+
     await this.validateProjectAccess(
       userContext.userId,
       projectId,
@@ -163,6 +177,12 @@ export class CustomFieldsService {
     userContext: UserContext,
     id: string,
   ): Promise<CustomFieldDefinition> {
+    await this.authorization.authorize(
+      'custom-fields:view',
+      [{ kind: 'definition', id: id }],
+      userContext.userId,
+    );
+
     // TENANT ISOLATION: Query includes organizationId
     const definition = await this.definitionsRepository.findOne({
       where: {
@@ -195,6 +215,17 @@ export class CustomFieldsService {
     id: string,
     updateDto: UpdateCustomFieldDto,
   ): Promise<CustomFieldDefinition> {
+    await this.authorization.authorize(
+      'custom-fields:update',
+      [
+        { kind: 'definition', id: id },
+        ...(updateDto.projectId
+          ? [{ kind: 'project' as const, id: updateDto.projectId }]
+          : []),
+      ],
+      userContext.userId,
+    );
+
     // TENANT ISOLATION: Query includes organizationId
     const definition = await this.definitionsRepository.findOne({
       where: {
@@ -216,7 +247,16 @@ export class CustomFieldsService {
     );
 
     const oldName = definition.name;
-    Object.assign(definition, updateDto);
+    for (const key of [
+      'name',
+      'type',
+      'description',
+      'options',
+      'isRequired',
+    ] as const) {
+      if (updateDto[key] !== undefined)
+        Object.assign(definition, { [key]: updateDto[key] });
+    }
     const saved = await this.definitionsRepository.save(definition);
 
     // Audit: CUSTOM_FIELD_UPDATED (MEDIUM severity)
@@ -245,6 +285,12 @@ export class CustomFieldsService {
    * SECURITY: Query scoped by organizationId
    */
   async removeDefinition(userContext: UserContext, id: string): Promise<void> {
+    await this.authorization.authorize(
+      'custom-fields:delete',
+      [{ kind: 'definition', id: id }],
+      userContext.userId,
+    );
+
     // TENANT ISOLATION: Query includes organizationId
     const definition = await this.definitionsRepository.findOne({
       where: {
@@ -303,6 +349,15 @@ export class CustomFieldsService {
     issueId: string,
     projectId: string,
   ): Promise<CustomFieldValue[]> {
+    await this.authorization.authorize(
+      'custom-fields:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userContext.userId,
+    );
+
     await this.validateProjectAccess(
       userContext.userId,
       projectId,
@@ -330,6 +385,19 @@ export class CustomFieldsService {
     projectId: string,
     values: { fieldId: string; value: string }[],
   ): Promise<CustomFieldValue[]> {
+    await this.authorization.authorize(
+      'custom-fields:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+        ...values.map((value) => ({
+          kind: 'definition' as const,
+          id: value.fieldId,
+        })),
+      ],
+      userContext.userId,
+    );
+
     await this.validateProjectAccess(
       userContext.userId,
       projectId,

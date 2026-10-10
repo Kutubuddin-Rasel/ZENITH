@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../test/harness/unit-authorization';
 import { Test } from '@nestjs/testing';
 // src/comments/services/comment-command.service.spec.ts
 import { ForbiddenException } from '@nestjs/common';
@@ -51,6 +52,7 @@ describe('CommentCommandService', () => {
     notifications = createNotifications();
     const module = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         CommentCommandService,
         { provide: COMMENT_REPOSITORY_TOKEN, useValue: repo },
         { provide: COMMENT_QUERY_TOKEN, useValue: query },

@@ -1,3 +1,5 @@
+import { TargetAuthorizationService } from '../core/auth/authorization/target-authorization.service';
+import type { AuthorizationTarget } from '../core/auth/authorization/authorization-target';
 import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 // src/revisions/revisions.service.ts
 import {
@@ -57,11 +59,15 @@ export class RevisionsService {
 
   constructor(
     @InjectRepository(Revision)
-    revRepo: Repository<Revision>,
+    private readonly rawRevisionRepo: Repository<Revision>,
     private readonly diffService: DiffService,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
-    this.revRepo = tenantRepositoryFactory.create(revRepo, 'organizationId');
+    this.revRepo = tenantRepositoryFactory.create(
+      rawRevisionRepo,
+      'organizationId',
+    );
   }
 
   /**
@@ -122,6 +128,10 @@ export class RevisionsService {
     entityId: string,
     organizationId: string,
   ): Promise<Revision[]> {
+    await this.authorization.authorize('revisions:view', [
+      { kind: 'revision-parent', id: entityId, entityType: type },
+    ]);
+
     await this.assertTenantAccess(type, entityId, organizationId);
     return this.revRepo.find({
       where: { entityType: type, entityId },
@@ -142,6 +152,11 @@ export class RevisionsService {
     entityType: EntityType,
     entityIds: string[],
   ): Promise<Revision[]> {
+    for (const id of new Set(entityIds))
+      await this.authorization.authorize('revisions:view', [
+        { kind: 'revision-parent', id, entityType },
+      ]);
+
     if (entityIds.length === 0) {
       return [];
     }
@@ -179,6 +194,11 @@ export class RevisionsService {
     revisionId: string,
     organizationId: string,
   ): Promise<ObjectLiteral> {
+    const authority = await this.authorization.authorize('revisions:update', [
+      { kind: 'revision-parent', id: entityId, entityType: type },
+      { kind: 'revision', id: revisionId },
+    ]);
+
     await this.assertTenantAccess(type, entityId, organizationId);
 
     const rev = await this.revRepo.findOneBy({ id: revisionId });
@@ -209,10 +229,47 @@ export class RevisionsService {
         current.entityId !== entityId
       )
         throw new NotFoundException('Revision not found');
-      const snapshot = current.snapshot as ObjectLiteral;
+      const snapshot = current.snapshot as Record<string, unknown>;
       if (!snapshot || snapshot.id !== entityId)
         throw new ForbiddenException('Revision target mismatch');
-      await revisions.forEntity(entityClass).save(snapshot);
+      if (
+        (snapshot.projectId !== undefined &&
+          snapshot.projectId !== authority.projectId) ||
+        (snapshot.organizationId !== undefined &&
+          snapshot.organizationId !== authority.actor.organizationId)
+      ) {
+        throw new ForbiddenException('Revision ownership mismatch');
+      }
+      const references: AuthorizationTarget[] = [
+        { kind: 'project', id: authority.projectId },
+      ];
+      for (const [key, kind] of [
+        ['parentId', 'issue'],
+        ['statusId', 'status'],
+        ['rollbackFromId', 'release'],
+      ] as const) {
+        const id = snapshot[key];
+        if (id != null) {
+          if (typeof id !== 'string')
+            throw new ForbiddenException('Invalid revision parent');
+          references.push({ kind, id });
+        }
+      }
+      await this.authorization.authorize('revisions:update', references);
+      // Restore columns only: relation objects could cascade writes to other targets.
+      const columns =
+        this.rawRevisionRepo.manager.connection.getMetadata(
+          entityClass,
+        ).columns;
+      const restored: ObjectLiteral = {};
+      for (const column of columns) {
+        if (
+          Object.prototype.hasOwnProperty.call(snapshot, column.propertyName)
+        ) {
+          restored[column.propertyName] = snapshot[column.propertyName];
+        }
+      }
+      await revisions.forEntity(entityClass).save(restored);
     });
 
     return rev.snapshot as ObjectLiteral;
@@ -225,6 +282,10 @@ export class RevisionsService {
     field: string,
     date: Date,
   ): Promise<Revision | null> {
+    await this.authorization.authorize('revisions:view', [
+      { kind: 'revision-parent', id: entityId, entityType: type },
+    ]);
+
     const revision = await this.revRepo
       .createQueryBuilder('revision')
       .where('revision.entityType = :type', { type })
@@ -242,6 +303,10 @@ export class RevisionsService {
    * Returns human-readable changes.
    */
   async getDiff(revisionId: string): Promise<RevisionDiff | null> {
+    await this.authorization.authorize('revisions:view', [
+      { kind: 'revision', id: revisionId },
+    ]);
+
     const revision = await this.revRepo.findOneBy({ id: revisionId });
     if (!revision) {
       throw new NotFoundException('Revision not found');
@@ -298,6 +363,10 @@ export class RevisionsService {
     organizationId: string,
     limit = 20,
   ): Promise<RevisionDiff[]> {
+    await this.authorization.authorize('revisions:view', [
+      { kind: 'revision-parent', id: entityId, entityType: type },
+    ]);
+
     await this.assertTenantAccess(type, entityId, organizationId);
 
     const revisions = await this.revRepo.find({
@@ -361,6 +430,11 @@ export class RevisionsService {
     revisionId: string,
     organizationId: string,
   ): Promise<Revision> {
+    await this.authorization.authorize('revisions:view', [
+      { kind: 'revision-parent', id: entityId, entityType: type },
+      { kind: 'revision', id: revisionId },
+    ]);
+
     await this.assertTenantAccess(type, entityId, organizationId);
 
     const rev = await this.revRepo.findOneBy({ id: revisionId });
@@ -384,6 +458,12 @@ export class RevisionsService {
     revisionBId: string,
     organizationId: string,
   ): Promise<ComparisonResponseDto> {
+    await this.authorization.authorize('revisions:view', [
+      { kind: 'revision-parent', id: entityId, entityType: type },
+      { kind: 'revision', id: revisionAId },
+      { kind: 'revision', id: revisionBId },
+    ]);
+
     if (revisionAId === revisionBId) {
       throw new BadRequestException('Cannot compare a revision with itself');
     }

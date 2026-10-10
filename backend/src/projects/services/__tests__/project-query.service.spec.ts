@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotFoundException } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -39,6 +40,7 @@ describe('ProjectQueryService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         ProjectQueryService,
         { provide: getRepositoryToken(Project), useValue: projectRepo },
         { provide: ProjectRepository, useValue: projects },
@@ -160,7 +162,7 @@ describe('ProjectQueryService', () => {
 
     it('bypasses membership filter for super-admin within a tenant', async () => {
       tenantContext.getTenantId.mockReturnValue('org-1');
-      tenantWrapper.find.mockResolvedValue([
+      projects.findForMember.mockResolvedValue([
         {
           id: 'p1',
           name: 'A',
@@ -174,7 +176,8 @@ describe('ProjectQueryService', () => {
 
       const result = await service.findForUser('u1', true);
       expect(result).toHaveLength(1);
-      expect(result[0].role).toBeNull();
+      expect(projects.findForMember).toHaveBeenCalledWith('u1', 'org-1');
+      expect(tenantWrapper.find).not.toHaveBeenCalled();
     });
 
     it('returns membership-scoped projects for non-admin', async () => {

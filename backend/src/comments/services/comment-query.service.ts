@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 // src/comments/services/comment-query.service.ts
 import {
   Inject,
@@ -28,6 +29,7 @@ export class CommentQueryService implements ICommentQuery {
     @Inject(ISSUE_QUERY_TOKEN) private readonly issues: IIssueQuery,
     @Inject(PROJECT_MEMBER_QUERY_TOKEN)
     private readonly members: IProjectMemberQuery,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async findAll(
@@ -36,6 +38,15 @@ export class CommentQueryService implements ICommentQuery {
     userId: string,
     page: OffsetPage,
   ): Promise<PaginatedComments> {
+    await this.authorization.authorize(
+      'comments:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     await this.issues.findOne(projectId, issueId, userId);
     const { page: p, limit } = page;
     const [data, total] = await this.repo.listOffset(
@@ -64,6 +75,15 @@ export class CommentQueryService implements ICommentQuery {
     limit: number,
     cursor?: string,
   ): Promise<KeysetComments> {
+    await this.authorization.authorize(
+      'comments:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     await this.issues.findOne(projectId, issueId, userId);
     const rows = await this.repo.listKeyset(
       issueId,
@@ -88,6 +108,16 @@ export class CommentQueryService implements ICommentQuery {
     commentId: string,
     userId: string,
   ): Promise<CommentView> {
+    await this.authorization.authorize(
+      'comments:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+        { kind: 'comment', id: commentId },
+      ],
+      userId,
+    );
+
     const c = await this.repo.findOne(issueId, commentId);
     if (!c) throw new NotFoundException('Comment not found');
     await this.issues.findOne(projectId, issueId, userId);

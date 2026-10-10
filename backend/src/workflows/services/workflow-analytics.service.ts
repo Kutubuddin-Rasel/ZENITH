@@ -1,5 +1,6 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, NotImplementedException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Workflow } from '../entities/workflow.entity';
@@ -8,10 +9,7 @@ import {
   ExecutionStatus,
 } from '../entities/workflow-execution.entity';
 import { AutomationRule } from '../entities/automation-rule.entity';
-import {
-  WorkflowTemplate,
-  WorkflowTemplateStatus,
-} from '../entities/workflow-template.entity';
+import { WorkflowTemplate } from '../entities/workflow-template.entity';
 
 export interface WorkflowPerformanceMetrics {
   workflowId: string;
@@ -126,6 +124,7 @@ export class WorkflowAnalyticsService {
     @InjectRepository(WorkflowTemplate)
     templateRepo: Repository<WorkflowTemplate>,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.ruleRepo = tenantRepositoryFactory.create(ruleRepo, 'organizationId');
     this.workflowRepo = tenantRepositoryFactory.create(
@@ -145,6 +144,10 @@ export class WorkflowAnalyticsService {
   async getWorkflowPerformanceMetrics(
     workflowId: string,
   ): Promise<WorkflowPerformanceMetrics> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'workflow', id: workflowId },
+    ]);
+
     const workflow = await this.workflowRepo.findOne({
       where: { id: workflowId },
     });
@@ -239,6 +242,10 @@ export class WorkflowAnalyticsService {
   async getAutomationRuleMetrics(
     ruleId: string,
   ): Promise<AutomationRuleMetrics> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'rule', id: ruleId },
+    ]);
+
     const rule = await this.ruleRepo.findOne({
       where: { id: ruleId },
     });
@@ -290,6 +297,10 @@ export class WorkflowAnalyticsService {
   async getProjectWorkflowAnalytics(
     projectId: string,
   ): Promise<ProjectWorkflowAnalytics> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
+
     const workflows = await this.workflowRepo.find({
       where: { projectId },
     });
@@ -416,102 +427,10 @@ export class WorkflowAnalyticsService {
     };
   }
 
-  async getSystemAnalytics(): Promise<SystemAnalytics> {
-    const workflows = await this.workflowRepo.find();
-    const executions = await this.executionRepo.find();
-    const rules = await this.ruleRepo.find();
-    const templates = await this.templateRepo.find();
-
-    const totalWorkflows = workflows.length;
-    const totalExecutions = executions.length;
-    const totalAutomationRules = rules.length;
-    const totalTemplates = templates.length;
-
-    const successfulExecutions = executions.filter(
-      (e) => e.status === ExecutionStatus.COMPLETED,
-    ).length;
-    const systemSuccessRate =
-      totalExecutions > 0 ? (successfulExecutions / totalExecutions) * 100 : 0;
-
-    const executionTimes = executions
-      .filter((e) => e.executionTime !== undefined)
-      .map((e) => e.executionTime!);
-    const averageExecutionTime =
-      executionTimes.length > 0
-        ? executionTimes.reduce((sum, time) => sum + (time || 0), 0) /
-          executionTimes.length
-        : 0;
-
-    // Top categories
-    const categoryCounts = workflows.reduce(
-      (acc, workflow) => {
-        const category = workflow.category || 'uncategorized';
-        acc[category] = (acc[category] || 0) + 1;
-        return acc;
-      },
-      {} as Record<string, number>,
+  getSystemAnalytics(): Promise<SystemAnalytics> {
+    throw new NotImplementedException(
+      'SYSTEM_ANALYTICS_UNAVAILABLE: organization-wide project authority is not approved',
     );
-
-    const topCategories = Object.entries(categoryCounts)
-      .map(([category, count]) => ({
-        category,
-        count,
-        percentage: (count / totalWorkflows) * 100,
-      }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 10);
-
-    // Top templates
-    const topTemplates = templates
-      .filter(
-        (t) => t.isPublic && t.status === WorkflowTemplateStatus.PUBLISHED,
-      )
-      .sort((a, b) => b.usageCount - a.usageCount)
-      .slice(0, 10)
-      .map((template) => ({
-        templateId: template.id,
-        templateName: template.name,
-        usageCount: template.usageCount,
-        rating: template.rating || 0,
-      }));
-
-    // Performance metrics
-    const now = new Date();
-    const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const oneMonthAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-
-    const dailyExecutions = executions.filter(
-      (e) => e.startedAt >= oneDayAgo,
-    ).length;
-    const weeklyExecutions = executions.filter(
-      (e) => e.startedAt >= oneWeekAgo,
-    ).length;
-    const monthlyExecutions = executions.filter(
-      (e) => e.startedAt >= oneMonthAgo,
-    ).length;
-
-    const errorRate = 100 - systemSuccessRate;
-    const averageResponseTime = averageExecutionTime;
-
-    return {
-      totalWorkflows,
-      totalExecutions,
-      totalAutomationRules,
-      totalTemplates,
-      activeUsers: 0, // Would need to calculate from user activity
-      systemSuccessRate: parseFloat(systemSuccessRate.toFixed(2)),
-      averageExecutionTime: parseFloat(averageExecutionTime.toFixed(2)),
-      topCategories,
-      topTemplates,
-      performanceMetrics: {
-        dailyExecutions,
-        weeklyExecutions,
-        monthlyExecutions,
-        errorRate: parseFloat(errorRate.toFixed(2)),
-        averageResponseTime: parseFloat(averageResponseTime.toFixed(2)),
-      },
-    };
   }
 
   async getWorkflowExecutionHistory(
@@ -519,6 +438,10 @@ export class WorkflowAnalyticsService {
     limit: number = 50,
     offset: number = 0,
   ): Promise<WorkflowExecution[]> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'workflow', id: workflowId },
+    ]);
+
     return this.executionRepo.find({
       where: { workflowId },
       order: { startedAt: 'DESC' },
@@ -538,6 +461,10 @@ export class WorkflowAnalyticsService {
       ruleId?: string;
     }>
   > {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
+
     const alerts: Array<{
       type: 'error_rate' | 'execution_time' | 'failure_rate';
       severity: 'low' | 'medium' | 'high';
@@ -625,6 +552,10 @@ export class WorkflowAnalyticsService {
       successRate: number;
     }>;
   }> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
+
     const executions = await this.executionRepo
       .createQueryBuilder('execution')
       .leftJoin('execution.workflow', 'workflow')

@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 
 import { PROJECT_MEMBER_QUERY_TOKEN } from '../../membership/constants/membership.tokens';
@@ -28,6 +29,7 @@ export class BacklogOrderingService implements IBacklogOrdering {
     @Inject(ISSUE_RANKING_TOKEN)
     private readonly ranking: IIssueRanking,
     private readonly cache: BacklogCacheService,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async moveItem(
@@ -35,6 +37,15 @@ export class BacklogOrderingService implements IBacklogOrdering {
     userId: string,
     dto: MoveBacklogItemDto,
   ): Promise<IssueView[]> {
+    await this.authorization.authorize(
+      'backlog:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: dto.issueId },
+      ],
+      userId,
+    );
+
     const role = await this.members.getUserRole(projectId, userId);
     if (role !== ProjectRole.PROJECT_LEAD) {
       throw new ForbiddenException('Only ProjectLead can reorder backlog');
@@ -55,6 +66,15 @@ export class BacklogOrderingService implements IBacklogOrdering {
     userId: string,
     issueIds: string[],
   ): Promise<void> {
+    await this.authorization.authorize(
+      'backlog:update',
+      [
+        { kind: 'project', id: projectId },
+        ...issueIds.map((id) => ({ kind: 'issue' as const, id })),
+      ],
+      userId,
+    );
+
     const role = await this.members.getUserRole(projectId, userId);
     if (role !== ProjectRole.PROJECT_LEAD && role !== ProjectRole.MEMBER) {
       throw new ForbiddenException(

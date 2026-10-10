@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   ForbiddenException,
   Inject,
@@ -78,6 +79,7 @@ export class BoardOrderingService implements IBoardOrderingCommand {
     private readonly boardGateway: BoardGateway,
     @Inject(CACHE_INVALIDATOR_TOKEN)
     private readonly cacheInvalidator: ICacheInvalidator,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async reorderColumns(
@@ -87,6 +89,16 @@ export class BoardOrderingService implements IBoardOrderingCommand {
     userId: string,
     organizationId?: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'boards:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'board', id: boardId },
+        ...orderedColumnIds.map((id) => ({ kind: 'column' as const, id })),
+      ],
+      userId,
+    );
+
     await this.loadBoardAndAuthorizeLead(
       projectId,
       boardId,
@@ -122,6 +134,17 @@ export class BoardOrderingService implements IBoardOrderingCommand {
     userId: string,
     organizationId?: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'boards:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'board', id: boardId },
+        { kind: 'issue', id: issueId },
+        { kind: 'status', id: toStatusId },
+      ],
+      userId,
+    );
+
     await this.loadBoardAndAuthorizeMember(
       projectId,
       boardId,
@@ -185,6 +208,17 @@ export class BoardOrderingService implements IBoardOrderingCommand {
     userId: string,
     organizationId?: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'boards:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'board', id: boardId },
+        { kind: 'column', id: columnId },
+        ...orderedIssueIds.map((id) => ({ kind: 'issue' as const, id })),
+      ],
+      userId,
+    );
+
     await this.loadBoardAndAuthorizeMember(
       projectId,
       boardId,

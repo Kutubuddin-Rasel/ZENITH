@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from './authorization/target-authorization.service';
 import { Module, Global } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 
@@ -31,6 +32,7 @@ import { CacheModule } from '../../cache/cache.module';
     CacheModule, // Required for PermissionsGuard and ProjectRoleGuard
   ],
   providers: [
+    TargetAuthorizationService,
     // Make guards available for injection
     JwtAuthGuard,
     PermissionsGuard,
@@ -47,6 +49,12 @@ import { CacheModule } from '../../cache/cache.module';
       useClass: PermissionsGuard,
     },
   ],
-  exports: [JwtAuthGuard, PermissionsGuard, ProjectRoleGuard, SuperAdminGuard],
+  exports: [
+    TargetAuthorizationService,
+    JwtAuthGuard,
+    PermissionsGuard,
+    ProjectRoleGuard,
+    SuperAdminGuard,
+  ],
 })
 export class AuthCoreModule {}

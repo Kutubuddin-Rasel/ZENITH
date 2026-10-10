@@ -7,7 +7,13 @@ export interface RequiredAuditIntent {
   actorId: string;
   organizationId: string;
   action: string;
-  resourceType: 'project' | 'issue' | 'comment' | 'attachment';
+  resourceType:
+    | 'project'
+    | 'issue'
+    | 'comment'
+    | 'attachment'
+    | 'session'
+    | 'organization';
   resourceId: string;
   reason: 'authorized-export' | 'security-control' | 'tenant-maintenance';
   mode: 'read' | 'mutation';

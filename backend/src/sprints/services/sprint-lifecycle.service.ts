@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   BadRequestException,
   ForbiddenException,
@@ -61,6 +62,7 @@ export class SprintLifecycleService implements ISprintLifecycle {
     private readonly smartDefaultsService: SmartDefaultsService,
     @Inject(CACHE_INVALIDATOR_TOKEN)
     private readonly cacheInvalidator: ICacheInvalidator,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async archive(
@@ -69,6 +71,18 @@ export class SprintLifecycleService implements ISprintLifecycle {
     userId: string,
     nextSprintId?: string,
   ): Promise<SprintView> {
+    await this.authorization.authorize(
+      'sprints:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'sprint', id: sprintId },
+        ...(nextSprintId
+          ? [{ kind: 'sprint' as const, id: nextSprintId }]
+          : []),
+      ],
+      userId,
+    );
+
     const sprint = await this.resolveForLead(projectId, sprintId, userId);
 
     const sprintIssues =

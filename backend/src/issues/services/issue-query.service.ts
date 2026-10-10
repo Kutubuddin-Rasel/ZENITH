@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   ForbiddenException,
   Inject,
@@ -41,6 +42,7 @@ export class IssueQueryService implements IIssueQuery {
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
     @Inject(PROJECT_MEMBER_QUERY_TOKEN)
     private readonly projectMembersService: IProjectMemberQuery,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   /** List issues (no notification). */
@@ -49,6 +51,12 @@ export class IssueQueryService implements IIssueQuery {
     userId: string,
     filters?: IssueFilter,
   ): Promise<Issue[]> {
+    await this.authorization.authorize(
+      'issues:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     // TENANT ISOLATION: auto-filters by the caller's organizationId.
     const project = await this.keyService.findTenantProject(projectId);
     if (!project) throw new NotFoundException('Project not found');
@@ -75,6 +83,15 @@ export class IssueQueryService implements IIssueQuery {
     userId: string,
     organizationId?: string,
   ): Promise<Issue> {
+    await this.authorization.authorize(
+      'issues:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     const cacheKey = `issue:${issueId} `;
     const cachedIssue = await this.cacheStore.get<Issue>(cacheKey);
 
@@ -135,6 +152,15 @@ export class IssueQueryService implements IIssueQuery {
     issueId: string,
     userId: string,
   ): Promise<IssueLink[]> {
+    await this.authorization.authorize(
+      'issues:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     await this.findOne(projectId, issueId, userId);
     return this.issueLinkRepo.findForIssue(issueId);
   }
@@ -145,6 +171,12 @@ export class IssueQueryService implements IIssueQuery {
     userId: string,
     organizationId?: string,
   ): Promise<NodeJS.ReadableStream> {
+    await this.authorization.authorize(
+      'issues:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     if (organizationId) {
       const project = await this.projects.findOne({
         where: { id: projectId, organizationId },

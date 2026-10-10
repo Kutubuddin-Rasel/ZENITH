@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { TenantRepositoryFactory } from '../../core/tenant';
 import {
   BadRequestException,
@@ -70,6 +71,7 @@ export class IssueCommandService implements IIssueCommand {
     private readonly cacheInvalidator: ICacheInvalidator,
     private readonly dataSource: DataSource,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   /** Create a new issue & notify. */
@@ -78,6 +80,21 @@ export class IssueCommandService implements IIssueCommand {
     reporterId: string,
     dto: CreateIssueDto,
   ): Promise<Issue & { key: string }> {
+    await this.authorization.authorize(
+      'issues:create',
+      [
+        { kind: 'project', id: projectId },
+        ...(dto.projectId
+          ? [{ kind: 'project' as const, id: dto.projectId }]
+          : []),
+        ...(dto.parentId ? [{ kind: 'issue' as const, id: dto.parentId }] : []),
+        ...(dto.statusId
+          ? [{ kind: 'status' as const, id: dto.statusId }]
+          : []),
+      ],
+      reporterId,
+    );
+
     const project = await this.keyService.findTenantProject(projectId);
     if (!project) throw new NotFoundException('Project not found');
 
@@ -206,6 +223,19 @@ export class IssueCommandService implements IIssueCommand {
     dto: UpdateIssueDto,
     organizationId?: string,
   ): Promise<Issue> {
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+        ...(dto.parentId ? [{ kind: 'issue' as const, id: dto.parentId }] : []),
+        ...(dto.statusId
+          ? [{ kind: 'status' as const, id: dto.statusId }]
+          : []),
+      ],
+      userId,
+    );
+
     const issue = await this.query.findOne(
       projectId,
       issueId,
@@ -379,6 +409,15 @@ export class IssueCommandService implements IIssueCommand {
     userId: string,
     organizationId?: string,
   ): Promise<Issue> {
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     const issue = await this.query.findOne(
       projectId,
       issueId,
@@ -414,6 +453,15 @@ export class IssueCommandService implements IIssueCommand {
     userId: string,
     organizationId?: string,
   ): Promise<Issue> {
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     const issue = await this.issueRepo.findOne({
       where: { id: issueId, projectId },
       relations: ['parent', 'children', 'assignee', 'reporter', 'project'],
@@ -456,6 +504,15 @@ export class IssueCommandService implements IIssueCommand {
     userId: string,
     organizationId?: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'issues:delete',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     const issue = await this.query.findOne(
       projectId,
       issueId,
@@ -509,6 +566,15 @@ export class IssueCommandService implements IIssueCommand {
     labels: string[],
     userId: string,
   ): Promise<Issue> {
+    await this.authorization.authorize(
+      'issues:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      userId,
+    );
+
     const issue = await this.query.findOne(projectId, issueId, userId);
 
     const uniqueLabels = [

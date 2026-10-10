@@ -1,4 +1,5 @@
 import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   SPRINT_QUERY_TOKEN,
   SprintStatus,
@@ -56,6 +57,7 @@ export class ReportQueryService {
     private readonly cacheStore: ICacheStore,
     @Inject(TENANT_CONTEXT_READER_TOKEN)
     private readonly tenantContext: ITenantContextReader,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   /**
@@ -114,6 +116,7 @@ export class ReportQueryService {
   async getBurndown(
     ctx: ReportRequestContext,
   ): Promise<readonly BurndownDataPoint[]> {
+    await this.resolveOrg(ctx);
     let sprint: SprintView | undefined;
 
     if (ctx.sprintId) {
@@ -196,6 +199,16 @@ export class ReportQueryService {
 
   // Cached report data still requires authenticated, current persisted ownership.
   private async resolveOrg(ctx: ReportRequestContext): Promise<string> {
+    await this.authorization.authorize(
+      'reports:view',
+      [
+        { kind: 'project', id: ctx.projectId },
+        ...(ctx.sprintId
+          ? [{ kind: 'sprint' as const, id: ctx.sprintId }]
+          : []),
+      ],
+      ctx.userId,
+    );
     const organizationId = this.tenantContext.getTenantId();
     if (
       !organizationId ||

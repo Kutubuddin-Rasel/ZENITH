@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   ForbiddenException,
   Inject,
@@ -56,6 +57,7 @@ export class SprintMembershipService implements ISprintMembership {
     private readonly eventEmitter: EventEmitter2,
     @Inject(SPRINT_EVENT_FACTORY_TOKEN)
     private readonly sprintEventFactory: ISprintEventFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async addIssue(
@@ -64,6 +66,16 @@ export class SprintMembershipService implements ISprintMembership {
     userId: string,
     dto: AddIssueToSprintDto,
   ): Promise<SprintIssueView> {
+    await this.authorization.authorize(
+      'sprints:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'sprint', id: sprintId },
+        { kind: 'issue', id: dto.issueId },
+      ],
+      userId,
+    );
+
     const sprint = await this.resolveForMember(
       projectId,
       sprintId,
@@ -117,6 +129,16 @@ export class SprintMembershipService implements ISprintMembership {
     userId: string,
     dto: RemoveIssueFromSprintDto,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'sprints:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'sprint', id: sprintId },
+        { kind: 'issue', id: dto.issueId },
+      ],
+      userId,
+    );
+
     const sprint = await this.resolveForMember(
       projectId,
       sprintId,

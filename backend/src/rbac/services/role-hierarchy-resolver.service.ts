@@ -1,4 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { AbstractRoleRepository } from '../repositories/abstract/role.repository.abstract';
 import { toPermissionKeys } from '../domain/role.domain';
 import type { IRoleHierarchyResolver } from '../interfaces/rbac.interfaces';
@@ -67,14 +71,14 @@ export class RoleHierarchyResolverService implements IRoleHierarchyResolver {
       this.logger.warn(
         `Max inheritance depth (${MAX_INHERITANCE_DEPTH}) exceeded for role ${roleId}. Stopping recursion.`,
       );
-      return [];
+      throw new ServiceUnavailableException('Invalid permission hierarchy');
     }
 
     if (visited.has(roleId)) {
       this.logger.warn(
         `Circular role inheritance detected at role ${roleId}. Chain: ${[...visited].join(' → ')}`,
       );
-      return [];
+      throw new ServiceUnavailableException('Invalid permission hierarchy');
     }
     visited.add(roleId);
 
@@ -85,15 +89,17 @@ export class RoleHierarchyResolverService implements IRoleHierarchyResolver {
       this.logger.warn(
         `Role not found during inheritance resolution: ${roleId}`,
       );
-      return [];
+      throw new ServiceUnavailableException('Permission role is unavailable');
     }
 
     const direct = toPermissionKeys(role.permissions);
-    if (!role.parentRole) {
-      return direct;
+    if (!role.parentRoleId) return direct;
+    if (!role.parentRole || role.parentRole.id !== role.parentRoleId) {
+      throw new ServiceUnavailableException(
+        'Permission parent role is unavailable',
+      );
     }
-
-    const inherited = await this.walk(role.parentRole.id, visited, depth + 1);
+    const inherited = await this.walk(role.parentRoleId, visited, depth + 1);
     return [...direct, ...inherited];
   }
 }

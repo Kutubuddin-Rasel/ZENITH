@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   ForbiddenException,
   Inject,
@@ -56,6 +57,7 @@ export class SprintCommandService implements ISprintCommand {
     private readonly sprintEventFactory: ISprintEventFactory,
     @Inject(SPRINT_SNAPSHOT_TOKEN)
     private readonly snapshotService: ISprintSnapshot,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async create(
@@ -63,10 +65,22 @@ export class SprintCommandService implements ISprintCommand {
     userId: string,
     dto: CreateSprintDto,
   ): Promise<SprintView> {
+    await this.authorization.authorize(
+      'sprints:create',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+
     const exists = await this.projectLookup.existsForTenant(projectId);
     if (!exists) throw new NotFoundException('Project not found');
 
-    const sprint = this.sprintRepo.createEntity({ projectId, ...dto });
+    const sprint = this.sprintRepo.createEntity({
+      projectId,
+      name: dto.name,
+      startDate: dto.startDate,
+      endDate: dto.endDate,
+      goal: dto.goal,
+    });
     if (sprint.status === SprintStatus.ACTIVE) {
       sprint.isActive = true;
     }
@@ -86,6 +100,15 @@ export class SprintCommandService implements ISprintCommand {
     userId: string,
     dto: UpdateSprintDto,
   ): Promise<SprintView> {
+    await this.authorization.authorize(
+      'sprints:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'sprint', id: sprintId },
+      ],
+      userId,
+    );
+
     const sprint = await this.resolveForLead(
       projectId,
       sprintId,
@@ -93,7 +116,9 @@ export class SprintCommandService implements ISprintCommand {
       'update sprint',
     );
 
-    Object.assign(sprint, dto);
+    for (const key of ['name', 'startDate', 'endDate', 'goal'] as const) {
+      if (dto[key] !== undefined) Object.assign(sprint, { [key]: dto[key] });
+    }
     if (sprint.status === SprintStatus.ACTIVE) {
       sprint.isActive = true;
     }
@@ -112,6 +137,15 @@ export class SprintCommandService implements ISprintCommand {
     sprintId: string,
     userId: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'sprints:delete',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'sprint', id: sprintId },
+      ],
+      userId,
+    );
+
     const sprint = await this.resolveForLead(
       projectId,
       sprintId,
@@ -127,6 +161,15 @@ export class SprintCommandService implements ISprintCommand {
     sprintId: string,
     userId: string,
   ): Promise<SprintView> {
+    await this.authorization.authorize(
+      'sprints:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'sprint', id: sprintId },
+      ],
+      userId,
+    );
+
     const sprint = await this.resolveForLead(
       projectId,
       sprintId,

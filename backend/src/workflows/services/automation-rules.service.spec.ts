@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../test/harness/unit-authorization';
 import { TenantRepositoryFactory } from '../../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AutomationRulesService } from './automation-rules.service';
@@ -65,6 +66,7 @@ describe('AutomationRulesService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         {
           provide: TenantRepositoryFactory,
           useValue: { create: (repository: unknown) => repository },
@@ -124,14 +126,10 @@ describe('AutomationRulesService', () => {
         priority: 'High',
       };
 
-      const result = await service.executeRule('rule-1', context);
-
-      expect(result.success).toBe(true);
-      expect(result.result).toBeDefined();
-      expect(repo.update).toHaveBeenCalledWith(
-        'rule-1',
-        expect.objectContaining({ executionCount: 1 }),
+      await expect(service.executeRule('rule-1', context)).rejects.toThrow(
+        'AUTOMATION_ACTION_UNAVAILABLE',
       );
+      expect(repo.update).not.toHaveBeenCalled();
     });
 
     it('should fail if trigger does not match', async () => {
@@ -188,7 +186,7 @@ describe('AutomationRulesService', () => {
 
       await service.processScheduledRules();
 
-      expect(repo.update).toHaveBeenCalled();
+      expect(repo.update).not.toHaveBeenCalled();
     });
   });
 });

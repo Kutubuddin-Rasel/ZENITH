@@ -53,12 +53,9 @@ export class IssueAuthzService {
     userId: string,
     action: string,
   ): Promise<void> {
-    const user = await this.userLookup.findOneById(userId);
     const userRole = await this.members.getUserRole(projectId, userId);
-    if (!user?.isSuperAdmin && userRole !== ProjectRole.PROJECT_LEAD) {
-      throw new ForbiddenException(
-        `Only ProjectLead or Super Admin can ${action} issues`,
-      );
+    if (userRole !== ProjectRole.PROJECT_LEAD) {
+      throw new ForbiddenException(`Only ProjectLead can ${action} issues`);
     }
   }
 }

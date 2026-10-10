@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import {
   ForbiddenException,
   Inject,
@@ -36,6 +37,7 @@ export class SprintQueryService implements ISprintQuery {
     private readonly projectLookup: ProjectLookupPort,
     @Inject(PROJECT_MEMBER_QUERY_TOKEN)
     private readonly members: IProjectMemberQuery,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async findAll(
@@ -43,6 +45,12 @@ export class SprintQueryService implements ISprintQuery {
     _userId: string,
     active?: boolean,
   ): Promise<readonly SprintView[]> {
+    await this.authorization.authorize(
+      'sprints:view',
+      [{ kind: 'project', id: projectId }],
+      _userId,
+    );
+
     const exists = await this.projectLookup.existsForTenant(projectId);
     if (!exists) throw new NotFoundException('Project not found');
     return this.sprintRepo.findAllInProject(projectId, active);
@@ -53,6 +61,15 @@ export class SprintQueryService implements ISprintQuery {
     sprintId: string,
     userId: string,
   ): Promise<SprintView> {
+    await this.authorization.authorize(
+      'sprints:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'sprint', id: sprintId },
+      ],
+      userId,
+    );
+
     const sprint = await this.sprintRepo.findDetailById(projectId, sprintId);
     if (!sprint) throw new NotFoundException('Sprint not found');
 
@@ -66,6 +83,15 @@ export class SprintQueryService implements ISprintQuery {
     sprintId: string,
     userId: string,
   ): Promise<readonly IssueView[]> {
+    await this.authorization.authorize(
+      'sprints:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'sprint', id: sprintId },
+      ],
+      userId,
+    );
+
     const role = await this.members.getUserRole(projectId, userId);
     if (!role) throw new ForbiddenException('Not a project member');
 
@@ -74,7 +100,13 @@ export class SprintQueryService implements ISprintQuery {
     return sprintIssues.map((si) => si.issue);
   }
 
-  getSprintSnapshots(sprintId: string): Promise<readonly SprintSnapshotView[]> {
+  async getSprintSnapshots(
+    sprintId: string,
+  ): Promise<readonly SprintSnapshotView[]> {
+    await this.authorization.authorize('sprints:view', [
+      { kind: 'sprint', id: sprintId },
+    ]);
+
     return this.snapshotRepo.findBySprintOrdered(sprintId);
   }
 }

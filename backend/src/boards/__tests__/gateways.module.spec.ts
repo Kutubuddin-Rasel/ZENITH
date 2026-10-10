@@ -1,4 +1,6 @@
 import { AuthUserRepository } from '../../auth/repositories/abstract/auth-user.repository.abstract';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
+import { AuthorizationTargetReader } from '../../core/auth/authorization/authorization-target';
 import { ClsModule } from 'nestjs-cls';
 import { TenantModule } from '../../core/tenant';
 import { Global, Module } from '@nestjs/common';
@@ -125,6 +127,11 @@ describe('Boards / Gateways provider composition and room authorization', () => 
         Promise.resolve(memberships.get(`${projectId}:${userId}`) ?? null),
     };
     const externalProviders = [
+      {
+        provide: TargetAuthorizationService,
+        useClass: TargetAuthorizationService,
+      },
+      { provide: AuthorizationTargetReader, useValue: {} },
       { provide: BoardRepository, useValue: boardRepo },
       { provide: AbstractProjectMemberRepository, useValue: memberRepo },
       {

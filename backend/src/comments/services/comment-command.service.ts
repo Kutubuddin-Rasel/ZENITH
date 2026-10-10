@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 // src/comments/services/comment-command.service.ts
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -25,6 +26,7 @@ export class CommentCommandService implements ICommentCommand {
     @Inject(ISSUE_QUERY_TOKEN) private readonly issues: IIssueQuery,
     private readonly audit: AuditPort,
     private readonly notifications: CommentNotificationPort,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   async create(
@@ -33,6 +35,15 @@ export class CommentCommandService implements ICommentCommand {
     authorId: string,
     dto: CreateCommentDto,
   ): Promise<CommentView> {
+    await this.authorization.authorize(
+      'comments:create',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+      ],
+      authorId,
+    );
+
     await this.issues.findOne(projectId, issueId, authorId);
     const saved = await this.repo.save(
       this.repo.create({ issueId, authorId, content: dto.content }),
@@ -63,6 +74,16 @@ export class CommentCommandService implements ICommentCommand {
     userId: string,
     dto: UpdateCommentDto,
   ): Promise<CommentView> {
+    await this.authorization.authorize(
+      'comments:update',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+        { kind: 'comment', id: commentId },
+      ],
+      userId,
+    );
+
     const c = await this.query.assertEditable(
       projectId,
       issueId,
@@ -97,6 +118,16 @@ export class CommentCommandService implements ICommentCommand {
     commentId: string,
     userId: string,
   ): Promise<void> {
+    await this.authorization.authorize(
+      'comments:delete',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'issue', id: issueId },
+        { kind: 'comment', id: commentId },
+      ],
+      userId,
+    );
+
     const c = await this.query.assertEditable(
       projectId,
       issueId,

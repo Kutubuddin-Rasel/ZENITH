@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -61,6 +62,7 @@ export class WorkflowEngineService {
     @InjectRepository(WorkflowExecution)
     executionRepo: Repository<WorkflowExecution>,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.workflowRepo = tenantRepositoryFactory.create(
       workflowRepo,
@@ -125,6 +127,17 @@ export class WorkflowEngineService {
     workflowId: string,
     context: ExecutionContext,
   ): Promise<WorkflowExecution> {
+    const authority = await this.authorization.authorizeActionContext(
+      'projects:update',
+      { kind: 'workflow', id: workflowId },
+      { ...context },
+    );
+    context = {
+      ...context,
+      projectId: authority.projectId,
+      userId: authority.actor.id,
+    };
+
     const workflow = await this.workflowRepo.findOne({
       where: { id: workflowId, isActive: true },
     });
@@ -566,6 +579,10 @@ export class WorkflowEngineService {
     limit: number = 50,
     offset: number = 0,
   ): Promise<WorkflowExecution[]> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'workflow', id: workflowId },
+    ]);
+
     return this.executionRepo.find({
       where: { workflowId },
       order: { startedAt: 'DESC' },
@@ -575,6 +592,10 @@ export class WorkflowEngineService {
   }
 
   async getExecutionById(executionId: string): Promise<WorkflowExecution> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'execution', id: executionId },
+    ]);
+
     const execution = await this.executionRepo.findOne({
       where: { id: executionId },
       relations: ['workflow'],
@@ -588,6 +609,10 @@ export class WorkflowEngineService {
   }
 
   async cancelExecution(executionId: string): Promise<void> {
+    await this.authorization.authorize('projects:update', [
+      { kind: 'execution', id: executionId },
+    ]);
+
     await this.executionRepo.update(executionId, {
       status: ExecutionStatus.CANCELLED,
       completedAt: new Date(),
@@ -595,6 +620,10 @@ export class WorkflowEngineService {
   }
 
   async retryExecution(executionId: string): Promise<WorkflowExecution> {
+    await this.authorization.authorize('projects:update', [
+      { kind: 'execution', id: executionId },
+    ]);
+
     const execution = await this.getExecutionById(executionId);
 
     if (execution.retryCount >= execution.maxRetries) {

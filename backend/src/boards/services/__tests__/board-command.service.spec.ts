@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.factory';
 /* eslint-disable @typescript-eslint/unbound-method --
  * `expect(mock.method).toHaveBeenCalled()` reads a class-method reference,
@@ -136,6 +137,7 @@ describe('BoardCommandService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         {
           provide: TenantRepositoryFactory,
           useValue: { create: (repository: unknown) => repository },

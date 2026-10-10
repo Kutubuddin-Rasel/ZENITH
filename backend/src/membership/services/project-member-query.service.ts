@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { Injectable } from '@nestjs/common';
 import { AbstractProjectMemberRepository } from '../repositories/abstract/project-member.repository.abstract';
 import {
@@ -35,11 +36,17 @@ import { ProjectRole } from '../enums/project-role.enum';
  */
 @Injectable()
 export class ProjectMemberQueryService implements IProjectMemberQuery {
-  constructor(private readonly repository: AbstractProjectMemberRepository) {}
+  constructor(
+    private readonly repository: AbstractProjectMemberRepository,
+    private readonly authorization: TargetAuthorizationService,
+  ) {}
 
   async listMembers(
     projectId: string,
   ): Promise<readonly ProjectMemberWithUser[]> {
+    await this.authorization.authorize('members:view', [
+      { kind: 'project', id: projectId },
+    ]);
     const members = await this.repository.listByProjectWithUser(projectId);
     return members.map((pm) => ({
       projectId: pm.projectId,

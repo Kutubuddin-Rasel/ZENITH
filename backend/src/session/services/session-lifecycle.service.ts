@@ -1,3 +1,4 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { SessionStatus } from '../entities/session.entity';
 import {
@@ -23,6 +24,7 @@ export class SessionLifecycleService extends ISessionLifecycle {
     @Inject(SESSION_STORE_TOKEN) private readonly store: ISessionStore,
     @Inject(SESSION_SECURITY_TOKEN) private readonly security: ISessionSecurity,
     @Inject(SESSION_AUDITOR_TOKEN) private readonly auditor: ISessionAuditor,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     super();
   }
@@ -76,12 +78,14 @@ export class SessionLifecycleService extends ISessionLifecycle {
   }
 
   async cleanupExpiredSessions(): Promise<number> {
+    const actor = await this.authorization.currentActor();
+
     const expiredSessions = await this.store.findExpiredActive(new Date());
 
     for (const session of expiredSessions) {
       await this.terminateSession(
         session.sessionId,
-        'system',
+        actor.id,
         'Session expired',
       );
     }

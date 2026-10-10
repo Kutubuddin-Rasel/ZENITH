@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../../test/harness/unit-authorization';
 import { Test, TestingModule } from '@nestjs/testing';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
@@ -71,6 +72,7 @@ describe('SprintCommandService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         SprintCommandService,
         { provide: AbstractSprintRepository, useValue: sprintRepo },
         { provide: ProjectLookupPort, useValue: projectLookup },
@@ -104,6 +106,10 @@ describe('SprintCommandService', () => {
     });
 
     it('auto-provisions a KANBAN board when created ACTIVE', async () => {
+      sprintRepo.createEntity.mockReturnValueOnce({
+        ...plannedSprint(),
+        status: SprintStatus.ACTIVE,
+      } as Sprint);
       await service.create('project-123', 'user-123', {
         name: 'Sprint 1',
         status: SprintStatus.ACTIVE,
