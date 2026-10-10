@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { ANALYTICS_READ_MODEL_TOKEN } from '../constants/analytics.tokens';
 import type {
   IAnalyticsReadModel,
@@ -23,9 +24,13 @@ export class StalledIssuesQueryService implements IStalledIssuesQuery {
   constructor(
     @Inject(ANALYTICS_READ_MODEL_TOKEN)
     private readonly readModel: IAnalyticsReadModel,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
-  getStalledIssues(projectId: string): Promise<StalledIssue[]> {
+  async getStalledIssues(projectId: string): Promise<StalledIssue[]> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
     return this.readModel.findStalledIssues(projectId, STALL_THRESHOLD_DAYS);
   }
 }

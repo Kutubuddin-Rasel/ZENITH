@@ -149,6 +149,7 @@ export class PostgresAuthorizationTargetAdapter extends AuthorizationTargetReade
       execution: 'SELECT "workflowId" FROM workflow_executions WHERE id=$1',
       column: 'SELECT "boardId", "statusId" FROM board_columns WHERE id=$1',
       comment: 'SELECT "issueId" FROM comments WHERE id=$1',
+      suggestion: 'SELECT "issueId" FROM ai_suggestions WHERE id=$1',
       worklog: 'SELECT "issueId", "projectId" FROM work_logs WHERE id=$1',
       'release-attachment':
         'SELECT "releaseId" FROM release_attachments WHERE id=$1',

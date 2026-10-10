@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { unitAuthorityProvider } from '../../../test/harness/unit-authorization';
 import { CycleTimeQueryService } from './cycle-time-query.service';
 import { CycleTimeCalculator } from './cycle-time.calculator';
 import { RevisionsService } from '../../revisions/revisions.service';
@@ -125,6 +126,7 @@ describe('CycleTimeQueryService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         CycleTimeQueryService,
         // Real calculator — exercises the pure math through the orchestration.
         CycleTimeCalculator,

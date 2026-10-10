@@ -1,5 +1,9 @@
-import { TenantRepositoryFactory } from '../../core/tenant';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  TenantRepositoryFactory,
+  type TenantRepository,
+} from '../../core/tenant';
+import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Integration, IntegrationType } from '../entities/integration.entity';
@@ -212,6 +216,7 @@ export class GitHubIntegrationService extends BaseIntegrationService {
     @Inject(ISSUE_COMMAND_TOKEN) private readonly issuesService: IIssueCommand,
     private readonly issueLinkService: GitHubIssueLinkService,
     tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     super(
       integrationRepo,
@@ -266,19 +271,41 @@ export class GitHubIntegrationService extends BaseIntegrationService {
     projectId: string,
     projectKey: string,
   ): Promise<void> {
-    await this.externalDataRepo.upsert(
-      {
-        integrationId,
-        externalType: 'repo_project_link',
-        externalId: repositoryFullName,
-        rawData: {
-          repositoryFullName,
-          projectId,
-          projectKey,
-          mappedAt: new Date().toISOString(),
-        },
+    await this.authorization.authorize('projects:update', [
+      { kind: 'project', id: projectId },
+    ]);
+    await this.withRepositoryLink(
+      integrationId,
+      repositoryFullName,
+      async (links, existing) => {
+        if (existing) {
+          const previousProject = existing.rawData?.projectId;
+          if (
+            typeof previousProject !== 'string' ||
+            previousProject !== projectId
+          )
+            throw new ForbiddenException(
+              'Repository link belongs to another project',
+            );
+          await this.authorization.authorize('projects:update', [
+            { kind: 'project', id: previousProject },
+          ]);
+        }
+        await links.upsert(
+          {
+            integrationId,
+            externalType: 'repo_project_link',
+            externalId: repositoryFullName,
+            rawData: {
+              repositoryFullName,
+              projectId,
+              projectKey,
+              mappedAt: new Date().toISOString(),
+            },
+          },
+          ['integrationId', 'externalType', 'externalId'],
+        );
       },
-      ['integrationId', 'externalType', 'externalId'],
     );
 
     this.logger.log(
@@ -292,16 +319,62 @@ export class GitHubIntegrationService extends BaseIntegrationService {
   async unregisterRepositoryProjectLink(
     integrationId: string,
     repositoryFullName: string,
+    expectedProjectId?: string,
   ): Promise<void> {
-    await this.externalDataRepo.delete({
+    await this.withRepositoryLink(
       integrationId,
-      externalType: 'repo_project_link',
-      externalId: repositoryFullName,
-    });
+      repositoryFullName,
+      async (links, existing) => {
+        const projectId = existing?.rawData?.projectId;
+        if (
+          !existing ||
+          typeof projectId !== 'string' ||
+          (expectedProjectId !== undefined && projectId !== expectedProjectId)
+        )
+          throw new ForbiddenException('Repository link target is unavailable');
+        await this.authorization.authorize('projects:update', [
+          { kind: 'project', id: projectId },
+        ]);
+        await links.delete({ id: existing.id });
+      },
+    );
 
     this.logger.log(
       `Unregistered repository ${repositoryFullName} from project mapping`,
     );
+  }
+
+  private withRepositoryLink<T>(
+    integrationId: string,
+    repositoryFullName: string,
+    work: (
+      links: TenantRepository<ExternalData>,
+      existing: ExternalData | null,
+    ) => Promise<T>,
+  ): Promise<T> {
+    // The stable integration parent serializes mapping writes, including an absent link.
+    return this.integrationRepo.transaction(async (integrations) => {
+      const integration = await integrations
+        .createQueryBuilder('integration')
+        .where('integration.id = :integrationId', { integrationId })
+        .setLock('pessimistic_write')
+        .getOne();
+      if (
+        !integration ||
+        !integration.isActive ||
+        integration.type !== IntegrationType.GITHUB
+      )
+        throw new ForbiddenException('Current GitHub integration is required');
+      const links = integrations.forEntity(ExternalData);
+      const existing = await links.findOne({
+        where: {
+          integrationId,
+          externalType: 'repo_project_link',
+          externalId: repositoryFullName,
+        },
+      });
+      return work(links, existing);
+    });
   }
 
   /**
@@ -414,6 +487,9 @@ export class GitHubIntegrationService extends BaseIntegrationService {
     projectKey: string;
     linkedAt: string;
   } | null> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
     // Query ExternalData for repo_project_link where rawData contains projectId
     const links = await this.externalDataRepo.find({
       where: {
@@ -445,6 +521,9 @@ export class GitHubIntegrationService extends BaseIntegrationService {
     integrationId: string,
     projectId: string,
   ): Promise<boolean> {
+    await this.authorization.authorize('projects:update', [
+      { kind: 'project', id: projectId },
+    ]);
     const link = await this.getProjectRepositoryLink(integrationId, projectId);
     if (!link) {
       return false;
@@ -453,6 +532,7 @@ export class GitHubIntegrationService extends BaseIntegrationService {
     await this.unregisterRepositoryProjectLink(
       integrationId,
       link.repositoryFullName,
+      projectId,
     );
 
     this.logger.log(

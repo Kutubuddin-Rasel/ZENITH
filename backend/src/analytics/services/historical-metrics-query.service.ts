@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { PROJECT_METRICS_REPOSITORY_TOKEN } from '../constants/analytics.tokens';
 import type {
   IProjectMetricsRepository,
@@ -22,15 +23,19 @@ export class HistoricalMetricsQueryService implements IHistoricalMetricsQuery {
   constructor(
     @Inject(PROJECT_METRICS_REPOSITORY_TOKEN)
     private readonly metricsRepo: IProjectMetricsRepository,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
-  getHistoricalMetrics(
+  async getHistoricalMetrics(
     projectId: string,
     metricType: MetricType,
     startDate: string,
     endDate: string,
     referenceId?: string,
   ): Promise<HistoricalMetricPoint[]> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
     return this.metricsRepo.findHistorical(
       projectId,
       metricType,

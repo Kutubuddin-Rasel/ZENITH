@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import {
@@ -86,6 +87,7 @@ export class SprintRiskQueryService implements ISprintRiskQuery {
     private readonly sprintMetrics: ISprintMetrics,
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
     @InjectQueue(ALERTS_QUEUE) private readonly alertsQueue: Queue,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   /**
@@ -104,6 +106,14 @@ export class SprintRiskQueryService implements ISprintRiskQuery {
     sprintId: string,
     userId: string,
   ): Promise<SprintRiskResult> {
+    await this.authorization.authorize(
+      'projects:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'sprint', id: sprintId },
+      ],
+      userId,
+    );
     const cacheKey = `sprintrisk:${projectId}:${sprintId}`;
 
     // Step 1: Try cache (fail-open)

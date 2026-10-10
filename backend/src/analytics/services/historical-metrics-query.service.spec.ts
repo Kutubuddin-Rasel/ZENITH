@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { unitAuthorityProvider } from '../../../test/harness/unit-authorization';
 import { HistoricalMetricsQueryService } from './historical-metrics-query.service';
 import { PROJECT_METRICS_REPOSITORY_TOKEN } from '../constants/analytics.tokens';
 import { MetricType } from '../entities/project-metrics.entity';
@@ -20,6 +21,7 @@ describe('HistoricalMetricsQueryService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         HistoricalMetricsQueryService,
         {
           provide: PROJECT_METRICS_REPOSITORY_TOKEN,

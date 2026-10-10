@@ -1,5 +1,4 @@
 import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
-/* eslint-disable @typescript-eslint/require-await */
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { SECURITY_STORE_TOKEN } from '../../../cache/constants/cache.tokens';
@@ -14,6 +13,7 @@ describe('ProjectSecurityPolicyCommandService', () => {
     findByProject: jest.fn(),
     create: jest.fn(),
     save: jest.fn(),
+    applyPatch: jest.fn(),
   };
   const cacheStore = { get: jest.fn(), set: jest.fn(), del: jest.fn() };
 
@@ -78,7 +78,11 @@ describe('ProjectSecurityPolicyCommandService', () => {
         updatedById: null,
       };
       policyRepo.findByProject.mockResolvedValue(existing);
-      policyRepo.save.mockImplementation(async (e: typeof existing) => e);
+      policyRepo.applyPatch.mockResolvedValue({
+        ...existing,
+        require2FA: true,
+        updatedById: 'user-1',
+      });
 
       const result = await service.update('p1', 'user-1', {
         require2FA: true,
@@ -86,6 +90,12 @@ describe('ProjectSecurityPolicyCommandService', () => {
 
       expect(result.require2FA).toBe(true);
       expect(result.updatedById).toBe('user-1');
+      expect(policyRepo.applyPatch).toHaveBeenCalledWith(
+        'p1',
+        { require2FA: true },
+        'user-1',
+      );
+      expect(policyRepo.save).not.toHaveBeenCalled();
       expect(cacheStore.del).toHaveBeenCalledWith('project:p1:security-policy');
     });
 
@@ -98,13 +108,22 @@ describe('ProjectSecurityPolicyCommandService', () => {
         updatedById: null,
       };
       policyRepo.create.mockReturnValue(draft);
-      policyRepo.save.mockImplementation(async (e: typeof draft) => e);
+      policyRepo.applyPatch.mockResolvedValue({
+        ...draft,
+        requireIPAllowlist: true,
+        updatedById: 'user-1',
+      });
 
       const result = await service.update('p1', 'user-1', {
         requireIPAllowlist: true,
       });
 
-      expect(policyRepo.create).toHaveBeenCalled();
+      expect(policyRepo.applyPatch).toHaveBeenCalledWith(
+        'p1',
+        { requireIPAllowlist: true },
+        'user-1',
+      );
+      expect(policyRepo.create).not.toHaveBeenCalled();
       expect(result.updatedById).toBe('user-1');
     });
   });

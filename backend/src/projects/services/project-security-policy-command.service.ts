@@ -3,7 +3,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import { SECURITY_STORE_TOKEN } from '../../cache/constants/cache.tokens';
 import type { ISecurityStore } from '../../cache/interfaces/cache.interfaces';
 import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
-import type { ProjectSecurityPolicyView } from '../interfaces/projects.interfaces';
+import type {
+  ProjectSecurityPolicyView,
+  UpdateSecurityPolicyPatch,
+} from '../interfaces/projects.interfaces';
 import { ProjectSecurityPolicyRepository } from '../../database/repositories/project-security-policy.repository';
 
 import { ProjectSecurityPolicy } from '../entities/project-security-policy.entity';
@@ -14,18 +17,7 @@ import { ProjectSecurityPolicy } from '../entities/project-security-policy.entit
  * `UpdateProjectSecurityPolicyDto` HTTP shape so the controller can
  * forward the body without re-mapping.
  */
-export interface UpdateSecurityPolicyPatch {
-  require2FA?: boolean;
-  requirePasswordMinLength?: number;
-  requirePasswordComplexity?: boolean;
-  passwordMaxAgeDays?: number;
-  maxSessionTimeoutMinutes?: number;
-  enforceSessionTimeout?: boolean;
-  requireIPAllowlist?: boolean;
-  blockedCountries?: string[];
-  notifyOnPolicyViolation?: boolean;
-  notifyOnAccessDenied?: boolean;
-}
+export type { UpdateSecurityPolicyPatch } from '../interfaces/projects.interfaces';
 
 export type SecurityPolicyResponse = Omit<
   ProjectSecurityPolicyView,
@@ -117,9 +109,7 @@ export class ProjectSecurityPolicyCommandService {
       [{ kind: 'project', id: projectId }],
       userId,
     );
-    const policy =
-      (await this.policyRepo.findByProject(projectId)) ??
-      this.policyRepo.create(defaults(projectId));
+    const changes: UpdateSecurityPolicyPatch = {};
 
     for (const key of [
       'require2FA',
@@ -134,11 +124,13 @@ export class ProjectSecurityPolicyCommandService {
       'notifyOnAccessDenied',
     ] as const) {
       if (patch[key] !== undefined)
-        Object.assign(policy, { [key]: patch[key] });
+        Object.assign(changes, { [key]: patch[key] });
     }
-    policy.updatedById = actor.id;
-
-    const saved = await this.policyRepo.save(policy);
+    const saved = await this.policyRepo.applyPatch(
+      projectId,
+      changes,
+      actor.id,
+    );
 
     await this.cacheStore.del(this.cacheKey(projectId));
 

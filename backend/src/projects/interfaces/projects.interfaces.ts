@@ -125,6 +125,19 @@ export interface ProjectAccessView {
  * notification flags but not the joined `updatedBy` user record, so
  * the DTO carries `updatedById` as a plain string.
  */
+export interface UpdateSecurityPolicyPatch {
+  require2FA?: boolean;
+  requirePasswordMinLength?: number;
+  requirePasswordComplexity?: boolean;
+  passwordMaxAgeDays?: number;
+  maxSessionTimeoutMinutes?: number;
+  enforceSessionTimeout?: boolean;
+  requireIPAllowlist?: boolean;
+  blockedCountries?: string[];
+  notifyOnPolicyViolation?: boolean;
+  notifyOnAccessDenied?: boolean;
+}
+
 export interface ProjectSecurityPolicyView {
   readonly id: string;
   readonly projectId: string;

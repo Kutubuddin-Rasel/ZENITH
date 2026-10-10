@@ -1,6 +1,7 @@
 export type AuthorizationTargetKind =
   | 'project'
   | 'issue'
+  | 'suggestion'
   | 'workflow'
   | 'rule'
   | 'execution'

@@ -1,4 +1,5 @@
 import { TenantRepositoryFactory } from '../../core/tenant';
+import { unitAuthorityProvider } from '../../../test/harness/unit-authorization';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
@@ -33,7 +34,14 @@ global.fetch = mockFetch;
 
 describe('GitHubIntegrationService', () => {
   let service: TestableGitHubIntegrationService;
-  let integrationRepo: { findOne: jest.Mock; save: jest.Mock; find: jest.Mock };
+  let integrationRepo: {
+    findOne: jest.Mock;
+    save: jest.Mock;
+    find: jest.Mock;
+    transaction: jest.Mock;
+    createQueryBuilder: jest.Mock;
+    forEntity: jest.Mock;
+  };
   let externalDataRepo: {
     findOne: jest.Mock;
     find: jest.Mock;
@@ -148,6 +156,7 @@ describe('GitHubIntegrationService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         {
           provide: TenantRepositoryFactory,
           useValue: { create: (repository: unknown) => repository },
@@ -162,6 +171,17 @@ describe('GitHubIntegrationService', () => {
             findOne: jest.fn(),
             save: jest.fn(),
             find: jest.fn(),
+            transaction: jest.fn(
+              (
+                work: (repository: typeof integrationRepo) => Promise<unknown>,
+              ) => work(integrationRepo),
+            ),
+            forEntity: jest.fn(() => externalDataRepo),
+            createQueryBuilder: jest.fn(() => ({
+              where: jest.fn().mockReturnThis(),
+              setLock: jest.fn().mockReturnThis(),
+              getOne: jest.fn().mockResolvedValue(mockIntegration),
+            })),
           },
         },
         {

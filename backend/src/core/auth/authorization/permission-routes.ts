@@ -29,6 +29,84 @@ export interface PermissionRouteContract {
 export const PERMISSION_ROUTES: Readonly<
   Record<string, PermissionRouteContract>
 > = {
+  'SuggestionsController.getSuggestionsForIssue': {
+    permission: 'issues:view',
+    mode: 'targets',
+    references: [{ kind: 'issue', source: 'params', key: 'issueId' }],
+  },
+  'SuggestionsController.acceptSuggestion': {
+    permission: 'issues:update',
+    mode: 'targets',
+    references: [{ kind: 'suggestion', source: 'params', key: 'id' }],
+  },
+  'SuggestionsController.rejectSuggestion': {
+    permission: 'issues:update',
+    mode: 'targets',
+    references: [{ kind: 'suggestion', source: 'params', key: 'id' }],
+  },
+  'SuggestionsController.getPendingSuggestions': {
+    permission: 'issues:view',
+    mode: 'contained',
+    references: [],
+  },
+  'SuggestionsController.getAccuracyStats': {
+    permission: 'issues:view',
+    mode: 'contained',
+    references: [],
+  },
+  'SuggestionsController.getShadowModeStats': {
+    permission: 'issues:view',
+    mode: 'contained',
+    references: [],
+  },
+  'SuggestionsController.getOutliers': {
+    permission: 'issues:view',
+    mode: 'contained',
+    references: [],
+  },
+  'SuggestionsController.getPendingReview': {
+    permission: 'issues:view',
+    mode: 'contained',
+    references: [],
+  },
+  'IntegrationController.getProjectGitHubLink': {
+    permission: 'projects:view',
+    mode: 'targets',
+    references: [{ kind: 'project', source: 'params', key: 'projectId' }],
+  },
+  'IntegrationController.linkProjectToGitHubRepository': {
+    permission: 'projects:update',
+    mode: 'targets',
+    references: [{ kind: 'project', source: 'params', key: 'projectId' }],
+  },
+  'IntegrationController.unlinkProjectFromGitHubRepository': {
+    permission: 'projects:update',
+    mode: 'targets',
+    references: [{ kind: 'project', source: 'params', key: 'projectId' }],
+  },
+  'AnalyticsController.getCycleTime': {
+    permission: 'projects:view',
+    mode: 'targets',
+    references: [{ kind: 'project', source: 'params', key: 'projectId' }],
+  },
+  'AnalyticsController.getSprintRisk': {
+    permission: 'projects:view',
+    mode: 'targets',
+    references: [
+      { kind: 'project', source: 'params', key: 'projectId' },
+      { kind: 'sprint', source: 'params', key: 'sprintId' },
+    ],
+  },
+  'AnalyticsController.getStalledIssues': {
+    permission: 'projects:view',
+    mode: 'targets',
+    references: [{ kind: 'project', source: 'params', key: 'projectId' }],
+  },
+  'AnalyticsController.getHistoricalMetrics': {
+    permission: 'projects:view',
+    mode: 'targets',
+    references: [{ kind: 'project', source: 'params', key: 'projectId' }],
+  },
   'AccessControlController.testAccess': {
     permission: 'access_control:test',
     mode: 'targets',

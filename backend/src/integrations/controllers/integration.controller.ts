@@ -52,6 +52,7 @@ import {
 } from '../services/universal-search.service';
 import { WebhookVerificationService } from '../services/webhook-verification.service';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RequirePermission } from '../../core/auth/decorators/require-permission.decorator';
 import { IntegrationType } from '../entities/integration.entity';
 import { IntegrationOwnershipGuard } from '../guards/integration-ownership.guard';
 import {
@@ -832,6 +833,7 @@ export class IntegrationController {
    * Get the current GitHub repository linked to a project.
    */
   @Get('projects/:projectId/github/link')
+  @RequirePermission('projects:view')
   async getProjectGitHubLink(
     @Param('projectId') projectId: string,
     @Request() req: AuthenticatedRequest,
@@ -863,9 +865,10 @@ export class IntegrationController {
 
   /**
    * Link a GitHub repository to a project.
-   * Requires project ownership (Project Lead or Super-Admin).
+   * Requires current project update authority.
    */
   @Post('projects/:projectId/github/link')
+  @RequirePermission('projects:update')
   async linkProjectToGitHubRepository(
     @Param('projectId') projectId: string,
     @Body() body: { repositoryFullName: string; projectKey: string },
@@ -906,6 +909,7 @@ export class IntegrationController {
    * Unlink a GitHub repository from a project.
    */
   @Delete('projects/:projectId/github/link')
+  @RequirePermission('projects:update')
   async unlinkProjectFromGitHubRepository(
     @Param('projectId') projectId: string,
     @Request() req: AuthenticatedRequest,

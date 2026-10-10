@@ -26,6 +26,7 @@ import { HistoricalMetricsQueryDto } from './dto/historical-metrics-query.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../core/auth/guards/permissions.guard';
 import { JwtAuthenticatedRequest } from '../auth/interface/jwt-authenticated-request.interface';
+import { RequirePermission } from '../core/auth/decorators/require-permission.decorator';
 
 @Controller('projects/:projectId/analytics')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -42,6 +43,7 @@ export class AnalyticsController {
   ) {}
 
   @Get('cycle-time')
+  @RequirePermission('projects:view')
   async getCycleTime(
     @Param('projectId', ParseUUIDPipe) projectId: string,
     @Query('days') days = '30',
@@ -54,6 +56,7 @@ export class AnalyticsController {
   }
 
   @Get('sprints/:sprintId/risk')
+  @RequirePermission('projects:view')
   async getSprintRisk(
     @Param('projectId', ParseUUIDPipe) projectId: string,
     @Param('sprintId', ParseUUIDPipe) sprintId: string,
@@ -67,6 +70,7 @@ export class AnalyticsController {
   }
 
   @Get('stalled-issues')
+  @RequirePermission('projects:view')
   async getStalledIssues(@Param('projectId', ParseUUIDPipe) projectId: string) {
     return this.stalledIssuesService.getStalledIssues(projectId);
   }
@@ -84,6 +88,7 @@ export class AnalyticsController {
    *   from TenantContext as the FIRST WHERE clause in QueryBuilder
    */
   @Get('history')
+  @RequirePermission('projects:view')
   async getHistoricalMetrics(
     @Param('projectId', ParseUUIDPipe) projectId: string,
     @Query() query: HistoricalMetricsQueryDto,

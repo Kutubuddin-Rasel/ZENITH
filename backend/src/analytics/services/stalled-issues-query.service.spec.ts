@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { unitAuthorityProvider } from '../../../test/harness/unit-authorization';
 import { StalledIssuesQueryService } from './stalled-issues-query.service';
 import { ANALYTICS_READ_MODEL_TOKEN } from '../constants/analytics.tokens';
 import type { StalledIssue } from '../interfaces/analytics.interfaces';
@@ -18,6 +19,7 @@ describe('StalledIssuesQueryService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         StalledIssuesQueryService,
         { provide: ANALYTICS_READ_MODEL_TOKEN, useValue: mockReadModel },
       ],

@@ -19,10 +19,31 @@ import type {
 } from '../../src/core/auth/authorization/authorization-target';
 import {
   CACHE_CLIENT_TOKEN,
+  CACHE_STORE_TOKEN,
   SECURITY_STORE_TOKEN,
 } from '../../src/cache/constants/cache.tokens';
-import type { ISecurityStore } from '../../src/cache/interfaces/cache.interfaces';
+import type {
+  ISecurityStore,
+  ICacheStore,
+} from '../../src/cache/interfaces/cache.interfaces';
+import { buildCacheKey } from '../../src/cache/utils/cache-key.util';
+import {
+  CYCLE_TIME_QUERY_TOKEN,
+  SPRINT_RISK_QUERY_TOKEN,
+  STALLED_ISSUES_QUERY_TOKEN,
+  HISTORICAL_METRICS_QUERY_TOKEN,
+  type ICycleTimeQuery,
+  type ISprintRiskQuery,
+  type IStalledIssuesQuery,
+  type IHistoricalMetricsQuery,
+  MetricType,
+} from '../../src/analytics';
+import { SuggestionsService } from '../../src/ai/services/suggestions.service';
+import { PredictionAnalyticsService } from '../../src/ai/services/prediction-analytics.service';
+import { IssuePriority } from '../../src/issues/entities/issue.entity';
+import { GitHubIntegrationService } from '../../src/integrations/services/github-integration.service';
 import { ProjectSecurityPolicyCommandService } from '../../src/projects/services/project-security-policy-command.service';
+import { ProjectSecurityPolicyRepository } from '../../src/database/repositories/project-security-policy.repository';
 import { ProjectSecurityPolicyQueryService } from '../../src/projects/services/project-security-policy-query.service';
 import { ProjectCommandService } from '../../src/projects/services/project-command.service';
 import { ProjectQueryService } from '../../src/projects/services/project-query.service';
@@ -77,6 +98,7 @@ import { SessionStatus } from '../../src/session/entities/session.entity';
 const kinds = [
   'project',
   'issue',
+  'suggestion',
   'workflow',
   'rule',
   'execution',
@@ -194,6 +216,14 @@ describe('C3 real persisted target, revocation, cache and privilege boundaries',
         triggerType: 'user_action',
         triggerConfig: JSON.stringify({ type: 'user_action', config: {} }),
         actions: '[]',
+      });
+      ids.suggestion = await insert('ai_suggestions', {
+        issueId: issue.id,
+        prediction: JSON.stringify({
+          priority: IssuePriority.HIGH,
+          confidence: 0.8,
+        }),
+        confidence: 0.8,
       });
       ids.execution = await insert('workflow_executions', {
         workflowId: ids.workflow,
@@ -833,6 +863,96 @@ describe('C3 real persisted target, revocation, cache and privilege boundaries',
       }
     }
   });
+  it('preserves committed security fields during overlapping disjoint policy PATCHes', async () => {
+    const command = app.get(ProjectSecurityPolicyCommandService);
+    const repository = app.get<ProjectSecurityPolicyRepository>(
+      ProjectSecurityPolicyRepository,
+    );
+    await scope(() =>
+      command.update(f.a1.id, f.lead.user.id, {
+        require2FA: false,
+        notifyOnAccessDenied: true,
+      }),
+    );
+    const held = barrier(),
+      release = barrier();
+    const apply = repository.applyPatch.bind(
+      repository,
+    ) as ProjectSecurityPolicyRepository['applyPatch'];
+    const order: string[] = [];
+    const spy = jest
+      .spyOn(repository, 'applyPatch')
+      .mockImplementation(async (projectId, patch, updatedById) => {
+        if (patch.notifyOnAccessDenied === false) {
+          const before = await repository.findByProject(projectId);
+          expect(before?.require2FA).toBe(false);
+          order.push('notification PATCH overlaps actual PG read');
+          held.release();
+          await release.wait;
+        }
+        return apply(projectId, patch, updatedById);
+      });
+    const notification = scope(() =>
+      command.update(f.a1.id, f.lead.user.id, { notifyOnAccessDenied: false }),
+    );
+    try {
+      await Promise.race([held.wait, notification]);
+      await scope(() =>
+        command.update(f.a1.id, f.lead.user.id, { require2FA: true }),
+      );
+      order.push('2FA PATCH committed');
+      release.release();
+      await notification;
+      order.push('notification PATCH committed');
+      const after = await scope(() => repository.findByProject(f.a1.id));
+      expect(after).toMatchObject({
+        require2FA: true,
+        notifyOnAccessDenied: false,
+      });
+      trace('concurrency:disjoint-policy-PATCH', {
+        barrier:
+          'Hold authorized notification PATCH before real atomic write; commit 2FA PATCH; release first write',
+        order,
+        require2FA: after?.require2FA,
+        notifyOnAccessDenied: after?.notifyOnAccessDenied,
+      });
+    } finally {
+      release.release();
+      try {
+        await notification;
+      } finally {
+        spy.mockRestore();
+      }
+    }
+  });
+  it('atomically creates one policy for overlapping first PATCHes without losing supplied fields', async () => {
+    await f.db.query(
+      'DELETE FROM project_security_policies WHERE "projectId"=$1',
+      [f.a1.id],
+    );
+    const command = app.get(ProjectSecurityPolicyCommandService);
+    await Promise.all([
+      scope(() =>
+        command.update(f.a1.id, f.lead.user.id, { require2FA: true }),
+      ),
+      scope(() =>
+        command.update(f.a1.id, f.lead.user.id, {
+          notifyOnAccessDenied: false,
+        }),
+      ),
+    ]);
+    const after = await f.db.query<
+      Array<{ require2FA: boolean; notifyOnAccessDenied: boolean }>
+    >(
+      'SELECT "require2FA","notifyOnAccessDenied" FROM project_security_policies WHERE "projectId"=$1',
+      [f.a1.id],
+    );
+    expect(after).toEqual([{ require2FA: true, notifyOnAccessDenied: false }]);
+    trace('concurrency:first-policy-PATCH', {
+      policyRows: after.length,
+      ...after[0],
+    });
+  });
   it('rejects a foreign cached policy and ignores a stale weaker policy after PG refresh', async () => {
     const key = `project:${f.a1.id}:security-policy`,
       query = app.get(ProjectSecurityPolicyQueryService);
@@ -844,6 +964,388 @@ describe('C3 real persisted target, revocation, cache and privilege boundaries',
     expect((await scope(() => query.getPolicy(f.a1.id)))?.require2FA).toBe(
       true,
     );
+  });
+  it.each(['stalled', 'cycle', 'history', 'risk'] as const)(
+    'authorizes direct %s analytics before data or warm cache reads',
+    async (kind) => {
+      const invoke = (
+        projectId: string,
+        sprintId: string,
+      ): Promise<unknown> => {
+        if (kind === 'stalled')
+          return app
+            .get<IStalledIssuesQuery>(STALLED_ISSUES_QUERY_TOKEN)
+            .getStalledIssues(projectId);
+        if (kind === 'cycle')
+          return app
+            .get<ICycleTimeQuery>(CYCLE_TIME_QUERY_TOKEN)
+            .calculateProjectCycleTime(projectId);
+        if (kind === 'history')
+          return app
+            .get<IHistoricalMetricsQuery>(HISTORICAL_METRICS_QUERY_TOKEN)
+            .getHistoricalMetrics(
+              projectId,
+              MetricType.CYCLE_TIME,
+              '2026-10-01',
+              '2026-10-31',
+            );
+        return app
+          .get<ISprintRiskQuery>(SPRINT_RISK_QUERY_TOKEN)
+          .calculateSprintRisk(projectId, sprintId, f.lead.user.id);
+      };
+      await f.db.query(
+        'UPDATE issues SET "updatedAt"=NOW()-INTERVAL \'10 days\' WHERE id=ANY($1::uuid[])',
+        [f.issues.map((i) => i.id)],
+      );
+      const dataCache = app.get<ICacheStore>(CACHE_STORE_TOKEN);
+      if (kind === 'risk')
+        for (let i = 0; i < 3; i++) {
+          const project = [f.a1, f.a2, f.b1][i];
+          const key = buildCacheKey(
+            `sprintrisk:${project.id}:${rows.sprint![i].id}`,
+            { namespace: 'analytics' },
+          );
+          expect(
+            await cache.set(
+              key,
+              JSON.stringify({
+                score: 1,
+                level: 'Low',
+                factors: [],
+                calculatedAt: new Date().toISOString(),
+              }),
+            ),
+          ).toBe('OK');
+          expect(await cache.get(key)).not.toBeNull();
+        }
+      const cacheReads = jest.spyOn(dataCache, 'get');
+      const result = await scope(() => invoke(f.a1.id, rows.sprint![0].id));
+      const ownCacheReads = cacheReads.mock.calls.length;
+      if (kind === 'stalled')
+        expect(result).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              id: f.issues[0].id,
+              title: f.issues[0].title,
+              projectId: f.a1.id,
+            }),
+          ]),
+        );
+      for (let i = 1; i < 3; i++)
+        await expect(
+          scope(() => invoke([f.a1, f.a2, f.b1][i].id, rows.sprint![i].id)),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      await f.db.query(
+        'DELETE FROM project_members WHERE "projectId"=$1 AND "userId"=$2',
+        [f.a1.id, f.lead.user.id],
+      );
+      try {
+        await expect(
+          scope(() => invoke(f.a1.id, rows.sprint![0].id)),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      } finally {
+        await f.db.query(
+          'INSERT INTO project_members ("projectId","userId","roleName","roleId") VALUES ($1,$2,$3,$4)',
+          [
+            f.a1.id,
+            f.lead.user.id,
+            'ProjectLead',
+            f.roleId(ProjectRole.PROJECT_LEAD),
+          ],
+        );
+      }
+      expect(cacheReads.mock.calls).toHaveLength(ownCacheReads);
+      cacheReads.mockRestore();
+      trace(`analytics:${kind}:direct`, {
+        own: 'allowed',
+        sameOrgOther: 403,
+        foreignOrg: 403,
+        removedMember: 403,
+        actualRedisSnapshot: kind === 'risk',
+        deniedBeforeCache: true,
+      });
+    },
+  );
+  it('rejects direct analytics sprint/project mismatch and forged actor before warm cache', async () => {
+    const risk = app.get<ISprintRiskQuery>(SPRINT_RISK_QUERY_TOKEN);
+    await expect(
+      scope(() =>
+        risk.calculateSprintRisk(f.a1.id, rows.sprint![1].id, f.lead.user.id),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      scope(() =>
+        risk.calculateSprintRisk(f.a1.id, rows.sprint![0].id, f.other.user.id),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it('binds direct suggestion create/read/accept/reject to the persisted issue and trusted reviewer', async () => {
+    const suggestions = app.get(SuggestionsService);
+    for (let i = 1; i < 3; i++) {
+      await expect(
+        scope(() =>
+          suggestions.create({
+            issueId: f.issues[i].id,
+            prediction: { confidence: 0.8 },
+          }),
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        scope(() => suggestions.findPendingForIssue(f.issues[i].id)),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        scope(() => suggestions.accept(rows.suggestion![i].id, f.lead.user.id)),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        scope(() => suggestions.reject(rows.suggestion![i].id, f.lead.user.id)),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      const [after] = await f.db.query<
+        Array<{ status: string; reviewedById: string | null }>
+      >('SELECT status,"reviewedById" FROM ai_suggestions WHERE id=$1', [
+        rows.suggestion![i].id,
+      ]);
+      expect(after).toEqual({ status: 'pending', reviewedById: null });
+    }
+    await expect(
+      scope(() => suggestions.accept(rows.suggestion![0].id, f.other.user.id)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const created = await scope(() =>
+      suggestions.create({
+        issueId: f.issues[0].id,
+        prediction: { priority: IssuePriority.HIGH, confidence: 0.8 },
+      }),
+    );
+    expect(
+      (await scope(() => suggestions.findPendingForIssue(f.issues[0].id))).map(
+        (s) => s.id,
+      ),
+    ).toContain(created.id);
+    const accepted = await scope(() =>
+      suggestions.accept(created.id, f.lead.user.id),
+    );
+    expect(accepted.suggestion).toMatchObject({
+      status: 'accepted',
+      reviewedById: f.lead.user.id,
+    });
+    expect(accepted.issue.priority).toBe(IssuePriority.HIGH);
+    const rejected = await scope(() =>
+      suggestions.reject(rows.suggestion![0].id, f.lead.user.id),
+    );
+    expect(rejected).toMatchObject({
+      status: 'rejected',
+      reviewedById: f.lead.user.id,
+    });
+    trace('suggestion:direct', {
+      ownCreateReadAcceptReject: 'allowed',
+      foreignCreateReadAcceptReject: 403,
+      afterForeign: 'pending/no reviewer',
+      forgedActor: 403,
+    });
+  });
+  it('contains aggregate suggestion and prediction reads without returning project data', async () => {
+    const suggestions = app.get(SuggestionsService),
+      predictions = app.get(PredictionAnalyticsService);
+    for (const invoke of [
+      () => suggestions.findAllPending(),
+      () => suggestions.getAccuracyStats(),
+      () => predictions.getShadowModeStats(),
+      () => predictions.getOutliers(),
+      () => predictions.getPendingReview(),
+    ])
+      await expect(scope<unknown>(invoke)).rejects.toMatchObject({
+        status: 501,
+      });
+  });
+  it('binds direct GitHub link reads/writes/removal to the actual persisted project mapping', async () => {
+    const integrationId = await insert('integrations', {
+      name: 'C3 direct mapping',
+      type: 'github',
+      config: '{}',
+      authConfig: '{"type":"oauth"}',
+      organizationId: f.a1.organizationId,
+    });
+    const github = app.get(GitHubIntegrationService);
+    await scope(() =>
+      github.registerRepositoryProjectLink(
+        integrationId,
+        'c3/own',
+        f.a1.id,
+        f.a1.key,
+      ),
+    );
+    expect(
+      await scope(() =>
+        github.getProjectRepositoryLink(integrationId, f.a1.id),
+      ),
+    ).toMatchObject({ repositoryFullName: 'c3/own' });
+    const foreignMapping = await insert('external_data', {
+      integrationId,
+      externalId: 'c3/other',
+      externalType: 'repo_project_link',
+      rawData: JSON.stringify({ projectId: f.a2.id, projectKey: f.a2.key }),
+    });
+    await expect(
+      scope(() => github.getProjectRepositoryLink(integrationId, f.a2.id)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      scope(() =>
+        github.registerRepositoryProjectLink(
+          integrationId,
+          'c3/other',
+          f.a2.id,
+          f.a2.key,
+        ),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      scope(() =>
+        github.registerRepositoryProjectLink(
+          integrationId,
+          'c3/other',
+          f.a1.id,
+          f.a1.key,
+        ),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      scope(() =>
+        github.unregisterRepositoryProjectLink(integrationId, 'c3/other'),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      scope(() =>
+        github.unregisterRepositoryProjectLink(
+          integrationId,
+          'c3/other',
+          f.a1.id,
+        ),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      scope(() => github.unlinkProjectFromRepository(integrationId, f.a2.id)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const [after] = await f.db.query<Array<{ projectId: string }>>(
+      'SELECT "rawData"->>\'projectId\' AS "projectId" FROM external_data WHERE id=$1',
+      [foreignMapping],
+    );
+    expect(after.projectId).toBe(f.a2.id);
+    expect(
+      await scope(() =>
+        github.unlinkProjectFromRepository(integrationId, f.a1.id),
+      ),
+    ).toBe(true);
+    expect(
+      await scope(() =>
+        github.getProjectRepositoryLink(integrationId, f.a1.id),
+      ),
+    ).toBeNull();
+    trace('github-project-link:direct', {
+      ownCreateReadDelete: 'allowed',
+      foreignReadWriteDelete: 403,
+      forgedRemap: 403,
+      actualForeignAfter: after.projectId,
+    });
+    await f.db.query('DELETE FROM external_data WHERE "integrationId"=$1', [
+      integrationId,
+    ]);
+    await f.db.query('DELETE FROM integrations WHERE id=$1', [integrationId]);
+  });
+  it('serializes two actual first repository mappings without stealing the other project target', async () => {
+    const integrationId = await insert('integrations', {
+      name: 'C3 mapping overlap',
+      type: 'github',
+      config: '{}',
+      authConfig: '{"type":"oauth"}',
+      organizationId: f.a1.organizationId,
+    });
+    const writer = f.db.createQueryRunner(),
+      github = app.get(GitHubIntegrationService);
+    await writer.connect();
+    await writer.startTransaction();
+    await writer.query('SELECT id FROM integrations WHERE id=$1 FOR UPDATE', [
+      integrationId,
+    ]);
+    const [writerIdentity] = (await writer.query(
+      'SELECT pg_backend_pid() AS pid',
+    )) as Array<{ pid: number }>;
+    const writes = [
+      scope(() =>
+        github.registerRepositoryProjectLink(
+          integrationId,
+          'c3/race',
+          f.a1.id,
+          f.a1.key,
+        ),
+      ),
+      scope(
+        () =>
+          github.registerRepositoryProjectLink(
+            integrationId,
+            'c3/race',
+            f.a2.id,
+            f.a2.key,
+          ),
+        f.other,
+      ),
+    ];
+    const completed = Promise.allSettled(writes);
+    try {
+      const deadline = Date.now() + 6000;
+      let waiting: Array<{ pid: number; blockers: number[] }> = [];
+      while (Date.now() < deadline) {
+        waiting = await f.db.query<Array<{ pid: number; blockers: number[] }>>(
+          "SELECT pid, pg_blocking_pids(pid) AS blockers FROM pg_stat_activity WHERE usename='zenith_c2_app' AND wait_event_type='Lock' AND query LIKE '%integration%'",
+        );
+        if (waiting.length >= 2) break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+      expect(waiting.length).toBeGreaterThanOrEqual(2);
+      expect(
+        waiting.some((row) => row.blockers.includes(writerIdentity.pid)),
+      ).toBe(true);
+      await writer.commitTransaction();
+      const results = await completed;
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const refused = results.find((r) => r.status === 'rejected');
+      expect(
+        refused?.status === 'rejected' ? refused.reason : undefined,
+      ).toBeInstanceOf(ForbiddenException);
+      const after = await f.db.query<Array<{ projectId: string }>>(
+        'SELECT "rawData"->>\'projectId\' AS "projectId" FROM external_data WHERE "integrationId"=$1',
+        [integrationId],
+      );
+      expect(after).toHaveLength(1);
+      expect([f.a1.id, f.a2.id]).toContain(after[0].projectId);
+      trace('concurrency:repository-mapping-slot', {
+        barrier:
+          'Owner holds real parent FOR UPDATE; two non-owner backend PIDs wait; release; first commit wins and different-project overwrite403',
+        waiting,
+        writerPid: writerIdentity.pid,
+        after,
+      });
+    } finally {
+      if (writer.isTransactionActive) await writer.rollbackTransaction();
+      const terminal = await completed;
+      trace(
+        'concurrency:repository-mapping-terminal',
+        terminal.map((r) =>
+          r.status === 'fulfilled'
+            ? { status: r.status }
+            : {
+                status: r.status,
+                error:
+                  r.reason instanceof Error
+                    ? r.reason.message
+                    : String(r.reason),
+              },
+        ),
+      );
+      await writer.release();
+      await f.db.query('DELETE FROM external_data WHERE "integrationId"=$1', [
+        integrationId,
+      ]);
+      await f.db.query('DELETE FROM integrations WHERE id=$1', [integrationId]);
+    }
   });
   it('enforces direct project mutation and membership commands without HTTP', async () => {
     await expect(

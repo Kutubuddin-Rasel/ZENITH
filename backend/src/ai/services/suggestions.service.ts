@@ -1,5 +1,11 @@
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  NotImplementedException,
+} from '@nestjs/common';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, LessThan } from 'typeorm';
 import { AISuggestion } from '../entities/ai-suggestion.entity';
@@ -32,6 +38,7 @@ export class SuggestionsService {
     @InjectRepository(Issue)
     issueRepo: Repository<Issue>,
     tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.suggestionRepo = tenantRepositoryFactory.create(
       suggestionRepo,
@@ -51,6 +58,9 @@ export class SuggestionsService {
    * Create a new AI suggestion for user review
    */
   async create(dto: CreateSuggestionDto): Promise<AISuggestion> {
+    await this.authorization.authorize('issues:update', [
+      { kind: 'issue', id: dto.issueId },
+    ]);
     const expiresAt = new Date();
     expiresAt.setHours(expiresAt.getHours() + (dto.expiresInHours || 24));
 
@@ -77,6 +87,9 @@ export class SuggestionsService {
    * Get pending suggestions for an issue
    */
   async findPendingForIssue(issueId: string): Promise<AISuggestion[]> {
+    await this.authorization.authorize('issues:view', [
+      { kind: 'issue', id: issueId },
+    ]);
     return this.suggestionRepo.find({
       where: {
         issueId,
@@ -89,15 +102,12 @@ export class SuggestionsService {
   /**
    * Get all pending suggestions (for inbox/notification)
    */
-  async findAllPending(limit = 50): Promise<AISuggestion[]> {
-    return this.suggestionRepo.find({
-      where: {
-        status: AISuggestionStatus.PENDING,
-      },
-      relations: ['issue'],
-      order: { confidence: 'DESC', createdAt: 'DESC' },
-      take: limit,
-    });
+  findAllPending(_limit = 50): Promise<AISuggestion[]> {
+    return Promise.reject(
+      new NotImplementedException(
+        'Suggestion collection visibility requires C4 qualification',
+      ),
+    );
   }
 
   /**
@@ -107,6 +117,11 @@ export class SuggestionsService {
     suggestionId: string,
     userId: string,
   ): Promise<{ suggestion: AISuggestion; issue: Issue }> {
+    const { actor } = await this.authorization.authorize(
+      'issues:update',
+      [{ kind: 'suggestion', id: suggestionId }],
+      userId,
+    );
     const suggestion = await this.suggestionRepo.findOne({
       where: { id: suggestionId },
     });
@@ -140,7 +155,7 @@ export class SuggestionsService {
 
     // Update suggestion status
     suggestion.status = AISuggestionStatus.ACCEPTED;
-    suggestion.reviewedById = userId;
+    suggestion.reviewedById = actor.id;
     suggestion.reviewedAt = new Date();
     await this.suggestionRepo.save(suggestion);
 
@@ -156,6 +171,11 @@ export class SuggestionsService {
    * Reject a suggestion
    */
   async reject(suggestionId: string, userId: string): Promise<AISuggestion> {
+    const { actor } = await this.authorization.authorize(
+      'issues:update',
+      [{ kind: 'suggestion', id: suggestionId }],
+      userId,
+    );
     const suggestion = await this.suggestionRepo.findOne({
       where: { id: suggestionId },
     });
@@ -165,7 +185,7 @@ export class SuggestionsService {
     }
 
     suggestion.status = AISuggestionStatus.REJECTED;
-    suggestion.reviewedById = userId;
+    suggestion.reviewedById = actor.id;
     suggestion.reviewedAt = new Date();
 
     await this.suggestionRepo.save(suggestion);
@@ -245,28 +265,17 @@ export class SuggestionsService {
   /**
    * Get prediction accuracy stats
    */
-  async getAccuracyStats(): Promise<{
+  getAccuracyStats(): Promise<{
     total: number;
     accurate: number;
     inaccurate: number;
     accuracyRate: number;
   }> {
-    const total = await this.predictionLogRepo.count({
-      where: { wasAccurate: undefined },
-    });
-
-    const accurate = await this.predictionLogRepo.count({
-      where: { wasAccurate: true },
-    });
-
-    const inaccurate = await this.predictionLogRepo.count({
-      where: { wasAccurate: false },
-    });
-
-    const evaluated = accurate + inaccurate;
-    const accuracyRate = evaluated > 0 ? accurate / evaluated : 0;
-
-    return { total, accurate, inaccurate, accuracyRate };
+    return Promise.reject(
+      new NotImplementedException(
+        'Suggestion aggregate visibility requires C4 qualification',
+      ),
+    );
   }
 
   /**

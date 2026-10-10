@@ -1,6 +1,7 @@
 import { EntityManager } from 'typeorm';
 
 import { ProjectSecurityPolicy } from '../../projects/entities/project-security-policy.entity';
+import type { UpdateSecurityPolicyPatch } from '../../projects/interfaces/projects.interfaces';
 import { BaseRepository } from './base.repository';
 
 /**
@@ -25,6 +26,13 @@ import { BaseRepository } from './base.repository';
  * MUST NOT be invoked.
  */
 export abstract class ProjectSecurityPolicyRepository extends BaseRepository<ProjectSecurityPolicy> {
+  /** Writes only supplied fields so concurrent disjoint PATCHes cannot restore stale requirements. */
+  abstract applyPatch(
+    projectId: string,
+    patch: UpdateSecurityPolicyPatch,
+    updatedById: string,
+  ): Promise<ProjectSecurityPolicy>;
+
   /**
    * Resolve the security-policy row for a project. Returns `null`
    * when no row exists — the guard treats absence as "no

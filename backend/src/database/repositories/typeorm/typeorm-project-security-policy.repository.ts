@@ -2,7 +2,7 @@ import {
   TenantRepository,
   TenantRepositoryFactory,
 } from '../../../core/tenant';
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   DeepPartial,
@@ -16,6 +16,7 @@ import {
 import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 
 import { ProjectSecurityPolicy } from '../../../projects/entities/project-security-policy.entity';
+import type { UpdateSecurityPolicyPatch } from '../../../projects/interfaces/projects.interfaces';
 import { ProjectSecurityPolicyRepository } from '../project-security-policy.repository';
 
 /**
@@ -39,6 +40,21 @@ export class TypeOrmProjectSecurityPolicyRepository extends ProjectSecurityPolic
   ) {
     super();
     this.repo = tenantRepositoryFactory.create(repo, 'organizationId');
+  }
+
+  async applyPatch(
+    projectId: string,
+    patch: UpdateSecurityPolicyPatch,
+    updatedById: string,
+  ): Promise<ProjectSecurityPolicy> {
+    await this.repo.upsert({ projectId, ...patch, updatedById }, ['projectId']);
+    const policy = await this.findByProject(projectId);
+    if (!policy)
+      throw new ServiceUnavailableException(
+        'Security policy update unavailable',
+      );
+    policy.blockedCountries ??= [];
+    return policy;
   }
 
   findByProject(

@@ -1,4 +1,5 @@
 import { TenantRepositoryFactory } from '../../src/core/tenant/tenant-repository.factory';
+import { unitAuthorityProvider } from '../harness/unit-authorization';
 import { RateLimitService } from '../../src/integrations/services/rate-limit.service';
 import { TokenManagerService } from '../../src/integrations/services/token-manager.service';
 import { ENCRYPTION_SERVICE_TOKEN } from '../../src/common/constants/encryption.tokens';
@@ -55,6 +56,7 @@ describe('GitHubIntegrationService (bounded service composition; synthetic persi
     jest.clearAllMocks();
     module = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
         {
           provide: TenantRepositoryFactory,
           useValue: { create: (repository: unknown) => repository },

@@ -12,6 +12,7 @@ import type {
   CycleTimeEmptyResult,
 } from '../interfaces/analytics.interfaces';
 import { CycleTimeCalculator } from './cycle-time.calculator';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 
 // ---------------------------------------------------------------------------
 // Cache DTOs — Strict types for Redis JSON payloads
@@ -94,6 +95,7 @@ export class CycleTimeQueryService implements ICycleTimeQuery {
     private readonly revisionsService: RevisionsService,
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
     private readonly calculator: CycleTimeCalculator,
+    private readonly authorization: TargetAuthorizationService,
   ) {}
 
   /**
@@ -111,6 +113,9 @@ export class CycleTimeQueryService implements ICycleTimeQuery {
     usage: 'summary' | 'detailed' = 'summary',
     daysLookback = 30,
   ): Promise<CycleTimeSummaryResult | CycleTimeEmptyResult> {
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
     const cacheKey = `cycletime:${projectId}:${daysLookback}`;
 
     // Step 1: Try cache (fail-open)

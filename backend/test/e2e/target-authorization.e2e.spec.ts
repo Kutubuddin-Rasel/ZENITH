@@ -19,6 +19,17 @@ import { join } from 'node:path';
 import { ModulesContainer, Reflector } from '@nestjs/core';
 import { PATH_METADATA, METHOD_METADATA } from '@nestjs/common/constants';
 import { PERMISSION_ROUTES } from '../../src/core/auth/authorization/permission-routes';
+import { CACHE_CLIENT_TOKEN } from '../../src/cache/constants/cache.tokens';
+import type Redis from 'ioredis';
+import { buildCacheKey } from '../../src/cache/utils/cache-key.util';
+import { AISuggestion } from '../../src/ai/entities/ai-suggestion.entity';
+import { AISuggestionStatus } from '../../src/ai/interfaces/ai-prediction.interface';
+import { IssuePriority } from '../../src/issues/entities/issue.entity';
+import {
+  Integration,
+  IntegrationType,
+} from '../../src/integrations/entities/integration.entity';
+import { ExternalData } from '../../src/integrations/entities/external-data.entity';
 
 describe('C3 actual target authorization through the registered application', () => {
   let app: NestExpressApplication;
@@ -47,6 +58,205 @@ describe('C3 actual target authorization through the registered application', ()
     await app?.close();
   });
 
+  it.each(['stalled-issues', 'cycle-time', 'history', 'risk'] as const)(
+    'binds registered %s analytics to current actual-project authority',
+    async (route) => {
+      const sprints: string[] = [];
+      if (route === 'risk')
+        for (const project of [f.a1, f.a2, f.b1]) {
+          const [sprint] = await f.db.query<Array<{ id: string }>>(
+            'INSERT INTO sprints ("projectId",name,"startDate","endDate") VALUES ($1,$2,$3,$4) RETURNING id',
+            [project.id, 'C3 HTTP analytics', '2026-10-10', '2026-10-24'],
+          );
+          sprints.push(sprint.id);
+          const cache = app.get<Redis>(CACHE_CLIENT_TOKEN),
+            key = buildCacheKey(`sprintrisk:${project.id}:${sprint.id}`, {
+              namespace: 'analytics',
+            });
+          expect(
+            await cache.set(
+              key,
+              JSON.stringify({
+                score: 1,
+                level: 'Low',
+                factors: [],
+                calculatedAt: new Date().toISOString(),
+              }),
+            ),
+          ).toBe('OK');
+          expect(await cache.get(key)).not.toBeNull();
+        }
+      await f.db.query(
+        'UPDATE issues SET "updatedAt"=NOW()-INTERVAL \'10 days\' WHERE id=ANY($1::uuid[])',
+        [f.issues.map((i) => i.id)],
+      );
+      const path = (index: number) =>
+        `/projects/${[f.a1, f.a2, f.b1][index].id}/analytics/${route === 'risk' ? `sprints/${sprints[index]}/risk` : route}${route === 'history' ? '?metricType=CYCLE_TIME&startDate=2026-10-01&endDate=2026-10-31' : ''}`;
+      const positive = await get(path(0), f.tokens.lead).expect(200);
+      expect(positive.status).toBe(200);
+      if (route === 'stalled-issues') {
+        const expectedRows: unknown = expect.arrayContaining([
+          expect.objectContaining({
+            id: f.issues[0].id,
+            title: f.issues[0].title,
+            projectId: f.a1.id,
+          }),
+        ]);
+        expect(positive.body).toMatchObject({ data: expectedRows });
+      }
+      await get(path(1), f.tokens.lead).expect(403);
+      await get(path(2), f.tokens.lead).expect(403);
+      if (route === 'risk')
+        await get(
+          `/projects/${f.a1.id}/analytics/sprints/${sprints[1]}/risk`,
+          f.tokens.lead,
+        ).expect(403);
+      await f.db.query(
+        'DELETE FROM project_members WHERE "projectId"=$1 AND "userId"=$2',
+        [f.a1.id, f.lead.user.id],
+      );
+      try {
+        await get(path(0), f.tokens.lead).expect(403);
+      } finally {
+        await f.db.query(
+          'INSERT INTO project_members ("projectId","userId","roleName","roleId") VALUES ($1,$2,$3,$4)',
+          [
+            f.a1.id,
+            f.lead.user.id,
+            'ProjectLead',
+            f.roleId(ProjectRole.PROJECT_LEAD),
+          ],
+        );
+      }
+    },
+  );
+  it('binds suggestion HTTP reads and review writes to their persisted issue parent', async () => {
+    const csrf = randomUUID();
+    const repository = f.db.getRepository(AISuggestion);
+    const suggestions = await repository.save(
+      f.issues.map((issue) => ({
+        issueId: issue.id,
+        prediction: { priority: IssuePriority.HIGH, confidence: 0.8 },
+        confidence: 0.8,
+        status: AISuggestionStatus.PENDING,
+      })),
+    );
+    const post = (
+      index: number,
+      action: 'accept' | 'reject',
+      token = f.tokens.lead,
+    ) =>
+      request(app.getHttpServer() as App)
+        .post(`/ai/suggestions/${suggestions[index].id}/${action}`)
+        .set('Authorization', `Bearer ${token}`)
+        .set('Origin', 'http://127.0.0.1:3001')
+        .set('Cookie', [`csrf_token=${csrf}`])
+        .set('X-CSRF-Token', csrf);
+    const positive = await get(
+      `/ai/suggestions/issue/${f.issues[0].id}`,
+      f.tokens.lead,
+    ).expect(200);
+    const expectedSuggestions: unknown = expect.arrayContaining([
+      expect.objectContaining({ id: suggestions[0].id }),
+    ]);
+    expect(positive.body).toMatchObject({ data: expectedSuggestions });
+    for (let i = 1; i < 3; i++) {
+      await get(
+        `/ai/suggestions/issue/${f.issues[i].id}`,
+        f.tokens.lead,
+      ).expect(403);
+      await post(i, 'accept').expect(403);
+      await post(i, 'reject').expect(403);
+      expect(
+        await repository.findOneByOrFail({ id: suggestions[i].id }),
+      ).toMatchObject({
+        status: AISuggestionStatus.PENDING,
+        reviewedById: null,
+      });
+    }
+    await post(0, 'accept', f.tokens.viewer).expect(403);
+    await post(0, 'accept').expect(201);
+    expect(
+      await repository.findOneByOrFail({ id: suggestions[0].id }),
+    ).toMatchObject({
+      status: AISuggestionStatus.ACCEPTED,
+      reviewedById: f.lead.user.id,
+    });
+  });
+  it.each([
+    '',
+    '/stats/accuracy',
+    '/stats/shadow-mode',
+    '/stats/outliers',
+    '/stats/pending-review',
+  ])(
+    'contains suggestion aggregate HTTP route %s before project data release',
+    async (path) => {
+      const denied = await get(`/ai/suggestions${path}`, f.tokens.lead).expect(
+        403,
+      );
+      expect(denied.status).toBe(403);
+    },
+  );
+  it('enforces project-link HTTP authority and protects another same-org persisted mapping', async () => {
+    const integration = await f.db.getRepository(Integration).save({
+      name: `C3 HTTP mapping ${randomUUID()}`,
+      type: IntegrationType.GITHUB,
+      organizationId: f.a1.organizationId,
+      isActive: true,
+      config: {},
+      authConfig: { type: 'oauth' },
+    });
+    const link = (project: string) =>
+      `/api/integrations/projects/${project}/github/link`;
+    const write = (
+      project: string,
+      method: 'post' | 'delete',
+      repositoryFullName = 'c3/http-own',
+    ) =>
+      request(app.getHttpServer() as App)
+        [method](link(project))
+        .set('Authorization', `Bearer ${f.tokens.lead}`)
+        .send(
+          method === 'post' ? { repositoryFullName, projectKey: f.a1.key } : {},
+        );
+    try {
+      await get(link(f.a1.id), f.tokens.lead).expect(200);
+      await get(link(f.a2.id), f.tokens.lead).expect(403);
+      await get(link(f.b1.id), f.tokens.lead).expect(403);
+      await write(f.a2.id, 'post').expect(403);
+      await write(f.b1.id, 'post').expect(403);
+      await write(f.a2.id, 'delete').expect(403);
+      await write(f.a1.id, 'post').expect(201);
+      const positive = await get(link(f.a1.id), f.tokens.lead).expect(200);
+      expect(positive.body).toMatchObject({
+        data: {
+          connected: true,
+          link: { repositoryFullName: 'c3/http-own' },
+        },
+      });
+      const other = await f.db.getRepository(ExternalData).save({
+        integrationId: integration.id,
+        externalType: 'repo_project_link',
+        externalId: 'c3/http-other',
+        rawData: { projectId: f.a2.id, projectKey: f.a2.key },
+      });
+      await write(f.a1.id, 'post', 'c3/http-other').expect(403);
+      expect(
+        (
+          await f.db
+            .getRepository(ExternalData)
+            .findOneByOrFail({ id: other.id })
+        ).rawData.projectId,
+      ).toBe(f.a2.id);
+      await write(f.a1.id, 'delete').expect(200);
+    } finally {
+      await f.db
+        .getRepository(ExternalData)
+        .delete({ integrationId: integration.id });
+      await f.db.getRepository(Integration).delete(integration.id);
+    }
+  });
   it('denies an unauthorized absent-policy GET without inserting a policy', async () => {
     const repository = f.db.getRepository(ProjectSecurityPolicy);
     expect(await repository.countBy({ projectId: f.a2.id })).toBe(0);
