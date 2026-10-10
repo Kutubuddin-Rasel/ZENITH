@@ -18,6 +18,82 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### P0-C3 implementation (2026-10-10)
+
+**P0-C3 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.**
+Branch `p0-c3-target-authorization` starts at accepted/published C2
+`d1e5af0adcc92a7681b1ba77cc4333384aa622b4`; main is unchanged. No push,
+deployment, mainline integration, VERIFIED claim or C4/D1/D2 implementation.
+
+D-03 is directly owner-approved: current actual-project membership plus persisted
+`projects:settings` for GET/PATCH; canonical ProjectLead has the default grant,
+custom roles need it explicitly, and administrator labels give no override.
+D-04 is unresolved; authorized compliance returns501 `COMPLIANCE_UNAVAILABLE`
+without fabricated values. Accepted D-19 Session receipts use current persisted
+same-tenant admin and actual targets, transactionally accepted before mutation or
+protected data release. No SYSTEM/global/emergency grant is approved or restored.
+
+Typed persisted targets, explicit route/action contracts and current membership,
+role hierarchy and grants protect the frozen HTTP and non-HTTP entry points.
+Redis snapshots do not replace PG authority; strict security-cache corruption,
+outage and failed acknowledgements fail 503. Policy GET inserts 0 rows; supplied-field
+PATCH uses atomic scoped upsert and trusted actor stamping. Disjoint PATCH cannot
+undo another committed setting. A postcommit DEL failure may leave the stronger PG
+policy committed while returning503; fresh policy reads use current PG.
+
+All four project analytics queries authorize actual project/sprint before cache
+access. Suggestion reads/create/review bind their persisted issue; collection and
+aggregate statistics are HTTP 403/direct 501 pending C4 visibility. GitHub project
+mappings authorize projects:view/update and serialize writes on the scoped active
+Integration parent with the same transaction; an A1 claim cannot remap an A2 row.
+Template project bootstrap is501 until all seeding shares one transaction; plain
+fresh project+canonical lead membership is atomic. Nested Board PATCH columns are
+403; typed column commands remain available. Unapproved organization-role writes,
+global analytics and placeholder automation remain unavailable. Default seeds do
+not grant every declared feature permission; provisioning remains product debt.
+The project-policy guard is unmounted; universal policy enforcement is not claimed.
+
+[Definition of Ready](plans/2026-10-10-c3-target-authorization.md) and
+[full A–Z record](plans/2026-10-10-c3-acceptance.md) link the original freeze,
+numbered pre-edit addenda, actual guard/caller graph and append-only failure evidence.
+Final author gates: official lint0 (five inherited warnings), build0, typecheck0,
+all-source typecheck0, discovery0; UNIT 136 suites/913 passed, all 894 inherited
+instances retained; INT 8/215, all 130 retained; affected E2E 4/116, all 78 retained;
+composition 2/7. Broader E2E 121/123 has only unchanged D1 OAuth redirect and D2
+credential response failures. No skips. Five real overlap groups
+cover membership revocation, independent stale-grant repopulation and policy-cache
+repopulation; disjoint policy PATCH uses an actual AppModule scheduling barrier before
+the delegated database write, while competing mappings prove physical PG Lock waits
+and the known Integration-row blocker. These barrier methods are distinct. Concurrent
+first PATCH also preserves one row and both edits; it is not claimed as an additional
+physical-barrier proof. Catalog parity retains all 330 app grants,84 tables/79 RLS,
+316 policy expressions,16 helpers, separated identities and two migration records.
+
+Initial executable `d955cecc607ccebc808cb0db7a637a53af60c7f9` received fresh
+independent verdict FIX REQUIRED BEFORE ACCEPTANCE. F1 disjoint policy PATCH lost
+update and F2 same-org analytics disclosure were reproduced. Bounded pre-edit
+addenda12–15 corrections are committed in executable
+`eff5dfe412c0133d2a852af3124625372825d943`; all 1279 snapshot inputs match it.
+That same fresh context independently reran INT 215/215, affected E2E 116/116,
+both reviewer-owned F1/F2 probes, lint, all-source types and exact catalog/source
+parity. Exact verdict: **SAFE TO ACCEPT AS P0-C3 DONE/BLOCKED**. The original
+rejection remains immutable; no additional reviewer was created. [C3_INDEPENDENT_FOCUSED_RECHECK_R2.md](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c3/C3_INDEPENDENT_FOCUSED_RECHECK_R2.md)
+
+Final owned teardown removed only the exact two fixture containers and their network.
+Both loopback fixture ports refuse connections, all 121 recorded host child PIDs are
+absent, subject PG/Redis client counts were zero before removal, and three unrelated
+containers remain. Passing gates exited naturally without forceExit. [FINAL_TEARDOWN_R20.json](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c3/FINAL_TEARDOWN_R20.json)
+
+The general data cache logs `opossum_1.default is not a constructor` and degrades
+to direct computation. Real Redis warm snapshots and cache call-count tests prove
+authorization denies before cache access; successful general-cache hits are not
+claimed. This and search/RAG/recipient visibility remain C4 work. Strict required
+security/RBAC/policy cache gates pass independently of this general-cache defect.
+C2's shared-credential arbitrary-SQL tenant-setting limit remains. Production
+credentials/topology/TLS/pooler/failover, remote CI/deployment, D-24, D-19 operating
+policy, unapproved jobs, Session-ID compatibility and unchanged D1/D2 remain open.
+Historical entries below describe their stated date.
+
 ### P0-C2 implementation (2026-10-09)
 
 **P0-C2 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.** Owner handoff authorizes bounded
@@ -849,11 +925,7 @@ The correct strategy is to **finish and normalize** the existing architecture, n
 
 ### Security/functional placeholders
 
-`ProjectSecurityPolicyController` currently:
-- contains a TODO for proper project-role authorization on policy update;
-- returns a hard-coded compliance payload with “not yet implemented”.
-
-These must be treated as real completion blockers, not architecture polish.
+P0-C3 replaces the policy controller authorization TODO with the owner-approved current `projects:settings` contract and replaces fabricated compliance success with HTTP501. Its local evidence and independent-review status are recorded above. D-04 compliance computation and production qualification remain open.
 
 ### Type safety
 
@@ -1003,7 +1075,7 @@ Definition of done:
 
 ## P0.6 Project security-policy blocker
 
-**Status:** NOT STARTED
+**Status:** DONE/BLOCKED — owned by P0-C3; independently accepted locally.
 
 Tasks:
 - implement real authorization for policy update/read as required;

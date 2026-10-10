@@ -166,17 +166,23 @@ A project is a core tenant-owned aggregate boundary.
 
 Project reads and writes must be scoped to the correct tenant and permission context.
 
+Protected child-resource operations must resolve persisted ownership. A claimed project ID, a generic resource ID, a token administrator label or a cached role cannot substitute for current authority over the actual target. Distinct projects in one organization remain separate authorization boundaries.
+
 ### BR-101 — Project security policy
 
 Project security-policy reads and mutations must enforce appropriate project-level authorization.
 
 Security policy mutation must not be available merely because a caller is authenticated.
 
+D-03 owner approval (2026-10-10): both GET and PATCH require current membership in the actual project and its persisted `projects:settings` grant. ProjectLead has the seeded grant; custom roles need an explicit grant. Other canonical roles, non-members, removed/inactive actors and foreign-organization actors are denied. Organization administrator and super-administrator labels give no project-policy override. Authorization precedes policy access; authorized absent-policy GET returns nonpersisted defaults, never a lazy insert. PATCH updates only supplied policy fields and the trusted actor stamp atomically. Concurrent disjoint edits must preserve each other; simultaneous first edits create one policy row.
+
 ### BR-102 — Project security compliance
 
 If the API exposes a compliance endpoint, it must return computed compliance information or a clearly intentional unsupported/error contract.
 
 A hard-coded production success payload must not masquerade as implemented compliance.
+
+D-04 remains unresolved. An authorized compliance request returns HTTP 501 with message `COMPLIANCE_UNAVAILABLE: Compliance criteria have not been approved (D-04)` through the existing error envelope; there are no member totals, scores or violations. Unapproved callers fail authorization first.
 
 ### BR-110 — Issue identity
 

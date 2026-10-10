@@ -343,6 +343,27 @@ Fine-grained business authorization belongs close to the use case.
 
 A controller must not interpret “authenticated” as “allowed.”
 
+### P0-C3 local authorization contract (2026-10-10)
+
+The registered global JWT guard supplies the current trusted identity; the global PermissionsGuard binds each protected controller/handler to an explicit action and typed parameter contract. A new protected declaration without a matching contract denies. Generic `id` has meaning only in its registered route contract. `projects:edit` normalizes to the existing persisted `projects:update` action.
+
+TargetAuthorizationService combines current active persisted actor, trusted CLS tenant, typed persisted parents, current actual project membership and current role hierarchy/grants. The fixed PostgreSQL reader uses the existing non-owner C2 connection and RLS. All supplied project/child/bulk/action targets must resolve to one actual project. Templates use actual same-organization owner/public state. Missing, malformed, deleted, foreign or conflicting targets deny; lookup failure is unavailable. Caller actorRole, userId mismatches, token super-admin flags and null/deleted role IDs cannot grant project access. Owned non-HTTP command/query entry points repeat the same check before persistence, cache or external effects.
+
+Membership and permission grants are reread from PostgreSQL for each decision. Redis permission/policy snapshots require successful reads and acknowledged writes/invalidation; corruption or outage fails HTTP503. Policy reads refresh persisted state, so an overlapping stale writer cannot weaken it. A post-commit PATCH invalidation failure can return503 after the stronger database policy committed; retries must inspect current state. Fresh requests after revocation commit deny. An already-authorized in-flight operation is not retroactively cancelled.
+
+D-03 approval uses current membership plus `projects:settings` for GET/PATCH; no unaudited project administrator override. Authorized missing-policy reads return the existing default fields without storing a row. Policy PATCH uses the existing scoped unique-slot upsert with only supplied fields plus the trusted actor stamp, preserving disjoint concurrent changes and first-row uniqueness. D-04 compliance remains HTTP 501 unavailable. The project-policy guard remains unmounted; this milestone does not claim universal 2FA/password-policy enforcement.
+
+Existing bounded D-19 same-tenant Session administration checks the current persisted administrator and actual Session/User/Organization target. Required PostgreSQL mutation receipts share the write transaction; protected reads commit the receipt before data release. Audit failure denies/unavailable. No cross-tenant, SYSTEM or emergency privilege is added.
+
+Capabilities without approved authority remain explicitly contained, including organization-wide role mutation, global/system analytics and unimplemented automation effects. Template-based project creation returns501 before writes until status/board/sprint seeding can share the creation transaction; plain creation atomically inserts a fresh server-ID project and canonical lead membership. Board PATCH cannot write nested columns; typed column commands remain available. Existing default permission seeding does not grant every declared feature action; absent grants deny, and role/default provisioning remains explicit product debt. No new seed, migration, dependency or global RBAC framework was added.
+
+All four project analytics routes and their direct query entry points authorize the actual project before cache/data access; sprint risk also resolves the actual sprint. Suggestion issue reads/create/review writes resolve the persisted issue parent and trusted reviewer. Project GitHub mappings require projects:view/update; writes serialize on the scoped active Integration parent, reuse its transaction for ExternalData, and validate the current mapping project before remap/delete. Suggestion collection and aggregate statistics remain HTTP 403/direct 501 until C4 visibility qualification. Search/RAG, recipient and scoring redesign remain deferred.
+
+The real general data cache currently logs `opossum_1.default is not a constructor` and falls back to direct computation; this remains C4 debt. Raw acknowledged Redis snapshots plus real cache call-count assertions establish denial before cache access, not successful general-cache hits. Strict security/RBAC/policy Redis providers are separate and pass their outage/acknowledgement gates.
+
+The two narrow persistence prerequisites are the existing Invite varchar parent comparison and a shallow scoped Release/IssueRelease/Issue detail read that preserves its response shape. Optional post-commit watcher failures are reported without restoring closed tenant scope; recipient eligibility, delivery reliability and C4 work remain open.
+
+
 ---
 
 ## 12. Transactions
