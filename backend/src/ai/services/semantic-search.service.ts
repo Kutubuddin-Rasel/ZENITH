@@ -1,3 +1,4 @@
+import { requireApprovedAi } from '../policy/ai-data-policy';
 import { TenantRepositoryFactory } from '../../core/tenant';
 import { ForbiddenException } from '@nestjs/common';
 import { Issue } from '../../issues/entities/issue.entity';
@@ -138,6 +139,7 @@ export class SemanticSearchService {
     query: string,
     options: SemanticSearchOptions = {},
   ): Promise<SemanticSearchResult[]> {
+    requireApprovedAi();
     const {
       projectId,
       limit = 10,
@@ -234,6 +236,7 @@ export class SemanticSearchService {
     issueId: string,
     limit = 5,
   ): Promise<SemanticSearchResult[]> {
+    requireApprovedAi();
     const organizationId = this.tenantContext.getTenantId();
     if (!organizationId) return [];
 
@@ -335,6 +338,7 @@ export class SemanticSearchService {
     embedding: number[],
     options: HybridSearchOptions = {},
   ): Promise<HybridSearchResult[]> {
+    requireApprovedAi();
     const { projectId, limit = 5, minSimilarity = 0.78 } = options;
 
     if (!(await this.isVectorExtensionAvailable())) {
@@ -477,6 +481,7 @@ export class SemanticSearchService {
     title: string,
     description?: string,
   ): Promise<void> {
+    requireApprovedAi();
     const owned = await this.tenantRepositoryFactory
       .create(this.dataSource.getRepository(Issue), 'organizationId')
       .findOneBy({ id: issueId });

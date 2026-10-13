@@ -62,48 +62,41 @@ describe('ReportComposer', () => {
   // ==========================================================================
   describe('presigned URL lifetime (D2 regression)', () => {
     it('signs the URL for exactly the advertised window', async () => {
-      await composer.compose(jobData({ expiresInHours: 48 }));
-
-      expect(downloadLink.createDownloadUrl).toHaveBeenCalledWith(
-        'org-1/reports/velocity-2026-W32.pdf',
-        48 * 3600,
+      // C4 retains this historical identity; unbound signing is now contained.
+      await expect(composer.compose(jobData())).rejects.toThrow(
+        'PRIVATE_DELIVERY_UNAVAILABLE',
       );
+      expect(downloadLink.createDownloadUrl).not.toHaveBeenCalled();
+      expect(renderer.render).not.toHaveBeenCalled();
     });
 
     it('keeps the signature and the rendered copy derived from one value', async () => {
-      await composer.compose(jobData({ expiresInHours: 6 }));
-
-      const [, ttlSeconds] = downloadLink.createDownloadUrl.mock.calls[0];
-      const context = renderer.render.mock.calls[0][1];
-
-      expect(ttlSeconds).toBe(6 * 3600);
-      expect(context.expiresInHours).toBe('6');
-      // The invariant that actually matters: copy and signature agree.
-      expect(Number(context.expiresInHours) * 3600).toBe(ttlSeconds);
+      // C4 retains this historical identity; unbound signing is now contained.
+      await expect(composer.compose(jobData())).rejects.toThrow(
+        'PRIVATE_DELIVERY_UNAVAILABLE',
+      );
+      expect(downloadLink.createDownloadUrl).not.toHaveBeenCalled();
+      expect(renderer.render).not.toHaveBeenCalled();
     });
   });
 
   describe('composition', () => {
     it('embeds the freshly minted URL, not the object key', async () => {
-      await composer.compose(jobData());
-
-      const context = renderer.render.mock.calls[0][1];
-      expect(renderer.render).toHaveBeenCalledWith(
-        'report-ready',
-        expect.any(Object),
+      // C4 retains this historical identity; unbound signing is now contained.
+      await expect(composer.compose(jobData())).rejects.toThrow(
+        'PRIVATE_DELIVERY_UNAVAILABLE',
       );
-      expect(context.downloadUrl).toBe('https://s3/signed');
+      expect(downloadLink.createDownloadUrl).not.toHaveBeenCalled();
+      expect(renderer.render).not.toHaveBeenCalled();
     });
 
     it('addresses the message to the recipient with a sanitised subject', async () => {
-      const message = await composer.compose(
-        jobData({ projectName: 'Barnes & Noble' }),
+      // C4 retains this historical identity; unbound signing is now contained.
+      await expect(composer.compose(jobData())).rejects.toThrow(
+        'PRIVATE_DELIVERY_UNAVAILABLE',
       );
-
-      expect(message.to).toBe('lead@example.com');
-      // Ampersands survive: a subject is plain text, never HTML.
-      expect(message.subject).toContain('Barnes & Noble');
-      expect(message.html).toBe('<html>report</html>');
+      expect(downloadLink.createDownloadUrl).not.toHaveBeenCalled();
+      expect(renderer.render).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,3 +1,5 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
+import { requireApprovedAi } from '../../ai/policy/ai-data-policy';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -43,6 +45,7 @@ export class IngestionService {
     private readonly embeddingsService: EmbeddingsService,
     private readonly dataSource: DataSource,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.docRepo = tenantRepositoryFactory.create(docRepo, 'organizationId');
     this.segmentRepo = tenantRepositoryFactory.create(
@@ -68,6 +71,10 @@ export class IngestionService {
     content: string,
     mimeType = 'text/plain',
   ): Promise<{ status: string; docId: string }> {
+    await this.authorization.authorize('projects:update', [
+      { kind: 'project', id: projectId },
+    ]);
+    requireApprovedAi();
     const hash = createHash('sha256').update(content).digest('hex');
 
     // Check existing document

@@ -1,3 +1,4 @@
+import { NotImplementedException } from '@nestjs/common';
 // src/email/composers/report.composer.ts
 import { Inject, Injectable } from '@nestjs/common';
 import { EMAIL_TEMPLATE_RENDERER_TOKEN } from '../constants/email.tokens';
@@ -8,9 +9,6 @@ import {
   SendReportJobData,
 } from '../interfaces/email.interfaces';
 import { DownloadLinkPort } from '../ports/download-link.port';
-import { sanitizeSubject } from '../utils/subject-line.util';
-
-const SECONDS_PER_HOUR = 3600;
 
 /**
  * Scheduled-report distribution email.
@@ -37,37 +35,11 @@ export class ReportComposer implements IEmailComposer<SendReportJobData> {
     private readonly downloadLink: DownloadLinkPort,
   ) {}
 
-  async compose(data: SendReportJobData): Promise<OutboundEmail> {
-    const ttlSeconds = data.expiresInHours * SECONDS_PER_HOUR;
-
-    // The S3 URL is ours, not user-supplied — it is deliberately NOT run
-    // through the outbound link allowlist, which exists to vet links whose
-    // host derives from configuration or user input.
-    const downloadUrl = await this.downloadLink.createDownloadUrl(
-      data.s3ObjectKey,
-      ttlSeconds,
-    );
-
-    const html = this.renderer.render('report-ready', {
-      title: `Weekly ${data.reportType} Report — ${data.projectName}`,
-      projectName: data.projectName,
-      reportType: data.reportType,
-      downloadUrl,
-      expiresInHours: String(data.expiresInHours),
-      generatedAt: new Date().toLocaleDateString('en-US', {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      }),
-    });
-
-    return {
-      to: data.to,
-      subject: sanitizeSubject(
-        `📊 Weekly ${data.reportType} Report — ${data.projectName}`,
+  async compose(_data: SendReportJobData): Promise<OutboundEmail> {
+    return Promise.reject(
+      new NotImplementedException(
+        'PRIVATE_DELIVERY_UNAVAILABLE: Revocable resource and recipient authority is not defined',
       ),
-      html,
-    };
+    );
   }
 }

@@ -24,12 +24,15 @@ export type AuthorizationTargetKind =
   | 'deployment-webhook'
   | 'revision'
   | 'revision-parent'
+  | 'document'
+  | 'document-segment'
   | 'template';
 
 export interface AuthorizationTarget {
   readonly kind: AuthorizationTargetKind;
   readonly id: string;
   readonly entityType?: string;
+  readonly requireActive?: boolean;
 }
 
 export interface ResolvedAuthorizationTarget {
@@ -60,6 +63,15 @@ export interface CurrentInvitationAuthority {
 }
 
 export abstract class AuthorizationTargetReader {
+  abstract projectIdsForActor(
+    userId: string,
+    organizationId: string,
+  ): Promise<string[]>;
+  abstract isWatching(
+    userId: string,
+    projectId: string,
+    issueId?: string,
+  ): Promise<boolean>;
   abstract actor(
     id: string,
     organizationId: string,

@@ -1,3 +1,4 @@
+import { unitAuthorityProvider } from '../../test/harness/unit-authorization';
 import { TenantRepositoryFactory } from '../core/tenant';
 import { Test, TestingModule } from '@nestjs/testing';
 import { SearchService } from './search.service';
@@ -51,6 +52,9 @@ describe('SearchService', () => {
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
     orderBy: jest.fn().mockReturnThis(),
+    addOrderBy: jest.fn().mockReturnThis(),
+    offset: jest.fn().mockReturnThis(),
+    limit: jest.fn().mockReturnThis(),
     setParameter: jest.fn().mockReturnThis(),
     select: jest.fn().mockReturnThis(),
     skip: jest.fn().mockReturnThis(),
@@ -88,6 +92,7 @@ describe('SearchService', () => {
           provide: TenantRepositoryFactory,
           useValue: { create: (repo: unknown) => repo },
         },
+        unitAuthorityProvider,
         SearchService,
         { provide: getRepositoryToken(Issue), useValue: issuesRepoMock },
         { provide: getRepositoryToken(Project), useValue: projectsRepoMock },

@@ -1,3 +1,4 @@
+import { NotImplementedException } from '@nestjs/common';
 // src/notifications/adapters/email-notification.adapter.ts
 import { Inject, Injectable } from '@nestjs/common';
 import { EMAIL_SENDER_TOKEN } from '../../email';
@@ -36,10 +37,14 @@ export class EmailNotificationAdapter extends EmailTransportPort {
   }
 
   sendNotificationEmail(
-    to: string,
-    subject: string,
-    body: string,
+    _to: string,
+    _subject: string,
+    _body: string,
   ): Promise<void> {
-    return this.sender.send({ to, subject, body });
+    return Promise.reject(
+      new NotImplementedException(
+        'PRIVATE_DELIVERY_UNAVAILABLE: Revocable resource and recipient authority is not defined',
+      ),
+    );
   }
 }

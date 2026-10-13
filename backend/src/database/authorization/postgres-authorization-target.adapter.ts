@@ -26,6 +26,7 @@ const DIRECT_TABLES = {
   invite: 'invites',
   webhook: 'webhooks',
   'deployment-webhook': 'deployment_webhooks',
+  document: 'documents',
 } as const;
 
 const REVISION_PARENTS: Readonly<Record<string, AuthorizationTargetKind>> = {
@@ -53,6 +54,31 @@ export class PostgresAuthorizationTargetAdapter extends AuthorizationTargetReade
       [id, organizationId],
     );
     return rows[0] ?? null;
+  }
+
+  async projectIdsForActor(
+    userId: string,
+    organizationId: string,
+  ): Promise<string[]> {
+    const rows: Array<{ id: string }> = await this.database.query(
+      `SELECT p.id FROM projects p JOIN project_members pm ON pm."projectId"=p.id
+       WHERE pm."userId"=$1 AND p."organizationId"=$2 AND p."deletedAt" IS NULL ORDER BY p.id`,
+      [userId, organizationId],
+    );
+    return rows.map((row) => row.id);
+  }
+
+  async isWatching(
+    userId: string,
+    projectId: string,
+    issueId?: string,
+  ): Promise<boolean> {
+    const rows: Array<{ watching: boolean }> = await this.database.query(
+      `SELECT EXISTS(SELECT 1 FROM watchers WHERE "userId"=$1 AND
+        (("projectId"=$2 AND "issueId" IS NULL) OR "issueId"=$3)) AS watching`,
+      [userId, projectId, issueId ?? null],
+    );
+    return rows[0]?.watching === true;
   }
 
   async membership(
@@ -133,7 +159,7 @@ export class PostgresAuthorizationTargetAdapter extends AuthorizationTargetReade
       const rows: Array<{ projectId: string }> = await this.database.query(
         `
         SELECT t."projectId" FROM "${table}" t JOIN projects p ON p.id=t."projectId"::uuid
-        WHERE t.id=$1 AND p."organizationId"=$2 AND p."deletedAt" IS NULL${ownOrganization}`,
+        WHERE t.id=$1 AND p."organizationId"=$2 AND p."deletedAt" IS NULL${ownOrganization}${kind === 'issue' && target.requireActive ? ' AND t."isArchived"=false' : ''}`,
         [target.id, organizationId],
       );
       return rows[0]
@@ -150,6 +176,8 @@ export class PostgresAuthorizationTargetAdapter extends AuthorizationTargetReade
       column: 'SELECT "boardId", "statusId" FROM board_columns WHERE id=$1',
       comment: 'SELECT "issueId" FROM comments WHERE id=$1',
       suggestion: 'SELECT "issueId" FROM ai_suggestions WHERE id=$1',
+      'document-segment':
+        'SELECT "documentId" FROM document_segments WHERE id=$1',
       worklog: 'SELECT "issueId", "projectId" FROM work_logs WHERE id=$1',
       'release-attachment':
         'SELECT "releaseId" FROM release_attachments WHERE id=$1',
@@ -201,6 +229,7 @@ export class PostgresAuthorizationTargetAdapter extends AuthorizationTargetReade
       epicId: 'issue',
       sprintId: 'sprint',
       commentId: 'comment',
+      documentId: 'document',
     };
     const parents: AuthorizationTarget[] = [];
     for (const [column, id] of Object.entries(row)) {

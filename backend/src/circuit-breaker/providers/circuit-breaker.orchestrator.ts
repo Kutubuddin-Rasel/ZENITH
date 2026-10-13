@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
-import CircuitBreaker from 'opossum';
+import * as CircuitBreaker from 'opossum';
 import type {
   BreakerOptions,
   BreakerState,
@@ -50,8 +50,8 @@ export class CircuitBreakerOrchestrator
     action: () => Promise<T>,
     fallback?: () => T | Promise<T>,
   ): Promise<T> {
-    const breaker = this.getOrCreate(options, fallback);
-    return breaker.fire(action) as Promise<T>;
+    const breaker = this.getOrCreate(options);
+    return breaker.fire(action, fallback) as Promise<T>;
   }
 
   isHealthy(name: string): boolean {
@@ -105,10 +105,7 @@ export class CircuitBreakerOrchestrator
     this.breakers.clear();
   }
 
-  private getOrCreate<T>(
-    options: BreakerOptions,
-    fallback?: () => T | Promise<T>,
-  ): CircuitBreaker {
+  private getOrCreate(options: BreakerOptions): CircuitBreaker {
     const { name } = options;
 
     const existing = this.breakers.get(name);
@@ -129,16 +126,25 @@ export class CircuitBreakerOrchestrator
       rollingCountBuckets: 10,
     };
 
-    const placeholderAction = (): Promise<unknown> =>
-      Promise.reject(
-        new Error(`Circuit breaker ${name}: action must be passed to fire()`),
-      );
-
-    const breaker = new CircuitBreaker(placeholderAction, breakerOptions);
-
-    if (fallback) {
-      breaker.fallback(fallback);
-    }
+    const breaker = new CircuitBreaker(
+      (action: () => Promise<unknown>) => action(),
+      breakerOptions,
+    );
+    // A shared breaker must use this invocation's fallback, not its first caller's.
+    breaker.fallback(
+      (
+        _action: () => Promise<unknown>,
+        currentFallback: (() => unknown) | undefined,
+        error: unknown,
+      ) =>
+        currentFallback
+          ? currentFallback()
+          : Promise.reject(
+              error instanceof Error
+                ? error
+                : new Error('Breaker operation failed'),
+            ),
+    );
 
     this.eventBinder.bind(breaker, name);
     this.stateSync.attach(breaker, name);

@@ -86,7 +86,11 @@ export class RedisCacheStore implements ICacheStore, OnModuleInit {
       if (value === null) {
         return null;
       }
-      return JSON.parse(value) as T;
+      try {
+        return JSON.parse(value) as T;
+      } catch {
+        throw new Error('Serialized cache entry is unavailable');
+      }
     };
 
     const fallback = (): T | null => {

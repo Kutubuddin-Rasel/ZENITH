@@ -1,3 +1,4 @@
+import { RecipientVisibilityService } from './recipient-visibility.service';
 // src/notifications/services/notification-command.service.ts
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import {
@@ -31,6 +32,7 @@ export class NotificationCommandService implements INotificationRouter {
   constructor(
     @Inject(NOTIFICATION_REPOSITORY_TOKEN)
     private readonly repo: INotificationRepository,
+    private readonly visibility: RecipientVisibilityService,
     private readonly realtime: RealtimeTransportPort,
     @Inject(forwardRef(() => SmartDigestService))
     private readonly smartDigest: SmartDigestService,
@@ -42,9 +44,15 @@ export class NotificationCommandService implements INotificationRouter {
     context: Record<string, unknown> = {},
     type: NotificationType = NotificationType.INFO,
   ): Promise<NotificationView[]> {
+    await this.visibility.assertSender(context);
+    const eligible: string[] = [];
+    for (const id of new Set(userIds)) {
+      if (await this.visibility.canReceive(id, context)) eligible.push(id);
+    }
+    if (eligible.length === 0) return [];
     // Smart Digest: batch low-priority (INFO) notifications — stage, don't persist.
-    if (type === NotificationType.INFO) {
-      for (const uid of userIds) {
+    if (type === NotificationType.INFO && context.digest !== true) {
+      for (const uid of eligible) {
         await this.smartDigest.stageNotification(uid, {
           message,
           context,
@@ -55,10 +63,13 @@ export class NotificationCommandService implements INotificationRouter {
       return [];
     }
 
-    const entities = this.repo.createEntities(userIds, message, context, type);
+    const entities = this.repo.createEntities(eligible, message, context, type);
     const saved = await this.repo.save(entities);
+    const released: NotificationView[] = [];
     for (const n of saved) {
-      this.realtime.sendToUser(n.userId, {
+      if (!(await this.visibility.canReceive(n.userId, n.context))) continue;
+      released.push(toNotificationView(n));
+      await this.realtime.sendToUser(n.userId, {
         id: n.id,
         message: n.message,
         context: n.context as Record<string, unknown>,
@@ -66,7 +77,7 @@ export class NotificationCommandService implements INotificationRouter {
         createdAt: n.createdAt,
       });
     }
-    return saved.map(toNotificationView);
+    return released;
   }
 
   async markStatus(
@@ -74,8 +85,13 @@ export class NotificationCommandService implements INotificationRouter {
     notifId: string,
     status: NotificationStatus,
   ): Promise<void> {
+    await this.visibility.currentActor(userId);
     const notification = await this.repo.findOneForUser(userId, notifId);
-    if (!notification) return;
+    if (
+      !notification ||
+      !(await this.visibility.canReceive(userId, notification.context))
+    )
+      return;
 
     notification.status = status;
     // Sync the legacy `read` boolean for backwards compatibility.
@@ -85,10 +101,12 @@ export class NotificationCommandService implements INotificationRouter {
   }
 
   async archiveAll(userId: string): Promise<void> {
+    await this.visibility.currentActor(userId);
     await this.repo.archiveAllUnread(userId);
   }
 
   async archive(userId: string, notifId: string): Promise<void> {
+    await this.visibility.currentActor(userId);
     await this.repo.archiveOne(userId, notifId);
   }
 
@@ -97,8 +115,16 @@ export class NotificationCommandService implements INotificationRouter {
     notifId: string,
     hours: number,
   ): Promise<NotificationView | null> {
+    await this.visibility.currentActor(userId);
     const notification = await this.repo.findOneForUser(userId, notifId);
-    if (!notification) return null;
+    if (
+      !notification ||
+      !(await this.visibility.canReceive(
+        notification.userId,
+        notification.context,
+      ))
+    )
+      return null;
 
     const snoozedUntil = new Date();
     snoozedUntil.setHours(snoozedUntil.getHours() + hours);
@@ -107,11 +133,19 @@ export class NotificationCommandService implements INotificationRouter {
     notification.snoozedUntil = snoozedUntil;
 
     await this.repo.saveOne(notification);
+    if (
+      !(await this.visibility.canReceive(
+        notification.userId,
+        notification.context,
+      ))
+    )
+      return null;
     return toNotificationView(notification);
   }
 
   async unsnooze(notifId: string): Promise<NotificationView | null> {
-    const notification = await this.repo.findById(notifId);
+    const actor = await this.visibility.currentActor();
+    const notification = await this.repo.findOneForUser(actor.id, notifId);
     if (!notification) return null;
 
     notification.status = NotificationStatus.UNREAD;
@@ -120,8 +154,15 @@ export class NotificationCommandService implements INotificationRouter {
 
     await this.repo.saveOne(notification);
 
+    if (
+      !(await this.visibility.canReceive(
+        notification.userId,
+        notification.context,
+      ))
+    )
+      return null;
     // Notify the user via WebSocket that the notification is back.
-    this.realtime.sendToUser(notification.userId, {
+    await this.realtime.sendToUser(notification.userId, {
       id: notification.id,
       message: notification.message,
       context: notification.context as Record<string, unknown>,

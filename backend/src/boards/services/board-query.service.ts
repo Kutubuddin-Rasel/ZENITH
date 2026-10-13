@@ -1,5 +1,11 @@
 import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 
 import { BoardRepository } from '../../database/repositories/board.repository';
 import { IssueRepository } from '../../database/repositories/issue.repository';
@@ -101,9 +107,18 @@ export class BoardQueryService implements IBoardQuery {
       if (!project) throw new NotFoundException('Project not found');
     }
     await this.authz.requireMember(projectId, userId);
-    return this.boardRepo.findByProject(projectId, {
+    const boards = await this.boardRepo.findByProject(projectId, {
       relations: ['columns'],
     });
+    await this.authorization.authorize(
+      'boards:view',
+      [
+        { kind: 'project', id: projectId },
+        ...boards.map((board) => ({ kind: 'board' as const, id: board.id })),
+      ],
+      userId,
+    );
+    return boards;
   }
 
   /**
@@ -147,6 +162,19 @@ export class BoardQueryService implements IBoardQuery {
 
     await this.authz.requireMember(projectId, userId);
     board.columns.sort((a, b) => a.columnOrder - b.columnOrder);
+    await this.authorization.authorize(
+      'boards:view',
+      [
+        { kind: 'project', id: projectId },
+        { kind: 'board', id: boardId },
+      ],
+      userId,
+    );
+    await this.authorization.authorize(
+      'projects:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
     return board;
   }
 
@@ -173,7 +201,7 @@ export class BoardQueryService implements IBoardQuery {
     userId: string,
     organizationId?: string,
   ): Promise<KanbanBoardView> {
-    await this.authorization.authorize(
+    const { actor } = await this.authorization.authorize(
       'boards:view',
       [
         { kind: 'project', id: projectId },
@@ -182,13 +210,39 @@ export class BoardQueryService implements IBoardQuery {
       userId,
     );
 
-    const cacheKey = `board:${boardId}:slim`;
+    if (organizationId && organizationId !== actor.organizationId)
+      throw new NotFoundException('Board not found');
+    await this.authorization.authorize(
+      'issues:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+    const cacheKey = `${actor.organizationId}:${projectId}:board:${boardId}:slim`;
     const cached = await this.cacheStore.get<KanbanBoardView>(cacheKey, {
       namespace: 'boards',
     });
-    if (cached) {
-      this.logger.debug(`Cache HIT for board ${boardId}`);
-      return cached;
+    if (this.isCachedProjection(cached, projectId, boardId)) {
+      try {
+        await this.authorizeProjection(cached, userId);
+        this.logger.debug(`Cache HIT for board ${boardId}`);
+        return cached;
+      } catch (error) {
+        if (!(error instanceof ForbiddenException)) throw error;
+        // Deleted/reparented cached children are a miss; current actor authority still applies.
+        await this.authorization.authorize(
+          'boards:view',
+          [
+            { kind: 'project', id: projectId },
+            { kind: 'board', id: boardId },
+          ],
+          userId,
+        );
+        await this.authorization.authorize(
+          'issues:view',
+          [{ kind: 'project', id: projectId }],
+          userId,
+        );
+      }
     }
 
     const board = await this.boardRepo.findScopedWithColumnsAndProject(
@@ -231,6 +285,133 @@ export class BoardQueryService implements IBoardQuery {
       tags: [`board:${boardId}`, `project:${projectId}`],
     });
     this.logger.debug(`Cache SET for board ${boardId} (TTL: 5s)`);
+    await this.authorizeProjection(result, userId);
     return result;
+  }
+
+  private async authorizeProjection(
+    view: KanbanBoardView,
+    userId: string,
+  ): Promise<void> {
+    const project = { kind: 'project' as const, id: view.board.projectId };
+    await this.authorization.authorize(
+      'boards:view',
+      [
+        project,
+        { kind: 'board', id: view.board.id },
+        ...view.columns.map((column) => ({
+          kind: 'column' as const,
+          id: column.id,
+        })),
+        ...view.columns
+          .filter((column) => column.statusId)
+          .map((column) => ({ kind: 'status' as const, id: column.statusId! })),
+      ],
+      userId,
+    );
+    await this.authorization.authorize(
+      'issues:view',
+      [
+        project,
+        ...view.columns.flatMap((column) =>
+          column.issues.map((issue) => ({
+            kind: 'issue' as const,
+            id: issue.id,
+            requireActive: true,
+          })),
+        ),
+        ...view.columns.flatMap((column) =>
+          column.issues
+            .filter((issue) => issue.statusId)
+            .map((issue) => ({ kind: 'status' as const, id: issue.statusId! })),
+        ),
+      ],
+      userId,
+    );
+  }
+
+  private isCachedProjection(
+    value: unknown,
+    projectId: string,
+    boardId: string,
+  ): value is KanbanBoardView {
+    if (!value || typeof value !== 'object') return false;
+    const v = value as Record<string, unknown>,
+      board = v.board;
+    if (!board || typeof board !== 'object' || !Array.isArray(v.columns))
+      return false;
+    const b = board as Record<string, unknown>;
+    if (
+      b.id !== boardId ||
+      b.projectId !== projectId ||
+      typeof b.name !== 'string'
+    )
+      return false;
+    if (
+      Object.keys(v).some((key) => !['board', 'columns'].includes(key)) ||
+      Object.keys(b).some(
+        (key) =>
+          ![
+            'id',
+            'projectId',
+            'name',
+            'type',
+            'description',
+            'isActive',
+            'createdAt',
+            'updatedAt',
+          ].includes(key),
+      )
+    )
+      return false;
+    if (
+      Object.values(b).some(
+        (field) =>
+          field !== null &&
+          typeof field === 'object' &&
+          !(field instanceof Date),
+      )
+    )
+      return false;
+    return v.columns.every((column: unknown) => {
+      if (!column || typeof column !== 'object') return false;
+      const c = column as Record<string, unknown>;
+      return (
+        typeof c.id === 'string' &&
+        typeof c.name === 'string' &&
+        typeof c.columnOrder === 'number' &&
+        (c.statusId === null || typeof c.statusId === 'string') &&
+        Array.isArray(c.issues) &&
+        Object.keys(c).every((key) =>
+          ['id', 'name', 'statusId', 'columnOrder', 'issues'].includes(key),
+        ) &&
+        c.issues.every((issue: unknown) => {
+          if (!issue || typeof issue !== 'object') return false;
+          const i = issue as Record<string, unknown>;
+          return (
+            typeof i.id === 'string' &&
+            typeof i.title === 'string' &&
+            Object.values(i).every(
+              (field) =>
+                field === null ||
+                ['string', 'number', 'boolean'].includes(typeof field),
+            ) &&
+            Object.keys(i).every((key) =>
+              [
+                'id',
+                'title',
+                'type',
+                'priority',
+                'assigneeId',
+                'storyPoints',
+                'status',
+                'statusId',
+                'backlogOrder',
+              ].includes(key),
+            )
+          );
+        })
+      );
+    });
   }
 }

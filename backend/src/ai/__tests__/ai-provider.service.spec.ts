@@ -48,16 +48,14 @@ describe('AIProviderService', () => {
   describe('Complete', () => {
     it('should return null when no providers available', async () => {
       service.onModuleInit();
-      const result = await service.complete({
-        messages: [{ role: 'user', content: 'test' }],
-      });
-      const unavailable: unknown = expect.stringContaining('unavailable');
-      expect(result).toEqual({
-        content: unavailable,
-        latencyMs: 0,
-        model: 'none',
-        provider: 'fallback',
-      });
+      await expect(
+        service.complete({
+          messages: [{ role: 'user', content: 'synthetic private text' }],
+        }),
+      ).rejects.toThrow('AI_UNAVAILABLE');
+      await expect(service.safeComplete({ messages: [] })).rejects.toThrow(
+        'AI_UNAVAILABLE',
+      );
     });
   });
 

@@ -48,8 +48,18 @@ export class ReportExportService implements IReportExporter {
       ctx.userId,
     );
     const table = await this.providers.get(type).fetch(ctx);
+    await this.authorization.authorize(
+      'reports:export',
+      [
+        { kind: 'project', id: ctx.projectId },
+        ...(ctx.sprintId
+          ? [{ kind: 'sprint' as const, id: ctx.sprintId }]
+          : []),
+      ],
+      ctx.userId,
+    );
     const stream = this.formatters.get(format).render(table);
-    this.logger.log(`Exported "${type}" as ${format} ("${table.title}")`);
+    this.logger.log(`Exported ${type} as ${format}`);
     return stream;
   }
 }

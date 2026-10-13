@@ -136,11 +136,6 @@ export class ReportsController {
     const wire = EXPORT_WIRE[query.format];
     const timestamp = new Date().toISOString().split('T')[0];
 
-    res.set({
-      'Content-Type': wire.contentType,
-      'Content-Disposition': `attachment; filename="zenith-${reportType}-${timestamp}.${wire.ext}"`,
-    });
-
     const stream = await this.exporter.export(
       reportType,
       query.format,
@@ -149,6 +144,11 @@ export class ReportsController {
         days: query.days,
       }),
     );
+    res.set({
+      'Content-Type': wire.contentType,
+      'Content-Disposition': `attachment; filename="zenith-${reportType}-${timestamp}.${wire.ext}"`,
+    });
+    res.once('close', () => stream.destroy());
     return new StreamableFile(stream);
   }
 

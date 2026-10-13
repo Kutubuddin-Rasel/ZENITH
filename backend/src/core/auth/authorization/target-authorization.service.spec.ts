@@ -24,6 +24,8 @@ describe('Current persisted target authority', () => {
   };
   const project = { kind: 'project', id: a } as const;
   const targets = {
+    projectIdsForActor: jest.fn(),
+    isWatching: jest.fn(),
     actor: jest.fn<
       Promise<CurrentAuthorizationActor | null>,
       [string, string]

@@ -1,3 +1,4 @@
+import { requireApprovedAi } from '../../ai/policy/ai-data-policy';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -157,6 +158,7 @@ export class ResourceOptimizationAI {
   async optimizeProjectStaffing(
     project: Project,
   ): Promise<StaffingRecommendation> {
+    requireApprovedAi();
     const projectParams = await this.extractProjectParams(project);
     const availableUsers = await this.getAvailableUsers();
     const skillRequirements =
@@ -197,6 +199,7 @@ export class ResourceOptimizationAI {
   predictProjectResourceNeeds(
     projectParams: ProjectParams,
   ): Promise<ResourcePrediction> {
+    requireApprovedAi();
     const skillNeeds = this.predictSkillNeeds(projectParams);
     const confidence = this.calculatePredictionConfidence();
     const assumptions = this.generateAssumptions();
@@ -217,6 +220,7 @@ export class ResourceOptimizationAI {
   async identifyOptimalTeamComposition(
     requirements: TeamRequirements,
   ): Promise<TeamRecommendation> {
+    requireApprovedAi();
     const availableUsers = await this.getUsersBySkills(
       requirements.requiredSkills,
     );
@@ -255,6 +259,7 @@ export class ResourceOptimizationAI {
     organizationId: string,
     timeframe: number,
   ): Promise<CapacityForecast> {
+    requireApprovedAi();
     const currentCapacity = (await this.getCurrentCapacity()) as unknown;
     const historicalDemand = await this.getHistoricalDemand();
     const futureProjects = await this.getFutureProjects();
@@ -281,6 +286,7 @@ export class ResourceOptimizationAI {
   async recommendResourceReallocation(
     conflictId: string,
   ): Promise<ReallocationOptions> {
+    requireApprovedAi();
     // Check for conflicts
     const options = await this.generateReallocationOptions();
     const recommendedOption = this.selectBestOption(options);

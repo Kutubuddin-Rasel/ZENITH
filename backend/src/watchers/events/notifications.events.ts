@@ -9,6 +9,9 @@ export interface NotificationPayload {
     // e.g. projectId or issueId
     projectId?: string;
     issueId?: string;
+    boardId?: string;
+    sprintId?: string;
+    watcher?: boolean;
   };
 }
 

@@ -1,3 +1,4 @@
+import { requireApprovedAi } from '../policy/ai-data-policy';
 /**
  * Cohere Reranker Service — Cross-Encoder Reranking via Cohere API
  *
@@ -65,15 +66,7 @@ export class CohereRerankerService
    * missing key 30 minutes after deployment.
    */
   onModuleInit(): void {
-    const key = this.configService.get<string>('COHERE_API_KEY');
-    if (!key) {
-      throw new Error(
-        'COHERE_API_KEY is not set. Cross-encoder reranking requires a Cohere API key. ' +
-          'Set COHERE_API_KEY in your .env file or disable reranking.',
-      );
-    }
-    this.apiKey = key;
-    this.logger.log('Cohere Reranker initialized (rerank-v3.5)');
+    this.logger.warn('AI unavailable pending D-14 approval');
   }
 
   /**
@@ -93,6 +86,7 @@ export class CohereRerankerService
     documents: RerankDocument[],
     topN: number,
   ): Promise<RerankResult[]> {
+    requireApprovedAi();
     this.logger.debug(
       `Reranking ${documents.length} documents for query: "${query.substring(0, 50)}..."`,
     );

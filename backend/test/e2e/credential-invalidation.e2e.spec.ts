@@ -17,6 +17,12 @@ import { TokenService } from '../../src/auth/services/tokens/token.service';
 import { SessionsService } from '../../src/auth/sessions.service';
 import { UserSession } from '../../src/auth/entities/user-session.entity';
 import { User } from '../../src/users/entities/user.entity';
+import { Project } from '../../src/projects/entities/project.entity';
+import { ProjectMember } from '../../src/membership/entities/project-member.entity';
+import { ProjectRole } from '../../src/membership/enums/project-role.enum';
+import { Role } from '../../src/rbac/entities/role.entity';
+import { Permission } from '../../src/rbac/entities/permission.entity';
+import { registeredProvider } from '../harness/sensitive-visibility.fixture';
 import { TypeOrmUserRepository } from '../../src/database/repositories/typeorm/typeorm-user.repository';
 import { PasswordService } from '../../src/auth/services/password.service';
 import { LoginCoordinator } from '../../src/auth/services/core/login-coordinator.service';
@@ -52,6 +58,7 @@ describe('Whole application credential and invalidation matrix', () => {
   let session: UserSession;
   let service: TokenService;
   let redis: Redis;
+  let project: Project;
   const jwt = new JwtService();
   const sockets = new Set<FixtureSocket>();
   const matrix: Record<string, unknown>[] = [];
@@ -71,6 +78,26 @@ describe('Whole application credential and invalidation matrix', () => {
     service = app.get(TokenService);
     redis = app.get<Redis>(CACHE_CLIENT_TOKEN);
     identity = await seedIdentity(app, true);
+    project = await db.getRepository(Project).save({
+      name: `B2 notification ${randomUUID()}`,
+      key: `B2${randomUUID()}`,
+      organizationId: identity.organization.id,
+    });
+    const permission = await db.getRepository(Permission).findOneByOrFail({
+      resource: 'projects',
+      action: 'view',
+    });
+    const reader = await db.getRepository(Role).save({
+      name: `B2 notification reader ${randomUUID()}`,
+      organizationId: identity.organization.id,
+      permissions: [permission],
+    });
+    await db.getRepository(ProjectMember).save({
+      projectId: project.id,
+      userId: identity.user.id,
+      roleName: ProjectRole.MEMBER,
+      roleId: reader.id,
+    });
     const response = await http()
       .post('/auth/login')
       .send({ email: identity.user.email, password: identity.password })
@@ -262,6 +289,20 @@ describe('Whole application credential and invalidation matrix', () => {
       const notifications = await socket('/notifications', access);
       expect(await notifications.admission()).toContain('40/notifications,');
       await notifications.received('authenticated');
+      const [prepared] = await withTenantScope(app, identity.user, () =>
+        app
+          .get<INotificationRouter>(NOTIFICATION_ROUTER_TOKEN)
+          .createMany(
+            [identity.user.id],
+            'authorized-before-revocation',
+            { projectId: project.id },
+            NotificationType.ERROR,
+          ),
+      );
+      expect(prepared).toBeDefined();
+      await expect(notifications.received('notification')).resolves.toContain(
+        'authorized-before-revocation',
+      );
       if (state === 'logout')
         await http()
           .post('/auth/logout')
@@ -330,14 +371,12 @@ describe('Whole application credential and invalidation matrix', () => {
       boards.event('leaveBoard', { boardId: randomUUID() });
       await expect(boards.rejected()).resolves.toBeDefined();
       await withTenantScope(app, identity.user, () =>
-        app
-          .get<INotificationRouter>(NOTIFICATION_ROUTER_TOKEN)
-          .createMany(
-            [identity.user.id],
-            'must-not-deliver',
-            {},
-            NotificationType.ERROR,
-          ),
+        registeredProvider<{
+          sendToUser(userId: string, payload: unknown): Promise<void>;
+        }>(app, 'NotificationsGateway').sendToUser(identity.user.id, {
+          ...prepared,
+          message: 'must-not-deliver',
+        }),
       );
       await expect(notifications.rejected()).resolves.toBeDefined();
       const reconnect = await socket('/boards', access);
@@ -373,7 +412,12 @@ describe('Whole application credential and invalidation matrix', () => {
     await withTenantScope(app, identity.user, () =>
       app
         .get<INotificationRouter>(NOTIFICATION_ROUTER_TOKEN)
-        .createMany([identity.user.id], 'accepted', {}, NotificationType.ERROR),
+        .createMany(
+          [identity.user.id],
+          'accepted',
+          { projectId: project.id },
+          NotificationType.ERROR,
+        ),
     );
     await expect(client.received('notification')).resolves.toContain(
       'accepted',

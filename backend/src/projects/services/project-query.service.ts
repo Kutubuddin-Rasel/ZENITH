@@ -8,15 +8,8 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 
-import {
-  CACHE_STORE_TOKEN,
-  ENTITY_CACHE_TOKEN,
-} from '../../cache/constants/cache.tokens';
-import type {
-  ICacheStore,
-  IEntityCache,
-} from '../../cache/interfaces/cache.interfaces';
-import type { CachedProject } from '../../cache/cache.interfaces';
+import { CACHE_STORE_TOKEN } from '../../cache/constants/cache.tokens';
+import type { ICacheStore } from '../../cache/interfaces/cache.interfaces';
 import { ProjectRepository } from '../../database/repositories/project.repository';
 import {
   TENANT_CONTEXT_READER_TOKEN,
@@ -69,15 +62,12 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
     @InjectRepository(Project)
     private readonly projectRepo: Repository<Project>,
     private readonly projects: ProjectRepository,
-    @Inject(ENTITY_CACHE_TOKEN) private readonly entityCache: IEntityCache,
     @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
     private readonly tenantRepoFactory: TenantRepositoryFactory,
     @Inject(TENANT_CONTEXT_READER_TOKEN)
     private readonly tenantContext: ITenantContextReader,
     private readonly authorization: TargetAuthorizationService,
-  ) {
-    void this.cacheStore;
-  }
+  ) {}
 
   onModuleInit(): void {
     if (this.tenantRepoFactory) {
@@ -93,15 +83,15 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
   // ---------------------------------------------------------------------------
 
   async findById(projectId: string): Promise<ProjectSummary> {
-    await this.authorization.authorize('projects:view', [
+    const { actor } = await this.authorization.authorize('projects:view', [
       { kind: 'project', id: projectId },
     ]);
+    const cacheKey = `${actor.organizationId}:project:${projectId}`;
+    const cached = await this.cacheStore.get<SerializedProject>(cacheKey, {
+      namespace: 'projects',
+    });
 
-    const cached = (await this.entityCache.getCachedProject(
-      projectId,
-    )) as SerializedProject | null;
-
-    if (cached) {
+    if (this.isCachedProject(cached, projectId, actor.organizationId)) {
       const currentTenantId = this.tenantContext.getTenantId();
       if (
         currentTenantId &&
@@ -113,6 +103,9 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
       // Cached ownership cannot authorize a resource whose persisted owner changed.
       const current = await this.resolveById(projectId);
       if (!current) throw new NotFoundException('Project not found');
+      await this.authorization.authorize('projects:view', [
+        { kind: 'project', id: projectId },
+      ]);
       return this.cachedToSummary(cached);
     }
 
@@ -121,11 +114,14 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
       throw new NotFoundException('Project not found');
     }
 
-    await this.entityCache.cacheProject(
-      projectId,
-      project as unknown as CachedProject,
-    );
-
+    await this.cacheStore.set(cacheKey, this.entityToSummary(project), {
+      namespace: 'projects',
+      ttl: 1800,
+      tags: [`project:${projectId}`],
+    });
+    await this.authorization.authorize('projects:view', [
+      { kind: 'project', id: projectId },
+    ]);
     return this.entityToSummary(project);
   }
 
@@ -154,7 +150,12 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
     }
 
     const projects = await this.projects.findForMember(userId, organizationId);
-    return projects.map((p) => this.entityToMembership(p, null));
+    const allowed = new Set(
+      await this.authorization.authorizedProjects('projects:view', userId),
+    );
+    return projects
+      .filter((p) => allowed.has(p.id))
+      .map((p) => this.entityToMembership(p, null));
   }
 
   // ---------------------------------------------------------------------------
@@ -190,6 +191,40 @@ export class ProjectQueryService implements IProjectQuery, OnModuleInit {
       ...this.entityToSummary(project),
       role,
     };
+  }
+
+  private isCachedProject(
+    value: unknown,
+    id: string,
+    organizationId: string,
+  ): value is SerializedProject {
+    if (!value || typeof value !== 'object') return false;
+    const cached = value as Record<string, unknown>;
+    return (
+      cached.id === id &&
+      cached.organizationId === organizationId &&
+      typeof cached.name === 'string' &&
+      typeof cached.key === 'string' &&
+      Object.keys(cached).every((key) =>
+        [
+          'id',
+          'name',
+          'key',
+          'description',
+          'templateId',
+          'isArchived',
+          'organizationId',
+          'createdAt',
+          'updatedAt',
+        ].includes(key),
+      ) &&
+      Object.values(cached).every(
+        (field) =>
+          field === null ||
+          field instanceof Date ||
+          ['string', 'boolean'].includes(typeof field),
+      )
+    );
   }
 
   private cachedToSummary(cached: SerializedProject): ProjectSummary {

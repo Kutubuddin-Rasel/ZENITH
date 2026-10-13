@@ -1,3 +1,4 @@
+import { requireApprovedAi } from '../policy/ai-data-policy';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import OpenAI from 'openai';
@@ -29,6 +30,7 @@ export class OpenAiService {
   }
 
   async generateText(prompt: string, model = 'gpt-3.5-turbo'): Promise<string> {
+    requireApprovedAi();
     if (!this.openai) return '';
     try {
       const completion = await this.openai.chat.completions.create({
@@ -43,6 +45,7 @@ export class OpenAiService {
   }
 
   async generateEmbedding(text: string): Promise<number[]> {
+    requireApprovedAi();
     if (!this.openai) return [];
     try {
       const response = await this.openai.embeddings.create({
@@ -63,6 +66,7 @@ export class OpenAiService {
     prompt: string,
     model = 'gpt-3.5-turbo',
   ): Promise<AsyncIterable<ChatCompletionChunk>> {
+    requireApprovedAi();
     if (!this.openai) throw new Error('OpenAI not initialized');
     try {
       const stream = await this.openai.chat.completions.create({
@@ -99,6 +103,7 @@ export class OpenAiService {
     userMessage: string,
     model = 'gpt-4o-mini',
   ): Promise<ChatStream> {
+    requireApprovedAi();
     if (!this.openai) throw new Error('OpenAI not initialized');
 
     const stream = await this.openai.chat.completions.create({

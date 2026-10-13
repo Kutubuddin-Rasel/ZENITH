@@ -1,5 +1,5 @@
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotImplementedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ResourceAllocation } from '../entities/resource-allocation.entity';
@@ -94,6 +94,7 @@ export class ResourceAllocationService {
   async optimizeResourceAllocation(
     projectId: string,
   ): Promise<OptimizationResult> {
+    this.unavailableReader();
     const allocations = await this.allocationRepo.find({
       where: { project: { id: projectId } },
       relations: ['user', 'project', 'task'],
@@ -123,6 +124,7 @@ export class ResourceAllocationService {
   }
 
   suggestResourceAssignment(): ResourceSuggestion[] {
+    this.unavailableReader();
     // This would integrate with task requirements and skill matching
     // For now, returning a placeholder structure
     const suggestions: ResourceSuggestion[] = [];
@@ -140,6 +142,7 @@ export class ResourceAllocationService {
   async detectAllocationConflicts(
     userIds: string[],
   ): Promise<ResourceConflict[]> {
+    this.unavailableReader();
     const conflicts: ResourceConflict[] = [];
 
     for (const userId of userIds) {
@@ -192,6 +195,7 @@ export class ResourceAllocationService {
   }
 
   balanceWorkload(teamId: string): WorkloadBalanceResult {
+    this.unavailableReader();
     // This would implement workload balancing algorithms
     // For now, returning a placeholder structure
     return {
@@ -312,5 +316,10 @@ export class ResourceAllocationService {
     // Simplified skill premium calculation
     const skillCount = Object.keys(skillRequirements).length;
     return skillCount * 10; // $10 per required skill
+  }
+  private unavailableReader(): void {
+    throw new NotImplementedException(
+      'RESOURCE_VISIBILITY_UNAVAILABLE: Personnel and team reader policy is not approved',
+    );
   }
 }

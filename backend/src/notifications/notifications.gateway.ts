@@ -1,3 +1,4 @@
+import { RecipientVisibilityService } from './services/recipient-visibility.service';
 // src/notifications/notifications.gateway.ts
 import {
   WebSocketGateway,
@@ -64,6 +65,7 @@ export class NotificationsGateway
 
   constructor(
     private readonly configService: ConfigService,
+    private readonly visibility: RecipientVisibilityService,
     @Inject(TOKEN_VERIFIER_TOKEN) private readonly verifier: ITokenVerifier,
   ) {
     super();
@@ -175,6 +177,8 @@ export class NotificationsGateway
     room: string | undefined,
     event: string,
     payload: unknown,
+    recipientId: string,
+    protectedPayload = true,
   ): Promise<void> {
     try {
       const sockets = await (
@@ -183,6 +187,12 @@ export class NotificationsGateway
       for (const socket of sockets) {
         try {
           await this.validateSocket(socket);
+          if (socket.data.user?.userId !== recipientId) continue;
+          if (
+            protectedPayload &&
+            !(await this.canRelease(recipientId, payload))
+          )
+            continue;
           socket.emit(event, payload);
         } catch {
           socket.disconnect(true);
@@ -193,6 +203,14 @@ export class NotificationsGateway
     }
   }
 
+  private async canRelease(userId: string, payload: unknown): Promise<boolean> {
+    if (!payload || typeof payload !== 'object') return false;
+    return this.visibility.canReceive(
+      userId,
+      (payload as Record<string, unknown>).context,
+    );
+  }
+
   handleDisconnect(socket: NotificationSocket) {
     // Socket.io automatically handles room cleanup on disconnect
     // Redis adapter syncs this across all instances
@@ -200,9 +218,14 @@ export class NotificationsGateway
   }
 
   /** Send a notification to a user (fire-and-forget, legacy) */
-  sendToUser(userId: string, payload: unknown) {
+  async sendToUser(userId: string, payload: unknown): Promise<void> {
     // Emit to the room - Redis adapter broadcasts to all instances
-    void this.emitAuthorized(`user:${userId}`, 'notification', payload);
+    await this.emitAuthorized(
+      `user:${userId}`,
+      'notification',
+      payload,
+      userId,
+    );
   }
 
   /**
@@ -217,8 +240,16 @@ export class NotificationsGateway
     userId: string,
     notificationId: string,
     payload: unknown,
-    onDeliveryResult: (notifId: string, delivered: boolean) => Promise<void>,
+    onDeliveryResult: (
+      notifId: string,
+      delivered: boolean,
+      reason?: 'denied',
+    ) => Promise<void>,
   ): Promise<void> {
+    if (!(await this.canRelease(userId, payload))) {
+      await onDeliveryResult(notificationId, false, 'denied');
+      return;
+    }
     const ACK_TIMEOUT_MS = 2000;
 
     try {
@@ -240,6 +271,11 @@ export class NotificationsGateway
       for (const socket of sockets) {
         try {
           await this.validateSocket(socket);
+          if (
+            socket.data.user?.userId !== userId ||
+            !(await this.canRelease(userId, payload))
+          )
+            continue;
           // Use timeout-based emit with callback
           await new Promise<void>((resolve, reject) => {
             const timeout = setTimeout(() => {
@@ -276,29 +312,40 @@ export class NotificationsGateway
         );
         await onDeliveryResult(notificationId, false);
       }
-    } catch (error) {
-      this.logger.error(
-        `Delivery error for ${notificationId}: ${(error as Error).message}`,
-      );
+    } catch {
+      this.logger.error('Notification delivery unavailable');
       await onDeliveryResult(notificationId, false);
     }
   }
 
   /** Send deletion event to a user */
   sendDeletionToUser(userId: string, notificationIds: string[]) {
-    void this.emitAuthorized(`user:${userId}`, 'notification_deleted', {
-      notificationIds,
-    });
+    void this.emitAuthorized(
+      `user:${userId}`,
+      'notification_deleted',
+      {
+        notificationIds,
+      },
+      userId,
+      false,
+    );
   }
 
   /** Send update event to a user */
-  sendUpdateToUser(userId: string, payload: unknown) {
-    void this.emitAuthorized(`user:${userId}`, 'notification_updated', payload);
+  async sendUpdateToUser(userId: string, payload: unknown): Promise<void> {
+    await this.emitAuthorized(
+      `user:${userId}`,
+      'notification_updated',
+      payload,
+      userId,
+    );
   }
 
   /** Broadcast to all connected users (e.g., maintenance notice) */
-  broadcastToAll(event: string, payload: unknown) {
-    void this.emitAuthorized(undefined, event, payload);
+  broadcastToAll(_event: string, _payload: unknown) {
+    this.logger.warn(
+      'Notification broadcast unavailable: audience policy is not approved',
+    );
   }
 
   /** Get count of connected sockets in a user's room */

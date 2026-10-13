@@ -10,9 +10,7 @@ import {
   Post,
   Request,
   UseGuards,
-  UseInterceptors,
 } from '@nestjs/common';
-import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
 
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RequirePermission } from '../auth/decorators/require-permission.decorator';
@@ -98,8 +96,6 @@ export class BoardsController {
    * Uses 5-second micro-cache to prevent standup refresh storms.
    */
   @RequirePermission('boards:view')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(5000)
   @Get()
   async findAll(
     @Param('projectId') projectId: string,
@@ -112,8 +108,6 @@ export class BoardsController {
    * CACHED: Get single board by ID
    */
   @RequirePermission('boards:view')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(5000)
   @Get(':boardId')
   async findOne(
     @Param('projectId') projectId: string,
@@ -133,8 +127,6 @@ export class BoardsController {
    * This is the PRIMARY endpoint for Kanban board views.
    */
   @RequirePermission('boards:view')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(5000)
   @Get(':boardId/slim')
   async findOneSlim(
     @Param('projectId') projectId: string,

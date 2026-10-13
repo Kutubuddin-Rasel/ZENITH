@@ -6,6 +6,7 @@ import {
   EMAIL_TRANSPORT_TOKEN,
 } from './constants/email.tokens';
 import {
+  EMAIL_JOB_NAMES,
   EMAIL_QUEUE_NAME,
   EmailDeliveryReceipt,
   EmailJobData,
@@ -54,7 +55,21 @@ export class EmailProcessor extends WorkerHost {
 
   async process(
     job: Job<EmailJobData, EmailDeliveryReceipt, string>,
-  ): Promise<EmailDeliveryReceipt | undefined> {
+  ): Promise<
+    EmailDeliveryReceipt | { status: 'skipped'; reason: string } | undefined
+  > {
+    if (
+      job.name === EMAIL_JOB_NAMES.SEND_REPORT ||
+      job.name === EMAIL_JOB_NAMES.SEND_GENERIC ||
+      job.data.type === EMAIL_JOB_NAMES.SEND_REPORT ||
+      job.data.type === EMAIL_JOB_NAMES.SEND_GENERIC
+    ) {
+      return {
+        status: 'skipped',
+        reason:
+          'PRIVATE_DELIVERY_UNAVAILABLE: Recipient authority is not defined',
+      };
+    }
     this.logger.log(
       `Processing email job ${job.id} [${job.name}] attempt ${job.attemptsMade + 1}/${job.opts.attempts ?? 3}`,
     );

@@ -64,6 +64,65 @@ export class TargetAuthorizationService {
     membership: CurrentProjectAuthority;
   }> {
     const actor = await this.currentActor(suppliedUserId);
+    return this.authorizeActor(permission, references, actor);
+  }
+
+  async authorizedProjects(
+    permission: string,
+    suppliedUserId?: string,
+  ): Promise<string[]> {
+    const actor = await this.currentActor(suppliedUserId);
+    const ids = await this.lookup(() =>
+      this.targets.projectIdsForActor(actor.id, actor.organizationId),
+    );
+    const allowed: string[] = [];
+    for (const id of ids) {
+      try {
+        await this.authorizeActor(permission, [{ kind: 'project', id }], actor);
+        allowed.push(id);
+      } catch (error) {
+        if (!(error instanceof ForbiddenException)) throw error;
+      }
+    }
+    return allowed.sort();
+  }
+
+  async authorizeRecipient(
+    permission: string,
+    references: readonly AuthorizationTarget[],
+    recipientId: string,
+  ): Promise<void> {
+    const requester = await this.currentActor();
+    if (!isUuid(recipientId))
+      throw new ForbiddenException('Current recipient is required');
+    const recipient = await this.lookup(() =>
+      this.targets.actor(recipientId, requester.organizationId),
+    );
+    if (!recipient)
+      throw new ForbiddenException('Current recipient is required');
+    await this.authorizeActor(permission, references, recipient);
+  }
+
+  async hasCurrentWatchSubscription(
+    userId: string,
+    projectId: string,
+    issueId?: string,
+  ): Promise<boolean> {
+    await this.currentActor();
+    return this.lookup(() =>
+      this.targets.isWatching(userId, projectId, issueId),
+    );
+  }
+
+  private async authorizeActor(
+    permission: string,
+    references: readonly AuthorizationTarget[],
+    actor: CurrentAuthorizationActor,
+  ): Promise<{
+    projectId: string;
+    actor: CurrentAuthorizationActor;
+    membership: CurrentProjectAuthority;
+  }> {
     const resolved = await this.resolveAll(references, actor.organizationId);
     const projectIds = new Set(resolved.map((row) => row.projectId));
     if (projectIds.size !== 1 || projectIds.has(null)) {

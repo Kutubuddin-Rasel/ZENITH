@@ -1,4 +1,8 @@
-import { unitAuthorityProvider } from '../../../../test/harness/unit-authorization';
+import { TargetAuthorizationService } from '../../../core/auth/authorization/target-authorization.service';
+import {
+  UnitAuthority,
+  unitAuthorityProvider,
+} from '../../../../test/harness/unit-authorization';
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotFoundException } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -36,7 +40,8 @@ describe('ProjectQueryService', () => {
   const tenantRepoFactory = { create: jest.fn(() => tenantWrapper) };
 
   beforeEach(async () => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
+    tenantRepoFactory.create.mockReturnValue(tenantWrapper);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -51,6 +56,9 @@ describe('ProjectQueryService', () => {
       ],
     }).compile();
 
+    module
+      .get<UnitAuthority>(TargetAuthorizationService)
+      .authorizedProjects.mockResolvedValue(['p1']);
     service = module.get(ProjectQueryService);
     service.onModuleInit();
   });
@@ -58,7 +66,7 @@ describe('ProjectQueryService', () => {
   describe('findById', () => {
     it('returns the cached projection when entity cache hits and tenant matches', async () => {
       tenantContext.getTenantId.mockReturnValue('org-1');
-      entityCache.getCachedProject.mockResolvedValue({
+      cacheStore.get.mockResolvedValue({
         id: 'p1',
         name: 'Alpha',
         key: 'ALP',
@@ -115,9 +123,10 @@ describe('ProjectQueryService', () => {
       const summary = await service.findById('p1');
 
       expect(summary.id).toBe('p1');
-      expect(entityCache.cacheProject).toHaveBeenCalledWith(
-        'p1',
+      expect(cacheStore.set).toHaveBeenCalledWith(
+        'org-1:project:p1',
         expect.objectContaining({ id: 'p1' }),
+        expect.objectContaining({ namespace: 'projects' }),
       );
     });
 

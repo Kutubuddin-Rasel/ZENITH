@@ -1,3 +1,4 @@
+import { requireApprovedAi } from '../policy/ai-data-policy';
 import {
   ForbiddenException,
   Inject,
@@ -107,6 +108,7 @@ export class ProjectRAGService {
     question: string,
     conversationId?: string,
   ): Promise<ProjectChatResponse> {
+    requireApprovedAi();
     const organizationId = this.tenantContext.getTenantId();
 
     // SECURITY: Strict tenant isolation check
@@ -413,6 +415,7 @@ Try asking about specific features, bugs, or tasks that have been logged as issu
    * Based on recent issues and common patterns
    */
   async getSuggestedQuestions(projectId: string): Promise<string[]> {
+    requireApprovedAi();
     const organizationId = this.tenantContext.getTenantId();
     if (!organizationId) return [];
 

@@ -15,17 +15,13 @@ export class NotificationsConsumer extends WorkerHost {
     super();
   }
 
-  async process(job: Job<{ userId: string }, any, string>): Promise<any> {
-    switch (job.name) {
-      case 'generate-briefing':
-        return this.briefingService.generateDailyBriefing(job.data.userId);
-
-      case 'process-digest':
-        this.logger.log(`Processing digest for user ${job.data.userId}`);
-        return this.smartDigestService.processDigest(job.data.userId);
-
-      default:
-        this.logger.warn(`Unknown job name: ${job.name}`);
-    }
+  async process(
+    _job: Job<{ userId: string }, unknown, string>,
+  ): Promise<{ status: 'skipped'; reason: string }> {
+    return Promise.resolve({
+      status: 'skipped' as const,
+      reason:
+        'NOTIFICATION_DISPATCH_UNAVAILABLE: Background audience authority is not approved',
+    });
   }
 }

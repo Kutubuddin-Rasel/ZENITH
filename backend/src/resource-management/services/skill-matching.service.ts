@@ -1,5 +1,5 @@
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotImplementedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
 import { SkillMatrix } from '../entities/skill-matrix.entity';
@@ -112,6 +112,7 @@ export class SkillMatchingService {
     requiredSkills: Skill[],
     teamId?: string,
   ): Promise<SkillMatch[]> {
+    this.unavailableReader();
     const skillNames = requiredSkills.map((s) => s.name);
     const skillMatrix = await this.skillRepo.find({
       where: {
@@ -158,6 +159,7 @@ export class SkillMatchingService {
   async recommendSkillDevelopment(
     userId: string,
   ): Promise<SkillRecommendation[]> {
+    this.unavailableReader();
     const userSkills = await this.skillRepo.find({
       where: { user: { id: userId } },
       relations: ['user'],
@@ -215,6 +217,7 @@ export class SkillMatchingService {
   async analyzeSkillSupplyDemand(
     organizationId: string,
   ): Promise<SkillAnalysis> {
+    this.unavailableReader();
     const allSkills = await this.skillRepo.find({
       relations: ['user'],
     });
@@ -234,6 +237,7 @@ export class SkillMatchingService {
   }
 
   async createSkillMatrix(teamId: string): Promise<TeamSkillMatrix> {
+    this.unavailableReader();
     const teamSkills = await this.skillRepo.find({
       where: { user: { id: teamId } }, // This would need to be adjusted for team lookup
       relations: ['user'],
@@ -627,5 +631,10 @@ export class SkillMatchingService {
     }
 
     return recommendations;
+  }
+  private unavailableReader(): void {
+    throw new NotImplementedException(
+      'RESOURCE_VISIBILITY_UNAVAILABLE: Personnel and team reader policy is not approved',
+    );
   }
 }

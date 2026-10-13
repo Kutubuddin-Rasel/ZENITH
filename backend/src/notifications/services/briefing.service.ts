@@ -1,3 +1,4 @@
+import { requireApprovedAi } from '../../ai/policy/ai-data-policy';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OpenAI } from 'openai';
@@ -21,6 +22,7 @@ export class BriefingService {
   }
 
   async generateDailyBriefing(userId: string) {
+    requireApprovedAi();
     if (!this.openai) {
       this.logger.warn('OpenAI not initialized. Skipping briefing generation.');
       return;

@@ -23,18 +23,12 @@ import type {
   IssueBreakdownResult,
 } from '../interfaces/reports.interfaces';
 
-const CACHE_TTL_SECONDS = 300;
-
 /**
  * Reports read facade (CQRS query side).
  *
- * This is the QueryBuilder-free replacement for the legacy `ReportsService`
- * read methods. It owns exactly two cross-cutting concerns and NOTHING else:
- *
- *  1. **Caching** — tenant/project keys, with persisted project ownership
- *     checked before a cached result. Burndown remains uncached.
- *  2. **Tenant resolution** — authenticated CLS authority; an explicit
- *     organization is validated as input. Job payloads grant no authority.
+ * Aggregates are recomputed so deleted or reparented sources cannot survive
+ * inside a cached count. Current project, issue and report authority is checked
+ * again before release. Job payloads grant no authority.
  *
  * Every aggregation is delegated to `REPORTS_READ_MODEL_TOKEN` (the
  * ClickHouse-swappable OLTP port) or `SPRINT_QUERY_TOKEN`. No entity, no raw
@@ -70,9 +64,6 @@ export class ReportQueryService {
     ctx: ReportRequestContext,
   ): Promise<readonly VelocityDataPoint[]> {
     const organizationId = await this.resolveOrg(ctx);
-    const cacheKey = `reports:velocity:${organizationId}:${ctx.projectId}`;
-    const cached = await this.cacheStore.get<VelocityDataPoint[]>(cacheKey);
-    if (cached) return cached;
 
     const sprints = await this.sprints.findAll(ctx.projectId, ctx.userId);
     const completed = sprints.filter(
@@ -104,7 +95,7 @@ export class ReportQueryService {
         new Date(a.sprintStart).getTime() - new Date(b.sprintStart).getTime(),
     );
 
-    await this.cacheStore.set(cacheKey, sorted, { ttl: CACHE_TTL_SECONDS });
+    await this.resolveOrg(ctx);
     return sorted;
   }
 
@@ -133,6 +124,7 @@ export class ReportQueryService {
     if (!sprint) return [];
 
     const snapshots = await this.sprints.getSprintSnapshots(sprint.id);
+    await this.resolveOrg({ ...ctx, sprintId: sprint.id });
     return snapshots.map((snap) => ({
       date: snap.date,
       remainingPoints: snap.remainingPoints,
@@ -147,9 +139,6 @@ export class ReportQueryService {
   ): Promise<readonly CumulativeFlowPoint[]> {
     const days = ctx.days ?? 30;
     const organizationId = await this.resolveOrg(ctx);
-    const cacheKey = `reports:cfd:${organizationId}:${ctx.projectId}:${days}`;
-    const cached = await this.cacheStore.get<CumulativeFlowPoint[]>(cacheKey);
-    if (cached) return cached;
 
     const result = await this.readModel.getCumulativeFlow(
       organizationId,
@@ -157,7 +146,7 @@ export class ReportQueryService {
       days,
     );
 
-    await this.cacheStore.set(cacheKey, result, { ttl: CACHE_TTL_SECONDS });
+    await this.resolveOrg(ctx);
     return result;
   }
 
@@ -166,16 +155,13 @@ export class ReportQueryService {
     ctx: ReportRequestContext,
   ): Promise<readonly EpicProgressDataPoint[]> {
     const organizationId = await this.resolveOrg(ctx);
-    const cacheKey = `reports:epic-progress:${organizationId}:${ctx.projectId}`;
-    const cached = await this.cacheStore.get<EpicProgressDataPoint[]>(cacheKey);
-    if (cached) return cached;
 
     const result = await this.readModel.getEpicProgress(
       organizationId,
       ctx.projectId,
     );
 
-    await this.cacheStore.set(cacheKey, result, { ttl: CACHE_TTL_SECONDS });
+    await this.resolveOrg(ctx);
     return result;
   }
 
@@ -184,20 +170,17 @@ export class ReportQueryService {
     ctx: ReportRequestContext,
   ): Promise<IssueBreakdownResult> {
     const organizationId = await this.resolveOrg(ctx);
-    const cacheKey = `reports:breakdown:${organizationId}:${ctx.projectId}`;
-    const cached = await this.cacheStore.get<IssueBreakdownResult>(cacheKey);
-    if (cached) return cached;
 
     const result = await this.readModel.getIssueBreakdown(
       organizationId,
       ctx.projectId,
     );
 
-    await this.cacheStore.set(cacheKey, result, { ttl: CACHE_TTL_SECONDS });
+    await this.resolveOrg(ctx);
     return result;
   }
 
-  // Cached report data still requires authenticated, current persisted ownership.
+  // Aggregates are recomputed: cached counts cannot validate deleted/reparented source rows.
   private async resolveOrg(ctx: ReportRequestContext): Promise<string> {
     await this.authorization.authorize(
       'reports:view',
@@ -207,6 +190,11 @@ export class ReportQueryService {
           ? [{ kind: 'sprint' as const, id: ctx.sprintId }]
           : []),
       ],
+      ctx.userId,
+    );
+    await this.authorization.authorize(
+      'issues:view',
+      [{ kind: 'project', id: ctx.projectId }],
       ctx.userId,
     );
     const organizationId = this.tenantContext.getTenantId();

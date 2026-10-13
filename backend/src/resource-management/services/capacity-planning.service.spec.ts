@@ -74,78 +74,38 @@ describe('CapacityPlanningService', () => {
 
   describe('getUserCapacity', () => {
     it('should return capacity for range', async () => {
-      userCapacityRepo.find.mockResolvedValue([mockCapacity]);
-      const result = await service.getUserCapacity(
-        'u1',
-        new Date(),
-        new Date(),
-      );
-      expect(result).toEqual([mockCapacity]);
+      await expect(
+        service.getUserCapacity('u1', new Date(), new Date()),
+      ).rejects.toThrow('RESOURCE_VISIBILITY_UNAVAILABLE');
+      expect(userCapacityRepo.find).not.toHaveBeenCalled();
     });
   });
 
   describe('calculateCapacityUtilization', () => {
     it('should calculate existing capacity', async () => {
       userCapacityRepo.findOne.mockResolvedValue(mockCapacity);
-      conflictRepo.find.mockResolvedValue([]);
-
-      const result = await service.calculateCapacityUtilization(
-        'u1',
-        new Date(),
-      );
-
-      expect(result.utilizationPercentage).toBe(50);
-      expect(result.isOverallocated).toBe(false);
+      await expect(
+        service.calculateCapacityUtilization('u1', new Date()),
+      ).rejects.toThrow('RESOURCE_VISIBILITY_UNAVAILABLE');
+      expect(userCapacityRepo.findOne).not.toHaveBeenCalled();
     });
 
     it('should create default capacity if missing', async () => {
-      userCapacityRepo.findOne.mockResolvedValue(null);
-      userCapacityRepo.create.mockReturnValue({
-        ...mockCapacity,
-        availableHours: 8,
-      });
-      userCapacityRepo.save.mockResolvedValue({});
-
-      const result = await service.calculateCapacityUtilization(
-        'u1',
-        new Date(),
-      );
-
-      expect(userCapacityRepo.save).toHaveBeenCalled();
-      expect(result.availableHours).toBe(8);
+      await expect(
+        service.calculateCapacityUtilization('forged-user', new Date()),
+      ).rejects.toThrow('RESOURCE_VISIBILITY_UNAVAILABLE');
+      expect(userCapacityRepo.create).not.toHaveBeenCalled();
+      expect(userCapacityRepo.save).not.toHaveBeenCalled();
     });
   });
 
   describe('identifyCapacityBottlenecks', () => {
     it('should return bottlenecks for overallocated users', async () => {
-      allocationRepo.find.mockResolvedValue([
-        { user: { id: 'u1', name: 'User 1' }, startDate: new Date() },
-      ]);
-
-      // Spy on calculateCapacityUtilization logic
-      // Since it's internal, we mock the repo calls it makes
-      userCapacityRepo.findOne.mockResolvedValue({
-        ...mockCapacity,
-        capacityPercentage: 120, // Overallocated
-        allocatedHours: 10,
-        availableHours: 8,
-      });
-      conflictRepo.find.mockResolvedValue([]);
-
-      // For getAllocationProjects
-      allocationRepo.find
-        .mockResolvedValueOnce([
-          { user: { id: 'u1' }, startDate: new Date() }, // First call from main loop
-        ])
-        .mockResolvedValueOnce([
-          { project: { name: 'Proj A' } }, // Second call inside getAllocationProjects
-        ]);
-
-      const result = await service.identifyCapacityBottlenecks('p1');
-
-      expect(result).toHaveLength(1);
-      expect(result[0].userId).toBe('u1');
-      expect(result[0].conflictingProjects).toContain('Proj A');
+      await expect(
+        service.identifyCapacityBottlenecks('forged-project'),
+      ).rejects.toThrow('RESOURCE_VISIBILITY_UNAVAILABLE');
+      expect(allocationRepo.find).not.toHaveBeenCalled();
+      expect(conflictRepo.find).not.toHaveBeenCalled();
     });
   });
 });

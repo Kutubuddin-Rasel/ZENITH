@@ -694,17 +694,29 @@ module.exports = async function persistenceCases({
           'rag/entities/document-segment.entity.ts',
         );
         const { RetrievalService } = src('rag/services/retrieval.service.ts');
-        let providerCalls = 0;
-        const retrieval = new RetrievalService(
-          {
-            create: async () => {
-              providerCalls++;
-              return [1, 0, 0];
-            },
-          },
-          ds,
-          factory,
-        );
+        const retrieval = new RetrievalService(authority);
+        const segments = [];
+        const { Permission } = src('rbac/entities/permission.entity.ts');
+        const projectRead = await setupDs
+          .getRepository(Permission)
+          .findOneBy({ resource: 'projects', action: 'view' });
+        assert(projectRead);
+        const readerRole = await setupDs
+          .getRepository(Role)
+          .save({
+            name: `C4 document reader ${randomUUID()}`,
+            organizationId: A.id,
+            permissions: [projectRead],
+          });
+        const previous = await setupDs
+          .getRepository(ProjectMember)
+          .findOneByOrFail({ projectId: PA.id, userId: UA.id });
+        await setupDs
+          .getRepository(ProjectMember)
+          .update(
+            { projectId: PA.id, userId: UA.id },
+            { roleId: readerRole.id },
+          );
         const documents = [];
         try {
           for (const project of [PA, PB]) {
@@ -714,28 +726,38 @@ module.exports = async function persistenceCases({
               hash: 'synthetic',
             });
             documents.push(document.id);
-            await setupDs.getRepository(DocumentSegment).save({
+            const segment = await setupDs.getRepository(DocumentSegment).save({
               documentId: document.id,
               content: project.id,
               embedding: [1, 0, 0],
               metadata: {},
             });
+            segments.push(segment.id);
           }
-          const result = await retrieval.query(PA.id, 'synthetic query');
-          assert(result.some((row) => row.content === PA.id));
-          assert(result.every((row) => row.content !== PB.id));
-          const calls = providerCalls;
+          await retrieval.validateSources(PA.id, documents[0], [segments[0]]);
+          await rejects(() =>
+            retrieval.validateSources(PA.id, documents[0], [segments[1]]),
+          );
+          await assert.rejects(
+            () => retrieval.query(PA.id, 'synthetic query'),
+            (error) => error.getStatus?.() === 501,
+          );
           await rejects(() => retrieval.query(PB.id, 'foreign query'));
-          assert.equal(providerCalls, calls);
           await rejects(() =>
             scoped(null, () => retrieval.query(PA.id, 'missing identity')),
           );
-          assert.equal(providerCalls, calls);
         } finally {
           await setupDs
             .getRepository(DocumentSegment)
             .delete({ documentId: require('typeorm').In(documents) });
           await setupDs.getRepository(Document).delete(documents);
+          await setupDs
+            .getRepository(ProjectMember)
+            .update(
+              { projectId: PA.id, userId: UA.id },
+              { roleId: previous.roleId },
+            );
+          await setupDs.getRepository(Role).delete(readerRole.id);
         }
         return true;
       },
@@ -1072,10 +1094,18 @@ module.exports = async function persistenceCases({
             action: 'view',
             description: 'Synthetic explicit C3 report grant',
           }));
+        const extraPermissions = [];
+        for (const resource of ['issues', 'sprints']) {
+          const granted = await setupDs
+            .getRepository(Permission)
+            .findOneBy({ resource, action: 'view' });
+          assert(granted);
+          extraPermissions.push(granted);
+        }
         const explicitRole = await setupDs.getRepository(Role).save({
           name: `C3 report ${randomUUID()}`,
           organizationId: A.id,
-          permissions: [permission],
+          permissions: [permission, ...extraPermissions],
         });
         const previousMember = await setupDs
           .getRepository(ProjectMember)
@@ -1100,8 +1130,64 @@ module.exports = async function persistenceCases({
             await redis.set(prefix + key, JSON.stringify(value), 'EX', 60);
           },
         };
+        const { Sprint, SprintStatus } = src(
+          'sprints/entities/sprint.entity.ts',
+        );
+        const { SprintSnapshot } = src(
+          'sprints/entities/sprint-snapshot.entity.ts',
+        );
+        const { SprintQueryService } = src(
+          'sprints/services/sprint-query.service.ts',
+        );
+        const { PostgresSprintRepository } = src(
+          'sprints/repositories/postgres/postgres-sprint.repository.ts',
+        );
+        const { PostgresSprintSnapshotRepository } = src(
+          'sprints/repositories/postgres/postgres-sprint-snapshot.repository.ts',
+        );
+        const { PostgresProjectLookupAdapter } = src(
+          'sprints/adapters/postgres-project-lookup.adapter.ts',
+        );
+        const { ProjectMemberQueryService } = src(
+          'membership/services/project-member-query.service.ts',
+        );
+        const { PostgresProjectMemberRepository } = src(
+          'membership/repositories/postgres/postgres-project-member.repository.ts',
+        );
+        const projectLookup = new PostgresProjectLookupAdapter(
+          ds.getRepository(Project),
+          factory,
+        );
+        projectLookup.onModuleInit();
+        const sprints = new SprintQueryService(
+          new PostgresSprintRepository(
+            ds.getRepository(Sprint),
+            ds.getRepository(SprintIssue),
+            factory,
+          ),
+          new PostgresSprintSnapshotRepository(
+            ds.getRepository(SprintSnapshot),
+            factory,
+          ),
+          projectLookup,
+          new ProjectMemberQueryService(
+            new PostgresProjectMemberRepository(
+              ds.getRepository(ProjectMember),
+              factory,
+            ),
+            authority,
+          ),
+          authority,
+        );
+        const completed = await setupDs.getRepository(Sprint).save({
+          projectId: PA.id,
+          name: 'C4 native completed sprint',
+          status: SprintStatus.COMPLETED,
+          startDate: new Date('2026-10-01'),
+          endDate: new Date('2026-10-10'),
+        });
         const service = new ReportQueryService(
-          undefined,
+          sprints,
           model,
           cache,
           context,
@@ -1120,14 +1206,16 @@ module.exports = async function persistenceCases({
           });
           assert.equal(actual.totalIssues, 1);
           for (const [method, segment, suffix] of routes) {
-            const expected =
-              segment === 'breakdown'
-                ? actual
-                : [{ marker: 'authorized cached report' }];
-            await cache.set(
-              `reports:${segment}:${A.id}:${PA.id}${suffix}`,
-              expected,
-            );
+            const expected = await service[method]({
+              projectId: PA.id,
+              userId: UA.id,
+            });
+            if (segment === 'velocity')
+              assert(expected.some((row) => row.sprintId === completed.id));
+            await cache.set(`reports:${segment}:${A.id}:${PA.id}${suffix}`, {
+              marker: 'stale private aggregate',
+              totalIssues: 999,
+            });
             await cache.set(`reports:${segment}:${B.id}:${PB.id}${suffix}`, {
               marker: 'foreign cached report',
             });
@@ -1181,6 +1269,7 @@ module.exports = async function persistenceCases({
               { roleId: previousMember.roleId },
             );
           await setupDs.getRepository(Role).delete(explicitRole.id);
+          await setupDs.getRepository(Sprint).delete(completed.id);
         }
         return true;
       },

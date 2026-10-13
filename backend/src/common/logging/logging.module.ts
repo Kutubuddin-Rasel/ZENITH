@@ -1,3 +1,4 @@
+import { isSensitiveRequest, safeRequestUrl } from './sensitive-request.util';
 import { Module } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import { ClsService } from 'nestjs-cls';
@@ -56,8 +57,8 @@ import { ClsService } from 'nestjs-cls';
           serializers: {
             req: (req: { method: string; url: string; query: unknown }) => ({
               method: req.method,
-              url: req.url,
-              query: req.query,
+              url: safeRequestUrl(req.url),
+              query: isSensitiveRequest(req.url) ? '[REDACTED]' : req.query,
             }),
             res: (res: { statusCode: number }) => ({
               statusCode: res.statusCode,

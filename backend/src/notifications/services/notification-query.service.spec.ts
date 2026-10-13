@@ -1,3 +1,5 @@
+import { unitAuthorityProvider } from '../../../test/harness/unit-authorization';
+import { RecipientVisibilityService } from './recipient-visibility.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotificationQueryService } from './notification-query.service';
 import { NOTIFICATION_REPOSITORY_TOKEN } from '../constants/notifications.tokens';
@@ -16,6 +18,7 @@ interface MockRepo {
   findFeedKeyset: jest.Mock;
   findAllForUser: jest.Mock;
   findById: jest.Mock;
+  findOneForUser: jest.Mock;
   findDueSnoozed: jest.Mock;
 }
 
@@ -45,12 +48,15 @@ describe('NotificationQueryService', () => {
         .fn()
         .mockResolvedValue({ data: [], nextCursor: null }),
       findAllForUser: jest.fn().mockResolvedValue([]),
+      findOneForUser: jest.fn().mockResolvedValue(null),
       findById: jest.fn().mockResolvedValue(null),
       findDueSnoozed: jest.fn().mockResolvedValue([]),
     };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
+        RecipientVisibilityService,
         NotificationQueryService,
         { provide: NOTIFICATION_REPOSITORY_TOKEN, useValue: mockRepo },
       ],
@@ -81,20 +87,25 @@ describe('NotificationQueryService', () => {
   });
 
   it('maps the keyset page data and preserves the cursor', async () => {
-    repo.findFeedKeyset.mockResolvedValue({
-      data: [entity({ id: 'b' })],
-      nextCursor: 'cursor-xyz',
+    repo.findFeedKeyset.mockResolvedValueOnce({
+      data: [entity({ id: 'b' }), entity({ id: 'c' })],
+      nextCursor: null,
     });
-
     const page = await service.listForUserWithCursor(
       'user-1',
       NotificationStatus.UNREAD,
       undefined,
-      20,
+      1,
     );
-
-    expect(page.nextCursor).toBe('cursor-xyz');
-    expect(page.data).toEqual([expect.objectContaining({ id: 'b' })]);
+    expect(page.data.map((n) => n.id)).toEqual(['b']);
+    expect(page.nextCursor).toBe(
+      Buffer.from(
+        JSON.stringify({
+          createdAt: entity().createdAt.toISOString(),
+          id: 'b',
+        }),
+      ).toString('base64'),
+    );
   });
 
   it('listAllForUser maps every row', async () => {
@@ -107,14 +118,14 @@ describe('NotificationQueryService', () => {
   });
 
   it('findOne returns null when the repository finds nothing', async () => {
-    repo.findById.mockResolvedValue(null);
+    repo.findOneForUser.mockResolvedValue(null);
     expect(await service.findOne('missing')).toBeNull();
   });
 
   it('getDueSnoozedNotifications maps the sweep result', async () => {
-    repo.findDueSnoozed.mockResolvedValue([entity({ id: 'e' })]);
-    const due = await service.getDueSnoozedNotifications();
-    expect(repo.findDueSnoozed).toHaveBeenCalledWith(expect.any(Date));
-    expect(due).toEqual([expect.objectContaining({ id: 'e' })]);
+    await expect(service.getDueSnoozedNotifications()).rejects.toThrow(
+      'NOTIFICATION_DISPATCH_UNAVAILABLE',
+    );
+    expect(repo.findDueSnoozed).not.toHaveBeenCalled();
   });
 });

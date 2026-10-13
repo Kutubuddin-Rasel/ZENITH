@@ -91,6 +91,7 @@ export class BoardColumnCommandService implements IBoardColumnCommand {
     const saved = await this.columnRepo.save(col);
 
     this.eventEmitter.emit('board.event', {
+      boardId,
       projectId,
       issueId: null,
       action: `added column ${saved.name} to board ${board.name} `,

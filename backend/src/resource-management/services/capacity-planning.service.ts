@@ -1,5 +1,5 @@
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotImplementedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between } from 'typeorm';
 import { UserCapacity } from '../entities/user-capacity.entity';
@@ -91,6 +91,7 @@ export class CapacityPlanningService {
     startDate: Date,
     endDate: Date,
   ): Promise<UserCapacity[]> {
+    this.unavailableReader();
     return this.userCapacityRepo.find({
       where: {
         user: { id: userId },
@@ -105,6 +106,7 @@ export class CapacityPlanningService {
     teamId: string,
     dateRange: DateRange,
   ): Promise<TeamCapacityView> {
+    this.unavailableReader();
     // This would need to be implemented based on your team structure
     // For now, returning a placeholder structure
     const members = await this.userCapacityRepo.find({
@@ -148,6 +150,7 @@ export class CapacityPlanningService {
     userId: string,
     date: Date,
   ): Promise<CapacityMetrics> {
+    this.unavailableReader();
     const capacity = await this.userCapacityRepo.findOne({
       where: {
         user: { id: userId },
@@ -199,6 +202,7 @@ export class CapacityPlanningService {
   async identifyCapacityBottlenecks(
     projectId: string,
   ): Promise<CapacityBottleneck[]> {
+    this.unavailableReader();
     const allocations = await this.allocationRepo.find({
       where: {
         project: { id: projectId } as Record<string, unknown>,
@@ -238,6 +242,7 @@ export class CapacityPlanningService {
   async generateCapacityReport(
     params: CapacityReportParams,
   ): Promise<CapacityReport> {
+    this.unavailableReader();
     const capacities = await this.userCapacityRepo.find({
       where: {
         date: Between(params.startDate, params.endDate),
@@ -333,5 +338,10 @@ export class CapacityPlanningService {
     }
 
     return recommendations;
+  }
+  private unavailableReader(): void {
+    throw new NotImplementedException(
+      'RESOURCE_VISIBILITY_UNAVAILABLE: Personnel and team reader policy is not approved',
+    );
   }
 }

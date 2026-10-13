@@ -1,3 +1,4 @@
+import { NotImplementedException } from '@nestjs/common';
 // src/email/services/email-dispatch.service.ts
 import {
   BadRequestException,
@@ -26,7 +27,6 @@ import {
 import { buildEmailJobId } from '../utils/job-id.util';
 
 /** Advertised lifetime of a scheduled-report download link. */
-const DEFAULT_REPORT_EXPIRY_HOURS = 48;
 
 // ============================================================================
 // EMAIL DISPATCH SERVICE (PRODUCER)
@@ -86,28 +86,24 @@ export class EmailDispatchService implements IEmailDispatch, IEmailSender {
     });
   }
 
-  async sendReport(spec: ReportEmailSpec): Promise<void> {
-    await this.enqueue({
-      type: EMAIL_JOB_NAMES.SEND_REPORT,
-      to: spec.to,
-      projectName: spec.projectName,
-      reportType: spec.reportType,
-      s3ObjectKey: spec.s3ObjectKey,
-      expiresInHours: spec.expiresInHours ?? DEFAULT_REPORT_EXPIRY_HOURS,
-    });
+  async sendReport(_spec: ReportEmailSpec): Promise<void> {
+    return Promise.reject(
+      new NotImplementedException(
+        'PRIVATE_DELIVERY_UNAVAILABLE: Revocable resource and recipient authority is not defined',
+      ),
+    );
   }
 
   // ==========================================================================
   // GENERIC CHANNEL (IEmailSender)
   // ==========================================================================
 
-  async send(spec: GenericEmailSpec): Promise<void> {
-    await this.enqueue({
-      type: EMAIL_JOB_NAMES.SEND_GENERIC,
-      to: spec.to,
-      subject: spec.subject,
-      body: spec.body,
-    });
+  async send(_spec: GenericEmailSpec): Promise<void> {
+    return Promise.reject(
+      new NotImplementedException(
+        'PRIVATE_DELIVERY_UNAVAILABLE: Revocable resource and recipient authority is not defined',
+      ),
+    );
   }
 
   // ==========================================================================

@@ -1,3 +1,4 @@
+import { safeRequestUrl } from '../logging/sensitive-request.util';
 import {
   ExceptionFilter,
   Catch,
@@ -95,7 +96,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       exception instanceof PayloadTooLargeException
     ) {
       const clientIp = this.extractClientIp(request);
-      const endpoint = `${request.method} ${request.originalUrl || request.url}`;
+      const endpoint = `${request.method} ${safeRequestUrl(request.originalUrl || request.url)}`;
       const contentLength = request.headers['content-length'] || 'unknown';
 
       this.logger.warn(
@@ -107,7 +108,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     // Log 5xx errors with full details (but not to client)
     if (status >= 500) {
       this.logger.error(
-        `Internal Error: ${request.method} ${request.url}`,
+        `Internal Error: ${request.method} ${safeRequestUrl(request.url)}`,
         exception instanceof Error ? exception.stack : String(exception),
       );
     }
@@ -121,7 +122,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       error: HTTP_ERROR_NAMES[status] || 'Error',
       message: normalizedMessage,
       timestamp: new Date().toISOString(),
-      path: request.url || request.originalUrl || '/',
+      path: safeRequestUrl(request.url || request.originalUrl || '/'),
       method: request.method,
       requestId: this.cls?.get('requestId'),
     };

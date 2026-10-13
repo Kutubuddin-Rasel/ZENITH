@@ -15,12 +15,12 @@
  * @Global GatewaysModule needs no caller changes.
  */
 export abstract class RealtimeTransportPort {
-  /** Fire-and-forget push to a user's room (`user:<id>`). */
-  abstract sendToUser(userId: string, payload: unknown): void;
+  /** Await protected push to a user's room (`user:<id>`). */
+  abstract sendToUser(userId: string, payload: unknown): Promise<void>;
 
   /** Notify a user that notifications were removed (inbox sync). */
   abstract sendDeletionToUser(userId: string, notificationIds: string[]): void;
 
   /** Notify a user that a notification was updated in place. */
-  abstract sendUpdateToUser(userId: string, payload: unknown): void;
+  abstract sendUpdateToUser(userId: string, payload: unknown): Promise<void>;
 }

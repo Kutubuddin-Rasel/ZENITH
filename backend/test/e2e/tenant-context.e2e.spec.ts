@@ -12,6 +12,8 @@ import { Board } from '../../src/boards/entities/board.entity';
 import { ProjectMember } from '../../src/membership/entities/project-member.entity';
 import { ProjectRole } from '../../src/membership/enums/project-role.enum';
 import { User } from '../../src/users/entities/user.entity';
+import { Role } from '../../src/rbac/entities/role.entity';
+import { Permission } from '../../src/rbac/entities/permission.entity';
 import {
   Session,
   SessionStatus,
@@ -92,8 +94,22 @@ describe('C1 whole application authenticated tenant context', () => {
       key: `HB${b.user.id}`,
       organizationId: b.organization.id,
     });
+    const projectRead = await db.getRepository(Permission).findOneByOrFail({
+      resource: 'projects',
+      action: 'view',
+    });
+    const reader = await db.getRepository(Role).save({
+      name: `C1 project reader ${randomUUID()}`,
+      organizationId: a.organization.id,
+      permissions: [projectRead],
+    });
     await db.getRepository(ProjectMember).save([
-      { userId: a.user.id, projectId: own.id, roleName: ProjectRole.MEMBER },
+      {
+        userId: a.user.id,
+        projectId: own.id,
+        roleName: ProjectRole.MEMBER,
+        roleId: reader.id,
+      },
       {
         userId: b.user.id,
         projectId: foreign.id,
@@ -322,6 +338,9 @@ describe('C1 whole application authenticated tenant context', () => {
     const socket = await FixtureSocket.open(url, '/boards', token);
     sockets.add(socket);
     expect(await socket.admission()).toMatch(/^40\/boards,/);
+    await expect(socket.received('rooms:restored')).resolves.toContain(
+      ownBoard.id,
+    );
     socket.event('joinBoard', { boardId: foreignBoard.id });
     expect(await socket.received('exception')).toContain('Access denied');
   });

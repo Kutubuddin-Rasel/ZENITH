@@ -1,3 +1,4 @@
+import { NotImplementedException } from '@nestjs/common';
 /**
  * AI Provider Service
  * Orchestrates multiple AI providers with automatic failover
@@ -31,12 +32,6 @@ import type {
 } from '../../circuit-breaker/interfaces/circuit-breaker.interfaces';
 
 // Static fallback response when all AI providers are unavailable
-const AI_UNAVAILABLE_RESPONSE: AICompletionResponse = {
-  content: 'AI analysis unavailable at the moment.',
-  provider: 'fallback',
-  model: 'none',
-  latencyMs: 0,
-};
 
 @Injectable()
 export class AIProviderService implements OnModuleInit {
@@ -56,44 +51,22 @@ export class AIProviderService implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    // Initialize provider chain: Groq -> OpenRouter (Llama) -> Gemini
-    // Order matters - first available provider is tried first
-    const allProviders = [
-      this.groqProvider,
-      this.openRouterProvider,
-      this.geminiProvider,
-    ];
-
-    this.providers = allProviders.filter((p) => p.isAvailable);
-
-    if (this.providers.length === 0) {
-      this.logger.warn(
-        '⚠️ No AI providers available. AI features will be disabled. ' +
-          'Set OPENROUTER_API_KEY or GOOGLE_AI_API_KEY in .env to enable.',
-      );
-    } else {
-      this.logger.log(
-        `✅ AI providers initialized: ${this.providers.map((p) => p.name).join(' → ')}`,
-      );
-    }
-
-    if (this.executor) {
-      this.logger.log('🔒 Circuit breaker protection enabled for AI calls');
-    }
+    this.providers = [];
+    this.logger.warn('AI unavailable pending D-14 approval');
   }
 
   /**
    * Check if any AI provider is available
    */
   get isAvailable(): boolean {
-    return this.providers.some((p) => p.isAvailable);
+    return false;
   }
 
   /**
    * Get list of currently available providers
    */
   get availableProviders(): string[] {
-    return this.providers.filter((p) => p.isAvailable).map((p) => p.name);
+    return [];
   }
 
   /**
@@ -103,34 +76,11 @@ export class AIProviderService implements OnModuleInit {
    * PHASE 3: Now wrapped in IntegrationGateway for resilience.
    * Returns fallback message instead of null when all providers fail.
    */
-  async complete(request: AICompletionRequest): Promise<AICompletionResponse> {
-    // If no executor, use legacy behavior
-    if (!this.executor) {
-      return (
-        (await this.completeWithFailover(request)) ?? AI_UNAVAILABLE_RESPONSE
-      );
-    }
-
-    // Use circuit breaker for resilient execution
-    return this.executor.execute<AICompletionResponse>(
-      {
-        name: 'ai-providers',
-        timeout: 30000, // AI calls can take longer
-        errorThresholdPercentage: 50,
-        resetTimeout: 60000, // Wait 1 minute before retrying
-      },
-      async () => {
-        const result = await this.completeWithFailover(request);
-        if (!result) {
-          throw new Error('All AI providers failed');
-        }
-        return result;
-      },
-      // Fallback when circuit is open
-      () => {
-        this.logger.warn('Circuit open: returning static AI fallback');
-        return AI_UNAVAILABLE_RESPONSE;
-      },
+  async complete(_request: AICompletionRequest): Promise<AICompletionResponse> {
+    return Promise.reject(
+      new NotImplementedException(
+        'AI_UNAVAILABLE: Provider, data and consent approval is pending (D-14)',
+      ),
     );
   }
 
@@ -178,40 +128,26 @@ export class AIProviderService implements OnModuleInit {
    * Use this for non-critical AI features where failure shouldn't break the flow.
    */
   async safeComplete(
-    request: AICompletionRequest,
+    _request: AICompletionRequest,
   ): Promise<AICompletionResponse> {
-    try {
-      return await this.complete(request);
-    } catch (error) {
-      this.logger.error(`Safe complete error: ${error}`);
-      return AI_UNAVAILABLE_RESPONSE;
-    }
+    return Promise.reject(
+      new NotImplementedException(
+        'AI_UNAVAILABLE: Provider, data and consent approval is pending (D-14)',
+      ),
+    );
   }
 
   /**
    * Run health check on all providers
    */
   async healthCheck(): Promise<Record<string, boolean>> {
-    const results: Record<string, boolean> = {};
-
-    for (const provider of [
-      this.groqProvider,
-      this.openRouterProvider,
-      this.geminiProvider,
-    ]) {
-      try {
-        results[provider.name] = await provider.healthCheck();
-      } catch {
-        results[provider.name] = false;
-      }
-    }
-
-    // Add circuit breaker status
-    if (this.registry) {
-      results['circuit-breaker'] = this.registry.isHealthy('ai-providers');
-    }
-
-    return results;
+    return Promise.resolve(
+      Object.fromEntries(
+        [this.groqProvider, this.openRouterProvider, this.geminiProvider].map(
+          (p) => [p.name, false],
+        ),
+      ),
+    );
   }
 
   /**

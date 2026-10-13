@@ -230,7 +230,7 @@ describe('BoardQueryService', () => {
       expect(view.columns[0].issues.map((i) => i.id)).toEqual(['i-1']);
       expect(view.columns[1].issues.map((i) => i.id)).toEqual(['i-2']);
       expect(cacheStore.set).toHaveBeenCalledWith(
-        'board:b-1:slim',
+        'org-1:p-1:board:b-1:slim',
         view,
         expect.objectContaining({ ttl: 5, namespace: 'boards' }),
       );

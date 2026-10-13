@@ -1,3 +1,4 @@
+import { RecipientVisibilityService } from './services/recipient-visibility.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Notification } from './entities/notification.entity';
@@ -60,6 +61,7 @@ import {
   ],
   providers: [
     // CQRS services + persistence/transport adapters (bare = aliasable).
+    RecipientVisibilityService,
     NotificationQueryService,
     NotificationCommandService,
     TypeormNotificationRepository,

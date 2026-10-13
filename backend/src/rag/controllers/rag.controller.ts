@@ -1,3 +1,5 @@
+import { AIConsentGuard } from '../../ai/guards/ai-consent.guard';
+import { requireApprovedAi } from '../../ai/policy/ai-data-policy';
 import {
   Controller,
   Post,
@@ -16,7 +18,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../core/auth/guards/permissions.guard';
 
 @Controller('projects/:projectId/rag')
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, AIConsentGuard)
 export class RagController {
   constructor(
     private readonly ingestionService: IngestionService,
@@ -37,6 +39,7 @@ export class RagController {
     @Param('projectId') projectId: string,
     @Query('q') query: string,
   ) {
+    requireApprovedAi();
     if (!query) return [];
     return this.retrievalService.query(projectId, query);
   }
@@ -47,6 +50,7 @@ export class RagController {
     @Body() body: { messages: Array<{ role: string; content: string }> },
     @Res() res: Response,
   ) {
+    requireApprovedAi();
     const lastMessage = body.messages[body.messages.length - 1];
     const userQuery = lastMessage.content;
 
@@ -54,7 +58,7 @@ export class RagController {
       projectId,
       userQuery,
     );
-    const contextText = (contextSegments as any[])
+    const contextText = contextSegments
       .map((s: { content: string }) => s.content)
       .join('\n\n');
 

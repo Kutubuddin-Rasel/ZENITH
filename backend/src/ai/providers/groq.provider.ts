@@ -1,3 +1,4 @@
+import { requireApprovedAi } from '../policy/ai-data-policy';
 /**
  * Groq AI Provider
  * High-performance inference provider using Llama 3 70B
@@ -47,6 +48,7 @@ export class GroqProvider extends BaseAIProvider {
   }
 
   async complete(request: AICompletionRequest): Promise<AICompletionResponse> {
+    requireApprovedAi();
     if (!this.client || !this.isAvailable) {
       throw new Error('Groq provider not available');
     }
@@ -95,19 +97,6 @@ export class GroqProvider extends BaseAIProvider {
   }
 
   async healthCheck(): Promise<boolean> {
-    if (!this.client || !this._isAvailable) {
-      return false;
-    }
-
-    try {
-      await this.complete({
-        messages: [{ role: 'user', content: 'ping' }],
-        maxTokens: 5,
-        temperature: 0,
-      });
-      return true;
-    } catch {
-      return false;
-    }
+    return Promise.resolve(false);
   }
 }

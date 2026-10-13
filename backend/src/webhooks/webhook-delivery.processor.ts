@@ -70,26 +70,14 @@ export class WebhookDeliveryProcessor extends WorkerHost {
    * BullMQ calls this for each job. On throw, BullMQ retries
    * with exponential backoff (configured in CoreQueueModule).
    */
-  async process(job: Job<WebhookDeliveryJobData, void, string>): Promise<void> {
-    const { webhookId, event, payload } = job.data;
-
-    const webhook = await this.webhookRepo.findOne({
-      where: { id: webhookId },
+  async process(
+    _job: Job<WebhookDeliveryJobData, unknown, string>,
+  ): Promise<{ status: 'skipped'; reason: string }> {
+    return Promise.resolve({
+      status: 'skipped' as const,
+      reason:
+        'WEBHOOK_DISPATCH_UNAVAILABLE: Background audience authority is not approved',
     });
-
-    if (!webhook) {
-      this.logger.warn(
-        `Webhook ${webhookId} not found — skipping delivery (job ${job.id})`,
-      );
-      return; // Don't retry — webhook was deleted
-    }
-
-    if (!webhook.isActive) {
-      this.logger.debug(`Webhook ${webhookId} is disabled — skipping delivery`);
-      return;
-    }
-
-    await this.deliver(webhook, event, payload, job.attemptsMade);
   }
 
   /**

@@ -126,6 +126,7 @@ export class PostgresReportsReadRepository implements IReportsReadModel {
     const rows = await this.sprintIssueRepo
       .createQueryBuilder('si')
       .leftJoin('si.issue', 'issue')
+      .innerJoin('si.sprint', 'sprint', 'sprint.projectId = issue.projectId')
       .select('si.sprintId', 'sprintId')
       .addSelect('COALESCE(SUM(issue.storyPoints), 0)', 'committedPoints')
       .addSelect(
@@ -214,7 +215,11 @@ export class PostgresReportsReadRepository implements IReportsReadModel {
   ): Promise<readonly EpicProgressDataPoint[]> {
     const epicsWithProgress = await this.issueRepo
       .createQueryBuilder('epic')
-      .leftJoin('epic.children', 'child')
+      .leftJoin(
+        'epic.children',
+        'child',
+        'child.projectId = epic.projectId AND child.isArchived = false',
+      )
       .select('epic.id', 'epicId')
       .addSelect('epic.title', 'epicTitle')
       .addSelect('epic.status', 'epicStatus')

@@ -1,3 +1,4 @@
+import { requireApprovedAi } from '../policy/ai-data-policy';
 /**
  * OpenRouter AI Provider
  * Primary provider using Llama 3.3 70B via OpenRouter API
@@ -49,6 +50,7 @@ export class OpenRouterProvider extends BaseAIProvider {
   }
 
   async complete(request: AICompletionRequest): Promise<AICompletionResponse> {
+    requireApprovedAi();
     if (!this.client || !this.isAvailable) {
       throw new Error('OpenRouter provider not available');
     }
@@ -97,19 +99,6 @@ export class OpenRouterProvider extends BaseAIProvider {
   }
 
   async healthCheck(): Promise<boolean> {
-    if (!this.client || !this._isAvailable) {
-      return false;
-    }
-
-    try {
-      await this.complete({
-        messages: [{ role: 'user', content: 'ping' }],
-        maxTokens: 5,
-        temperature: 0,
-      });
-      return true;
-    } catch {
-      return false;
-    }
+    return Promise.resolve(false);
   }
 }

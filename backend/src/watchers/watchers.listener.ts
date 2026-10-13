@@ -25,6 +25,7 @@ interface IssueDeletedPayload {
 }
 
 interface SprintEventPayload {
+  sprintId?: string;
   projectId: string;
   issueId?: string;
   action: string;
@@ -35,6 +36,7 @@ interface SprintEventPayload {
 }
 
 interface BoardEventPayload {
+  boardId?: string;
   projectId: string;
   issueId?: string;
   action: string;
@@ -99,6 +101,7 @@ export class WatchersListener {
 
   @OnEvent('sprint.event')
   handleSprintEvent(payload: SprintEventPayload): void {
+    if (!payload.sprintId) return;
     void this.watchersService
       .notifyWatchersOnEvent(
         payload.projectId,
@@ -106,6 +109,7 @@ export class WatchersListener {
         payload.action + (payload.sprintName ? ` (${payload.sprintName})` : ''),
         payload.actorId,
         {
+          sprintId: payload.sprintId,
           isStatusChange: payload.isStatusChange,
           mentionedUserIds: payload.mentionedUserIds,
         },
@@ -117,6 +121,7 @@ export class WatchersListener {
 
   @OnEvent('board.event')
   handleBoardEvent(payload: BoardEventPayload): void {
+    if (!payload.boardId) return;
     let actionMsg = payload.action;
     if (payload.boardName) actionMsg += ` (${payload.boardName})`;
     if (payload.columnName) actionMsg += ` [${payload.columnName}]`;
@@ -127,6 +132,7 @@ export class WatchersListener {
         actionMsg,
         payload.actorId,
         {
+          boardId: payload.boardId,
           isStatusChange: payload.isStatusChange,
           mentionedUserIds: payload.mentionedUserIds,
         },

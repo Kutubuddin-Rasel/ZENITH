@@ -49,7 +49,20 @@ export class AttachmentQueryService implements IAttachmentQuery {
 
     const spec = this.registry.resolve(ctx.target);
     await spec.assertParent(ctx);
-    return this.repo.findByTarget(spec.column, this.targetValue(ctx), true);
+    const rows = await this.repo.findByTarget(
+      spec.column,
+      this.targetValue(ctx),
+      true,
+    );
+    await this.authorization.authorize(
+      'attachments:view',
+      [
+        ...this.registry.authorizationTargets(ctx),
+        ...rows.map((row) => ({ kind: 'attachment' as const, id: row.id })),
+      ],
+      ctx.userId,
+    );
+    return rows;
   }
 
   async getHistory(
@@ -100,6 +113,14 @@ export class AttachmentQueryService implements IAttachmentQuery {
     if (!attachment) {
       throw new NotFoundException('Attachment not found');
     }
+    await this.authorization.authorize(
+      'attachments:view',
+      [
+        ...this.registry.authorizationTargets(ctx),
+        { kind: 'attachment', id: attachmentId },
+      ],
+      ctx.userId,
+    );
     return attachment;
   }
 

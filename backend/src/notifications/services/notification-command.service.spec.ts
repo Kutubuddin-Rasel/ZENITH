@@ -1,3 +1,5 @@
+import { unitAuthorityProvider } from '../../../test/harness/unit-authorization';
+import { RecipientVisibilityService } from './recipient-visibility.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotificationCommandService } from './notification-command.service';
 import { SmartDigestService } from './smart-digest.service';
@@ -39,7 +41,7 @@ const entity = (overrides?: Partial<Notification>): Notification =>
     userId: 'user-1',
     organizationId: 'org-1',
     message: 'Test Message',
-    context: {},
+    context: { projectId: 'p1' },
     type: NotificationType.WARNING,
     status: NotificationStatus.UNREAD,
     read: false,
@@ -59,7 +61,7 @@ describe('NotificationCommandService', () => {
       createEntities: jest.fn(),
       save: jest.fn(),
       saveOne: jest.fn((n: Notification) => Promise.resolve(n)),
-      findOneForUser: jest.fn(),
+      findOneForUser: jest.fn().mockResolvedValue(null),
       findById: jest.fn(),
       archiveAllUnread: jest.fn().mockResolvedValue(undefined),
       archiveOne: jest.fn().mockResolvedValue(undefined),
@@ -77,6 +79,8 @@ describe('NotificationCommandService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        unitAuthorityProvider,
+        RecipientVisibilityService,
         NotificationCommandService,
         { provide: NOTIFICATION_REPOSITORY_TOKEN, useValue: mockRepo },
         { provide: RealtimeTransportPort, useValue: mockRealtime },
@@ -95,7 +99,7 @@ describe('NotificationCommandService', () => {
       const result = await service.createMany(
         ['user-1'],
         'Info msg',
-        {},
+        { projectId: 'p1' },
         NotificationType.INFO,
       );
 
@@ -115,7 +119,7 @@ describe('NotificationCommandService', () => {
       await service.createMany(
         ['user-1'],
         'Urgent msg',
-        {},
+        { projectId: 'p1' },
         NotificationType.WARNING,
       );
 
@@ -190,7 +194,7 @@ describe('NotificationCommandService', () => {
 
   describe('unsnooze', () => {
     it('resets to UNREAD and re-emits with unsnoozed:true', async () => {
-      repo.findById.mockResolvedValue(
+      repo.findOneForUser.mockResolvedValue(
         entity({ status: NotificationStatus.SNOOZED }),
       );
 

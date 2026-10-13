@@ -1,5 +1,6 @@
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotImplementedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between } from 'typeorm';
 import { ResourceForecast as ResourceForecastEntity } from '../entities/resource-forecast.entity';
@@ -100,6 +101,7 @@ export class ResourceAnalyticsService {
     @InjectRepository(SkillMatrix)
     skillRepo: Repository<SkillMatrix>,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.allocationRepo = tenantRepositoryFactory.create(
       allocationRepo,
@@ -122,8 +124,12 @@ export class ResourceAnalyticsService {
   async allocateResource(): Promise<void> {}
 
   async predictResourceDemand(projectId: string): Promise<ResourceForecast> {
+    await this.authorization.authorize('resources:view', [
+      { kind: 'project', id: projectId },
+    ]);
     const existingForecasts = await this.forecastRepo.find({
       where: { project: { id: projectId } },
+      relations: ['project'],
       order: { generatedAt: 'DESC' },
       take: 1,
     });
@@ -131,6 +137,9 @@ export class ResourceAnalyticsService {
     if (existingForecasts.length > 0) {
       const forecast = existingForecasts[0];
       if (forecast.expiresAt && forecast.expiresAt > new Date()) {
+        await this.authorization.authorize('resources:view', [
+          { kind: 'project', id: projectId },
+        ]);
         return {
           projectId: forecast.project.id,
           forecastDate: forecast.forecastDate,
@@ -164,6 +173,9 @@ export class ResourceAnalyticsService {
     });
 
     await this.forecastRepo.save(forecast);
+    await this.authorization.authorize('resources:view', [
+      { kind: 'project', id: projectId },
+    ]);
 
     return {
       projectId: forecast.project.id,
@@ -180,6 +192,7 @@ export class ResourceAnalyticsService {
   }
 
   async analyzeSkillGaps(teamId: string): Promise<SkillGapAnalysis> {
+    this.unavailableReader();
     const teamSkills = await this.skillRepo.find({
       where: { user: { id: teamId } }, // This would need to be adjusted for team lookup
       relations: ['user'],
@@ -203,6 +216,9 @@ export class ResourceAnalyticsService {
   async calculateResourceROI(
     params: ROICalculationParams,
   ): Promise<ResourceROI> {
+    await this.authorization.authorize('resources:view', [
+      { kind: 'project', id: params.projectId },
+    ]);
     const allocations = await this.allocationRepo.find({
       where: { project: { id: params.projectId } },
       relations: ['user', 'project'],
@@ -226,6 +242,9 @@ export class ResourceAnalyticsService {
       riskFactors,
     );
 
+    await this.authorization.authorize('resources:view', [
+      { kind: 'project', id: params.projectId },
+    ]);
     return {
       projectId: params.projectId,
       totalInvestment,
@@ -238,6 +257,7 @@ export class ResourceAnalyticsService {
   }
 
   async identifyBurnoutRisk(userId: string): Promise<BurnoutRiskScore> {
+    this.unavailableReader();
     const allocations = await this.allocationRepo.find({
       where: { user: { id: userId } },
       relations: ['user', 'project'],
@@ -265,12 +285,14 @@ export class ResourceAnalyticsService {
   }
 
   getOrganizationUtilization(): number {
+    this.unavailableReader();
     return 0;
   }
 
   async generateResourceInsights(
     organizationId: string,
   ): Promise<ResourceInsights> {
+    this.unavailableReader();
     const endDate = new Date();
     const startDate = new Date(endDate.getTime() - 30 * 24 * 60 * 60 * 1000); // 30 days ago
 
@@ -690,5 +712,10 @@ export class ResourceAnalyticsService {
     }
 
     return recommendations;
+  }
+  private unavailableReader(): void {
+    throw new NotImplementedException(
+      'RESOURCE_VISIBILITY_UNAVAILABLE: Personnel and team reader policy is not approved',
+    );
   }
 }

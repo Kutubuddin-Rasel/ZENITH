@@ -30,19 +30,7 @@ export abstract class BaseAIProvider implements IAIProvider {
   }
 
   get isAvailable(): boolean {
-    // Circuit breaker pattern - skip if circuit is open
-    if (this.circuitOpenUntil && new Date() < this.circuitOpenUntil) {
-      return false;
-    }
-
-    // Reset circuit if timeout has passed
-    if (this.circuitOpenUntil && new Date() >= this.circuitOpenUntil) {
-      this.circuitOpenUntil = null;
-      this.consecutiveFailures = 0;
-      this.logger.log(`Circuit closed for ${this.name}, resuming operations`);
-    }
-
-    return this._isAvailable;
+    return false;
   }
 
   /**

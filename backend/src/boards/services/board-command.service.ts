@@ -218,6 +218,7 @@ export class BoardCommandService
     const updated = await this.boardRepo.save(board);
 
     this.eventEmitter.emit('board.event', {
+      boardId,
       projectId,
       issueId: null,
       action: `updated board ${updated.name} `,

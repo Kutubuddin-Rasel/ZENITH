@@ -1,7 +1,7 @@
 import { TargetAuthorizationService } from '../core/auth/authorization/target-authorization.service';
 import { TenantRepository, TenantRepositoryFactory } from '../core/tenant';
 // src/watchers/watchers.service.ts
-import { Inject, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Watcher } from './entities/watcher.entity';
@@ -20,6 +20,8 @@ import { WatchPreference } from './enums/watch-preference.enum';
  * filtering pipeline to honor each watcher's WatchPreference.
  */
 export interface WatcherEventMeta {
+  boardId?: string;
+  sprintId?: string;
   /** True when the underlying event represents a status transition. */
   isStatusChange?: boolean;
   /** Subset of recipient userIds explicitly @-mentioned in the source event. */
@@ -272,6 +274,22 @@ export class WatchersService {
     actorId: string,
     meta: WatcherEventMeta = {},
   ): Promise<void> {
+    const targets = [
+      { kind: 'project' as const, id: projectId },
+      ...(issueId ? [{ kind: 'issue' as const, id: issueId }] : []),
+      ...(meta.boardId ? [{ kind: 'board' as const, id: meta.boardId }] : []),
+      ...(meta.sprintId
+        ? [{ kind: 'sprint' as const, id: meta.sprintId }]
+        : []),
+    ];
+    const permissions = [
+      'projects:view',
+      ...(issueId ? ['issues:view'] : []),
+      ...(meta.boardId ? ['boards:view'] : []),
+      ...(meta.sprintId ? ['sprints:view'] : []),
+    ];
+    for (const permission of permissions)
+      await this.authorization.authorize(permission, targets, actorId);
     const [projWatchers, issueWatchers] = await Promise.all([
       this.watcherRepo.find({
         where: { projectId },
@@ -305,7 +323,24 @@ export class WatchersService {
     for (const [userId, prefs] of prefsByUser) {
       const effective = this.resolveEffectivePreference(prefs);
       if (this.shouldDeliver(effective, userId, meta)) {
-        recipients.push(userId);
+        try {
+          for (const permission of permissions)
+            await this.authorization.authorizeRecipient(
+              permission,
+              targets,
+              userId,
+            );
+          if (
+            await this.authorization.hasCurrentWatchSubscription(
+              userId,
+              projectId,
+              issueId ?? undefined,
+            )
+          )
+            recipients.push(userId);
+        } catch (error) {
+          if (!(error instanceof ForbiddenException)) throw error;
+        }
       }
     }
 
@@ -313,7 +348,13 @@ export class WatchersService {
 
     const message =
       `User ${actorId} ${action}` + (issueId ? ` on issue ${issueId}` : '');
-    const context = { projectId, ...(issueId && { issueId }) };
+    const context = {
+      projectId,
+      ...(issueId && { issueId }),
+      ...(meta.boardId && { boardId: meta.boardId }),
+      ...(meta.sprintId && { sprintId: meta.sprintId }),
+      watcher: true,
+    };
 
     // 1) Emit live in-app event
     this.notifications.emitNotification({

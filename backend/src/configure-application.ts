@@ -7,7 +7,6 @@ import * as compression from 'compression';
 import * as cookieParser from 'cookie-parser';
 import { Request, Response } from 'express';
 import * as bodyParser from 'body-parser';
-import { join } from 'path';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { TimingInterceptor } from './common/interceptors/timing.interceptor';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
@@ -190,8 +189,5 @@ export function configureApplication(app: NestExpressApplication): void {
   // Global exception filter
   app.useGlobalFilters(new HttpExceptionFilter());
 
-  // Static file serving for uploads (avatars, etc.)
-  app.useStaticAssets(join(process.cwd(), 'uploads'), {
-    prefix: '/uploads/',
-  });
+  // Uploads require a current resource reader; no anonymous public-asset policy is approved.
 }

@@ -10,16 +10,12 @@ import {
   TENANT_CONTEXT_READER_TOKEN,
   type ITenantContextReader,
 } from '../core/tenant';
-import { CACHE_STORE_TOKEN } from '../cache/constants/cache.tokens';
-import { ICacheStore } from '../cache/interfaces/cache.interfaces';
 import {
   PaginatedResponse,
   createPaginatedResponse,
 } from '../releases/dto/paginated-response.dto';
 import { SearchQueryDto } from './dto/search-query.dto';
-
-const SEARCH_CACHE_NAMESPACE = 'search';
-const SEARCH_CACHE_TTL_SECONDS = 60;
+import { TargetAuthorizationService } from '../core/auth/authorization/target-authorization.service';
 
 export interface IssueHit {
   id: string;
@@ -66,8 +62,8 @@ export class SearchService {
     analyticsRepo: Repository<SearchAnalytics>,
     @Inject(TENANT_CONTEXT_READER_TOKEN)
     private readonly tenantContext: ITenantContextReader,
-    @Inject(CACHE_STORE_TOKEN) private readonly cacheStore: ICacheStore,
     tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.issuesRepo = tenantRepositoryFactory.create(
       issuesRepo,
@@ -96,6 +92,11 @@ export class SearchService {
     if (!organizationId) {
       throw new ForbiddenException('Organization context required for search');
     }
+    const actor = await this.authorization.currentActor(userId);
+    const [issueProjects, visibleProjects] = await Promise.all([
+      this.authorization.authorizedProjects('issues:view', userId),
+      this.authorization.authorizedProjects('projects:view', userId),
+    ]);
 
     // Sanitize query for tsquery (escape PostgreSQL FTS operators).
     const sanitizedQuery = q.replace(/[&|!():*]/g, ' ').trim();
@@ -107,26 +108,7 @@ export class SearchService {
       };
     }
 
-    // SECURITY: Cache key MUST be tenant-scoped to prevent cross-org leakage.
-    // userId is also folded in so future per-user permission filters cannot
-    // serve a result computed under a different principal.
-    const cacheKey = `search:${organizationId}:${userId}:global:${sanitizedQuery}:${page}:${limit}`;
-    const cacheOpts = { namespace: SEARCH_CACHE_NAMESPACE };
-
-    const cached = await this.cacheStore.get<SearchResult>(cacheKey, cacheOpts);
-    if (cached) {
-      const totalHits =
-        cached.issues.meta.total +
-        cached.projects.meta.total +
-        cached.users.meta.total;
-      this.trackSearchAnalytics(
-        sanitizedQuery,
-        totalHits,
-        userId,
-        organizationId,
-      );
-      return cached;
-    }
+    // Query the current authorized set; old cache/index snapshots are not authority.
 
     // Escape ILIKE wildcards in user-controlled input.
     const ilikeQuery = `%${sanitizedQuery.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -143,6 +125,14 @@ export class SearchService {
         .innerJoin('issue.project', 'project')
         .where('project.organizationId = :organizationId', { organizationId })
         .andWhere(
+          issueProjects.length
+            ? 'issue.projectId IN (:...issueProjects)'
+            : '1=0',
+          { issueProjects },
+        )
+        .andWhere('project.deletedAt IS NULL')
+        .andWhere('issue.isArchived = false')
+        .andWhere(
           'issue."searchVector" @@ plainto_tsquery(\'english\', :query)',
           {
             query: sanitizedQuery,
@@ -153,14 +143,22 @@ export class SearchService {
           'DESC',
         )
         .select(['issue.id', 'issue.title', 'issue.projectId', 'issue.number'])
-        .skip(skip)
-        .take(limit)
+        .addOrderBy('issue.id', 'ASC')
+        .offset(skip)
+        .limit(limit)
         .getManyAndCount(),
 
       // Projects — direct tenant FK on the entity.
       this.projectsRepo
         .createQueryBuilder('project')
         .where('project.organizationId = :organizationId', { organizationId })
+        .andWhere(
+          visibleProjects.length
+            ? 'project.id IN (:...visibleProjects)'
+            : '1=0',
+          { visibleProjects },
+        )
+        .andWhere('project.deletedAt IS NULL')
         .andWhere('project.name ILIKE :ilike', { ilike: ilikeQuery })
         .orderBy('project.name', 'ASC')
         .select(['project.id', 'project.name', 'project.key'])
@@ -174,6 +172,7 @@ export class SearchService {
         .createQueryBuilder('user')
         .where('user.organizationId = :organizationId', { organizationId })
         .andWhere('user.isActive = :isActive', { isActive: true })
+        .andWhere('user.id = :actorId', { actorId: actor.id })
         .andWhere('(user.name ILIKE :ilike OR user.email ILIKE :ilike)', {
           ilike: ilikeQuery,
         })
@@ -210,12 +209,33 @@ export class SearchService {
       users: createPaginatedResponse(users, page, limit, userTotal),
     };
 
-    // Cache the fully assembled result. Short TTL keeps results fresh while
-    // absorbing repeat keystrokes from typeahead clients (≤60s).
-    await this.cacheStore.set<SearchResult>(cacheKey, result, {
-      namespace: SEARCH_CACHE_NAMESPACE,
-      ttl: SEARCH_CACHE_TTL_SECONDS,
-    });
+    const [currentIssueProjects, currentProjects] = await Promise.all([
+      this.authorization.authorizedProjects('issues:view', userId),
+      this.authorization.authorizedProjects('projects:view', userId),
+    ]);
+    if (
+      JSON.stringify(issueProjects) !== JSON.stringify(currentIssueProjects) ||
+      JSON.stringify(visibleProjects) !== JSON.stringify(currentProjects)
+    )
+      throw new ForbiddenException(
+        'Search authority changed during preparation',
+      );
+    for (const row of issueRows)
+      await this.authorization.authorize(
+        'issues:view',
+        [
+          { kind: 'project', id: row.projectId },
+          { kind: 'issue', id: row.id, requireActive: true },
+        ],
+        userId,
+      );
+    for (const row of projectRows)
+      await this.authorization.authorize(
+        'projects:view',
+        [{ kind: 'project', id: row.id }],
+        userId,
+      );
+    await this.authorization.currentActor(userId);
 
     // Fire-and-forget analytics — must NOT block the HTTP response.
     this.trackSearchAnalytics(

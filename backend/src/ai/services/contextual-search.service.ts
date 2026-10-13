@@ -1,3 +1,4 @@
+import { requireApprovedAi } from '../policy/ai-data-policy';
 /**
  * Contextual Search Service (SSE Streaming + Multi-Turn Memory)
  *
@@ -150,6 +151,7 @@ export class ContextualSearchService {
    * @returns Observable<MessageEvent> for @Sse() decorator
    */
   search(dto: ContextualSearchDto, tenantId: string): Observable<MessageEvent> {
+    requireApprovedAi();
     return new Observable<MessageEvent>(
       (subscriber: Subscriber<MessageEvent>) => {
         let abortController: AbortController | null = null;

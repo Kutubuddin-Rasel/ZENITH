@@ -32,45 +32,26 @@ export class SnoozeWorker extends WorkerHost {
   }
 
   async process(
-    job: Job<{ notificationId: string; action: string }>,
-  ): Promise<void> {
-    const { notificationId, action } = job.data;
-
-    if (action === 'unsnooze') {
-      this.logger.log(`Processing unsnooze for notification ${notificationId}`);
-
-      const notification = await this.router.unsnooze(notificationId);
-      if (notification) {
-        this.logger.log(`Unsnoozed notification ${notificationId}`);
-      } else {
-        this.logger.warn(
-          `Notification ${notificationId} not found for unsnooze`,
-        );
-      }
-    }
+    _job: Job<{ notificationId: string; action: string }>,
+  ): Promise<{ status: 'skipped'; reason: string }> {
+    return Promise.resolve({
+      status: 'skipped' as const,
+      reason:
+        'NOTIFICATION_DISPATCH_UNAVAILABLE: Background authority is not approved',
+    });
   }
 
   /**
    * Schedule unsnooze job with BullMQ delay
    */
   async scheduleUnsnooze(
-    notificationId: string,
-    delayMs: number,
+    _notificationId: string,
+    _delayMs: number,
   ): Promise<void> {
-    await this.notificationQueue.add(
-      'unsnooze',
-      { notificationId, action: 'unsnooze' },
-      {
-        delay: delayMs,
-        removeOnComplete: true,
-        removeOnFail: false,
-        jobId: `unsnooze-${notificationId}`, // Prevent duplicates
-      },
+    this.logger.warn(
+      'Notification dispatch unavailable: background authority is not approved',
     );
-
-    this.logger.log(
-      `Scheduled unsnooze for notification ${notificationId} in ${Math.round(delayMs / 60000)} minutes`,
-    );
+    return Promise.resolve();
   }
 
   /**
@@ -79,16 +60,9 @@ export class SnoozeWorker extends WorkerHost {
    */
   @Cron('*/5 * * * *')
   async checkDueSnoozedNotifications(): Promise<void> {
-    const dueNotifications = await this.inbox.getDueSnoozedNotifications();
-
-    if (dueNotifications.length > 0) {
-      this.logger.log(
-        `Found ${dueNotifications.length} due snoozed notifications`,
-      );
-
-      for (const notification of dueNotifications) {
-        await this.router.unsnooze(notification.id);
-      }
-    }
+    this.logger.warn(
+      'Notification dispatch unavailable: background authority is not approved',
+    );
+    return Promise.resolve();
   }
 }

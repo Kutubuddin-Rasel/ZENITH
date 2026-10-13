@@ -13,6 +13,8 @@ export class UnitAuthority extends TargetAuthorizationService {
         resolve: jest.fn(),
         membership: jest.fn(),
         invitation: jest.fn(),
+        projectIdsForActor: jest.fn(),
+        isWatching: jest.fn(),
       },
       {
         getTenantId: jest.fn(),
@@ -51,6 +53,9 @@ export class UnitAuthority extends TargetAuthorizationService {
   );
 
   override requireProjectRole = jest.fn(() => Promise.resolve());
+  override authorizedProjects = jest.fn(() => Promise.resolve(['proj-1']));
+  override authorizeRecipient = jest.fn(() => Promise.resolve());
+  override hasCurrentWatchSubscription = jest.fn(() => Promise.resolve(true));
   override authorizeTemplate = jest.fn(() => Promise.resolve());
   override assertTenantUser = jest.fn(() => Promise.resolve());
   override authorizeInvitationMembership = jest.fn(() =>

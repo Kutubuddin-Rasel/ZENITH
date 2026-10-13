@@ -400,9 +400,7 @@ export class AttachmentsController {
       attachmentId,
     );
 
-    // Resolve the byte location through the storage port (presigned URL for S3,
-    // local path for disk); then jail-check the local path before streaming.
-    await this.storage.getDownloadUrl(attachment.filename);
+    // This endpoint streams local files; no irrevocable external URL is issued.
     const filePath = resolveSafeFilePath(attachment.filename);
     if (!fs.existsSync(filePath)) {
       return res.status(404).send('File not found');
@@ -416,6 +414,9 @@ export class AttachmentsController {
     if (attachment.mimeType) {
       res.setHeader('Content-Type', attachment.mimeType);
     }
-    fs.createReadStream(filePath).pipe(res);
+    const stream = fs.createReadStream(filePath);
+    res.once('close', () => stream.destroy());
+    stream.once('error', () => res.destroy());
+    stream.pipe(res);
   }
 }
