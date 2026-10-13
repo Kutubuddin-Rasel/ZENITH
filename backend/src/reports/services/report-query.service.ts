@@ -96,6 +96,14 @@ export class ReportQueryService {
     );
 
     await this.resolveOrg(ctx);
+    await this.authorization.authorize(
+      'sprints:view',
+      [
+        { kind: 'project', id: ctx.projectId },
+        ...completed.map((s) => ({ kind: 'sprint' as const, id: s.id })),
+      ],
+      ctx.userId,
+    );
     return sorted;
   }
 
@@ -125,6 +133,14 @@ export class ReportQueryService {
 
     const snapshots = await this.sprints.getSprintSnapshots(sprint.id);
     await this.resolveOrg({ ...ctx, sprintId: sprint.id });
+    await this.authorization.authorize(
+      'sprints:view',
+      [
+        { kind: 'project', id: ctx.projectId },
+        { kind: 'sprint', id: sprint.id },
+      ],
+      ctx.userId,
+    );
     return snapshots.map((snap) => ({
       date: snap.date,
       remainingPoints: snap.remainingPoints,

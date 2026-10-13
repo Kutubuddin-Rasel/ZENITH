@@ -37,29 +37,26 @@ export class ReportExportService implements IReportExporter {
     format: ReportFormat,
     ctx: ReportRequestContext,
   ): Promise<PassThrough> {
-    await this.authorization.authorize(
-      'reports:export',
-      [
-        { kind: 'project', id: ctx.projectId },
-        ...(ctx.sprintId
-          ? [{ kind: 'sprint' as const, id: ctx.sprintId }]
-          : []),
-      ],
-      ctx.userId,
-    );
+    await this.assertAuthority(type, ctx);
     const table = await this.providers.get(type).fetch(ctx);
-    await this.authorization.authorize(
-      'reports:export',
-      [
-        { kind: 'project', id: ctx.projectId },
-        ...(ctx.sprintId
-          ? [{ kind: 'sprint' as const, id: ctx.sprintId }]
-          : []),
-      ],
-      ctx.userId,
-    );
+    await this.assertAuthority(type, ctx);
     const stream = this.formatters.get(format).render(table);
     this.logger.log(`Exported ${type} as ${format}`);
     return stream;
+  }
+
+  private async assertAuthority(
+    type: ReportType,
+    ctx: ReportRequestContext,
+  ): Promise<void> {
+    const refs = [
+      { kind: 'project' as const, id: ctx.projectId },
+      ...(ctx.sprintId ? [{ kind: 'sprint' as const, id: ctx.sprintId }] : []),
+    ];
+    const permissions = ['reports:view', 'issues:view', 'reports:export'];
+    if (type === ReportType.VELOCITY || type === ReportType.BURNDOWN)
+      permissions.push('sprints:view');
+    for (const permission of permissions)
+      await this.authorization.authorize(permission, refs, ctx.userId);
   }
 }

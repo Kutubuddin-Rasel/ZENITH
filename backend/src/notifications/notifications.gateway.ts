@@ -178,7 +178,6 @@ export class NotificationsGateway
     event: string,
     payload: unknown,
     recipientId: string,
-    protectedPayload = true,
   ): Promise<void> {
     try {
       const sockets = await (
@@ -188,11 +187,7 @@ export class NotificationsGateway
         try {
           await this.validateSocket(socket);
           if (socket.data.user?.userId !== recipientId) continue;
-          if (
-            protectedPayload &&
-            !(await this.canRelease(recipientId, payload))
-          )
-            continue;
+          if (!(await this.canRelease(recipientId, payload))) continue;
           socket.emit(event, payload);
         } catch {
           socket.disconnect(true);
@@ -318,16 +313,10 @@ export class NotificationsGateway
     }
   }
 
-  /** Send deletion event to a user */
-  sendDeletionToUser(userId: string, notificationIds: string[]) {
-    void this.emitAuthorized(
-      `user:${userId}`,
-      'notification_deleted',
-      {
-        notificationIds,
-      },
-      userId,
-      false,
+  /** Deleted row IDs have no remaining resource context for release checks. */
+  sendDeletionToUser(_userId: string, _notificationIds: string[]) {
+    this.logger.warn(
+      'Notification deletion push unavailable: resource authority is unbound',
     );
   }
 

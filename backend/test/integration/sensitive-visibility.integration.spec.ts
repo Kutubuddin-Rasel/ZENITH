@@ -9,6 +9,9 @@ import {
   ReportRequestContext,
   IssueBreakdownResult,
   EpicProgressDataPoint,
+  IReportsReadModel,
+  VelocityDataPoint,
+  BurndownDataPoint,
 } from '../../src/reports';
 import {
   NOTIFICATION_ROUTER_TOKEN,
@@ -53,6 +56,9 @@ import {
   registeredTokenProviders,
 } from '../harness/sensitive-visibility.fixture';
 import { Issue, IssueType } from '../../src/issues/entities/issue.entity';
+import { Role } from '../../src/rbac/entities/role.entity';
+import { ISprintQuery } from '../../src/sprints';
+import { TargetAuthorizationService } from '../../src/core/auth/authorization/target-authorization.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { IssueRepository } from '../../src/database/repositories/issue.repository';
 import { BoardRepository } from '../../src/database/repositories/board.repository';
@@ -78,6 +84,8 @@ import { SemanticSearchService } from '../../src/ai/services/semantic-search.ser
 
 type ReportQueries = {
   getIssueBreakdown(ctx: ReportRequestContext): Promise<IssueBreakdownResult>;
+  getVelocity(ctx: ReportRequestContext): Promise<readonly VelocityDataPoint[]>;
+  getBurndown(ctx: ReportRequestContext): Promise<readonly BurndownDataPoint[]>;
   getEpicProgress(
     ctx: ReportRequestContext,
   ): Promise<readonly EpicProgressDataPoint[]>;
@@ -172,6 +180,23 @@ describe('C4 real sensitive release boundaries (INT / SEC / CONC / RETRY)', () =
     userId: f.lead.user.id,
     organizationId: f.a1.organizationId,
   });
+  const reportSprint = async () => {
+    const [sprint] = await f.db.query<Array<{ id: string }>>(
+      'INSERT INTO sprints ("projectId",name,"startDate","endDate",status) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+      [
+        f.a1.id,
+        'C4 private prepared sprint',
+        '2026-01-01',
+        '2026-01-14',
+        'COMPLETED',
+      ],
+    );
+    await f.db.query(
+      'INSERT INTO sprint_snapshots ("sprintId",date,"totalPoints","completedPoints","remainingPoints") VALUES ($1,$2,13,8,5)',
+      [sprint.id, '2026-01-10'],
+    );
+    return sprint.id;
+  };
   beforeAll(async () => {
     app = await createApplication();
     f = await sensitiveFixture(app);
@@ -610,6 +635,175 @@ describe('C4 real sensitive release boundaries (INT / SEC / CONC / RETRY)', () =
       await f.assign(f.lead.user.id);
     }
   });
+  it.each([
+    ['reports:view', ReportType.ISSUE_BREAKDOWN],
+    ['issues:view', ReportType.ISSUE_BREAKDOWN],
+    ['sprints:view', ReportType.VELOCITY],
+    ['sprints:view', ReportType.BURNDOWN],
+  ] as const)(
+    'denies prepared %s removal for %s while reports:export remains granted',
+    async (permission, type) => {
+      const sprintId = await reportSprint();
+      const ctx = { ...reportContext(), sprintId };
+      const exporter = app.get<IReportExporter>(REPORT_EXPORTER_TOKEN);
+      const positive = await scope(() =>
+        exporter.export(type, ReportFormat.CSV, ctx),
+      );
+      let bytes = '';
+      for await (const part of positive) bytes += String(part);
+      expect(bytes.length).toBeGreaterThan(0);
+      const reduced = await f.db.getRepository(Role).save({
+        name: `C4 export downgrade ${randomUUID()}`,
+        organizationId: f.a1.organizationId,
+        permissions: f.role.permissions.filter(
+          (p) => `${p.resource}:${p.action}` !== permission,
+        ),
+      });
+      const provider = registeredProvider<{
+        get(t: ReportType): IReportDataProvider;
+      }>(app, 'ReportProviderRegistry').get(type);
+      const original = provider.fetch.bind(
+          provider,
+        ) as IReportDataProvider['fetch'],
+        gate = barrier();
+      const preparation = jest
+        .spyOn(provider, 'fetch')
+        .mockImplementation(async (context) => {
+          const table = await original(context);
+          await gate.pause();
+          return table;
+        });
+      const render = jest.spyOn(
+        registeredProvider<IReportFormatter>(app, 'CsvReportFormatter'),
+        'render',
+      );
+      const pending = scope(() =>
+        exporter.export(type, ReportFormat.CSV, ctx),
+      ).then(
+        () => 'released',
+        (error: unknown) => error,
+      );
+      try {
+        await gate.entered;
+        await f.assign(f.lead.user.id, reduced.id);
+        const authority = app.get(TargetAuthorizationService);
+        const refs = [
+          { kind: 'project' as const, id: f.a1.id },
+          { kind: 'sprint' as const, id: sprintId },
+        ];
+        await scope(() => authority.authorize('reports:export', refs));
+        await expect(
+          scope(() => authority.authorize(permission, refs)),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        gate.release();
+        expect(await pending).toBeInstanceOf(ForbiddenException);
+        expect(render).not.toHaveBeenCalled();
+        record('report grant CONC', {
+          permission,
+          type,
+          exportGrantRetained: true,
+          order: [
+            'real report prepared',
+            'grant removal committed',
+            'render denied',
+          ],
+          formatterAttempts: 0,
+          protectedBytes: 0,
+        });
+      } finally {
+        gate.release();
+        await pending;
+        preparation.mockRestore();
+        await f.assign(f.lead.user.id);
+        await f.db.getRepository(Role).delete(reduced.id);
+        await f.db.query('DELETE FROM sprints WHERE id=$1', [sprintId]);
+      }
+    },
+  );
+  it.each(['velocity', 'burndown'] as const)(
+    'denies direct %s prepared rows after sprints:view removal',
+    async (type) => {
+      const sprintId = await reportSprint(),
+        ctx = { ...reportContext(), sprintId };
+      const query = registeredProvider<ReportQueries>(
+        app,
+        'ReportQueryService',
+      );
+      const readReport = (): Promise<
+        readonly (VelocityDataPoint | BurndownDataPoint)[]
+      > =>
+        type === 'velocity' ? query.getVelocity(ctx) : query.getBurndown(ctx);
+      expect((await scope(readReport)).length).toBeGreaterThan(0);
+      const reduced = await f.db.getRepository(Role).save({
+        name: `C4 sprint report downgrade ${randomUUID()}`,
+        organizationId: f.a1.organizationId,
+        permissions: f.role.permissions.filter(
+          (p) => `${p.resource}:${p.action}` !== 'sprints:view',
+        ),
+      });
+      const gate = barrier();
+      let restore: () => void;
+      if (type === 'velocity') {
+        const adapter = registeredProvider<IReportsReadModel>(
+          app,
+          'PostgresReportsReadRepository',
+        );
+        const original = adapter.getVelocityPoints.bind(
+          adapter,
+        ) as IReportsReadModel['getVelocityPoints'];
+        const spy = jest
+          .spyOn(adapter, 'getVelocityPoints')
+          .mockImplementation(async (...args) => {
+            const result = await original(...args);
+            await gate.pause();
+            return result;
+          });
+        restore = () => spy.mockRestore();
+      } else {
+        const adapter = registeredProvider<ISprintQuery>(
+          app,
+          'SprintQueryService',
+        );
+        const original = adapter.getSprintSnapshots.bind(
+          adapter,
+        ) as ISprintQuery['getSprintSnapshots'];
+        const spy = jest
+          .spyOn(adapter, 'getSprintSnapshots')
+          .mockImplementation(async (...args) => {
+            const result = await original(...args);
+            await gate.pause();
+            return result;
+          });
+        restore = () => spy.mockRestore();
+      }
+      const pending = scope(readReport).then(
+        () => 'released',
+        (error: unknown) => error,
+      );
+      try {
+        await gate.entered;
+        await f.assign(f.lead.user.id, reduced.id);
+        gate.release();
+        expect(await pending).toBeInstanceOf(ForbiddenException);
+        record('direct sprint report CONC', {
+          type,
+          order: [
+            'real rows prepared',
+            'sprint grant removal committed',
+            'release denied',
+          ],
+          protectedRows: 0,
+        });
+      } finally {
+        gate.release();
+        await pending;
+        restore();
+        await f.assign(f.lead.user.id);
+        await f.db.getRepository(Role).delete(reduced.id);
+        await f.db.query('DELETE FROM sprints WHERE id=$1', [sprintId]);
+      }
+    },
+  );
   it('allows an explicitly granted project forecast and contains forged user/team/date personnel reads', async () => {
     const value = await scope(() =>
       app
@@ -1140,6 +1334,82 @@ describe('C4 real sensitive release boundaries (INT / SEC / CONC / RETRY)', () =
       await f.assign(f.viewer.user.id);
     }
   });
+  it.each(['context', 'message'] as const)(
+    'preserves %s deletion cleanup without exposing hidden notification IDs or counts',
+    async (mode) => {
+      const rows = await f.db.query<Array<{ id: string }>>(
+        'INSERT INTO notifications ("userId","organizationId",message,context,type) VALUES ($1,$2,$3,$4,$5),($1,$2,$3,$4,$5) RETURNING id',
+        [
+          f.viewer.user.id,
+          f.a1.organizationId,
+          `C4 deletion private ${mode}`,
+          JSON.stringify({ projectId: f.a1.id, issueId: f.allowed[0] }),
+          NotificationType.WARNING,
+        ],
+      );
+      await f.remove(f.viewer.user.id);
+      const inbox = app.get<INotificationInbox>(NOTIFICATION_INBOX_TOKEN);
+      expect(
+        await scope(
+          () => inbox.listAllForUser(f.viewer.user.id),
+          f.viewer.user,
+        ),
+      ).toEqual([]);
+      const gateway = registeredProvider<RecordingGateway>(
+        app,
+        'NotificationsGateway',
+      );
+      const previous = gateway.server;
+      const verifier = app.get<ITokenVerifier>(TOKEN_VERIFIER_TOKEN);
+      const socket = {
+        data: {
+          user: await verifier.verifyAccess(f.tokens.viewer),
+          accessToken: f.tokens.viewer,
+        },
+        emit: jest.fn(),
+        disconnect: jest.fn(),
+      };
+      const fetchSockets = jest.fn(() => Promise.resolve([socket]));
+      gateway.server = { in: () => ({ fetchSockets }) };
+      try {
+        const router = app.get<INotificationRouter>(NOTIFICATION_ROUTER_TOKEN);
+        await scope(() =>
+          mode === 'context'
+            ? router.deleteByContext(f.viewer.user.id, {
+                projectId: f.a1.id,
+                issueId: f.allowed[0],
+              })
+            : router.deleteByMessageContent(
+                f.viewer.user.id,
+                `C4 deletion private ${mode}`,
+              ),
+        );
+        const remaining = await f.db.query<Array<{ id: string }>>(
+          'SELECT id FROM notifications WHERE id=ANY($1::uuid[])',
+          [rows.map((r) => r.id)],
+        );
+        expect(remaining).toEqual([]);
+        expect(fetchSockets).not.toHaveBeenCalled();
+        expect(socket.emit).not.toHaveBeenCalled();
+        record('hidden deletion metadata containment', {
+          mode,
+          deletedIds: rows.map((r) => r.id),
+          remaining,
+          frameAttempts: 0,
+          order: [
+            'private rows persisted',
+            'removal committed',
+            'inbox hides rows',
+            'cleanup completes',
+            'unbound frame contained',
+          ],
+        });
+      } finally {
+        gateway.server = previous;
+        await f.assign(f.viewer.user.id);
+      }
+    },
+  );
   it('filters watcher selection and staged Redis digests on subscription removal; a trusted positive flush persists once', async () => {
     const gateway = registeredProvider<RecordingGateway>(
       app,
