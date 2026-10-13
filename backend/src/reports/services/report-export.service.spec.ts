@@ -19,6 +19,7 @@ describe('ReportExportService', () => {
   };
   const table: ReportTable = {
     title: 'Velocity Report',
+    sourceSprintIds: ['s-1'],
     columns: [{ key: 'a', header: 'A' }],
     rows: [{ a: 1 }],
   };

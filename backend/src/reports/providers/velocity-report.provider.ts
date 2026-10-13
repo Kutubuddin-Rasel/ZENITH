@@ -36,6 +36,7 @@ export class VelocityReportProvider implements IReportDataProvider {
 
     return {
       title: 'Velocity Report',
+      sourceSprintIds: data.map((point) => point.sprintId),
       columns: [
         { key: 'sprintName', header: 'Sprint', kind: 'string' },
         { key: 'committedPoints', header: 'Committed Points', kind: 'number' },

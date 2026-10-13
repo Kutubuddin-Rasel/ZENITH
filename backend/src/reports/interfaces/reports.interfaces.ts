@@ -88,6 +88,8 @@ export interface ReportSection {
  * breakdown) add `sections` → multi-sheet XLSX / multi-block PDF.
  */
 export interface ReportTable {
+  /** Prepared persisted sources for release checks; never rendered. */
+  readonly sourceSprintIds?: readonly string[];
   /** Document title (PDF header / XLSX workbook title). */
   readonly title: string;
   /** Primary columns (the default section). */

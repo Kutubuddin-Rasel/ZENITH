@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 import { PassThrough } from 'stream';
 import { ReportProviderRegistry } from './report-provider.registry';
@@ -39,7 +39,14 @@ export class ReportExportService implements IReportExporter {
   ): Promise<PassThrough> {
     await this.assertAuthority(type, ctx);
     const table = await this.providers.get(type).fetch(ctx);
-    await this.assertAuthority(type, ctx);
+    if (type === ReportType.VELOCITY || type === ReportType.BURNDOWN) {
+      if (
+        !Array.isArray(table.sourceSprintIds) ||
+        (table.rows.length > 0 && table.sourceSprintIds.length === 0)
+      )
+        throw new ForbiddenException('Prepared report source is required');
+    }
+    await this.assertAuthority(type, ctx, table.sourceSprintIds);
     const stream = this.formatters.get(format).render(table);
     this.logger.log(`Exported ${type} as ${format}`);
     return stream;
@@ -48,10 +55,12 @@ export class ReportExportService implements IReportExporter {
   private async assertAuthority(
     type: ReportType,
     ctx: ReportRequestContext,
+    sourceSprintIds: readonly string[] = [],
   ): Promise<void> {
     const refs = [
       { kind: 'project' as const, id: ctx.projectId },
       ...(ctx.sprintId ? [{ kind: 'sprint' as const, id: ctx.sprintId }] : []),
+      ...sourceSprintIds.map((id) => ({ kind: 'sprint' as const, id })),
     ];
     const permissions = ['reports:view', 'issues:view', 'reports:export'];
     if (type === ReportType.VELOCITY || type === ReportType.BURNDOWN)

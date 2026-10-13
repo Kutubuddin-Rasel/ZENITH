@@ -115,6 +115,13 @@ export class ReportQueryService {
   async getBurndown(
     ctx: ReportRequestContext,
   ): Promise<readonly BurndownDataPoint[]> {
+    return (await this.getBurndownWithSource(ctx)).data;
+  }
+
+  async getBurndownWithSource(ctx: ReportRequestContext): Promise<{
+    data: readonly BurndownDataPoint[];
+    sprintId?: string;
+  }> {
     await this.resolveOrg(ctx);
     let sprint: SprintView | undefined;
 
@@ -129,7 +136,7 @@ export class ReportQueryService {
       sprint = all.find((s) => s.status === SprintStatus.ACTIVE);
     }
 
-    if (!sprint) return [];
+    if (!sprint) return { data: [] };
 
     const snapshots = await this.sprints.getSprintSnapshots(sprint.id);
     await this.resolveOrg({ ...ctx, sprintId: sprint.id });
@@ -141,12 +148,15 @@ export class ReportQueryService {
       ],
       ctx.userId,
     );
-    return snapshots.map((snap) => ({
-      date: snap.date,
-      remainingPoints: snap.remainingPoints,
-      completedPoints: snap.completedPoints,
-      totalPoints: snap.totalPoints,
-    }));
+    return {
+      sprintId: sprint.id,
+      data: snapshots.map((snap) => ({
+        date: snap.date,
+        remainingPoints: snap.remainingPoints,
+        completedPoints: snap.completedPoints,
+        totalPoints: snap.totalPoints,
+      })),
+    };
   }
 
   /** Cumulative-flow points over a trailing window (default 30 days). */

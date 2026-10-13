@@ -804,6 +804,81 @@ describe('C4 real sensitive release boundaries (INT / SEC / CONC / RETRY)', () =
       }
     },
   );
+  it.each([ReportType.VELOCITY, ReportType.BURNDOWN])(
+    'denies prepared automatic %s source after actual sprint transfers to private A2',
+    async (type) => {
+      const sprintId = await reportSprint();
+      if (type === ReportType.BURNDOWN)
+        await f.db.query('UPDATE sprints SET status=$2 WHERE id=$1', [
+          sprintId,
+          'ACTIVE',
+        ]);
+      const ctx = reportContext();
+      expect(ctx).not.toHaveProperty('sprintId');
+      const exporter = app.get<IReportExporter>(REPORT_EXPORTER_TOKEN);
+      const positive = await scope(() =>
+        exporter.export(type, ReportFormat.CSV, ctx),
+      );
+      let bytes = '';
+      for await (const part of positive) bytes += String(part);
+      expect(bytes).toContain(
+        type === ReportType.VELOCITY ? 'C4 private prepared sprint' : ',13,8,5',
+      );
+      const provider = registeredProvider<{
+        get(t: ReportType): IReportDataProvider;
+      }>(app, 'ReportProviderRegistry').get(type);
+      const original = provider.fetch.bind(
+        provider,
+      ) as IReportDataProvider['fetch'];
+      const gate = barrier();
+      const preparation = jest
+        .spyOn(provider, 'fetch')
+        .mockImplementation(async (context) => {
+          const table = await original(context);
+          expect(table.sourceSprintIds).toContain(sprintId);
+          await gate.pause();
+          return table;
+        });
+      const render = jest.spyOn(
+        registeredProvider<IReportFormatter>(app, 'CsvReportFormatter'),
+        'render',
+      );
+      const pending = scope(() =>
+        exporter.export(type, ReportFormat.CSV, ctx),
+      ).then(
+        () => 'released',
+        (error: unknown) => error,
+      );
+      try {
+        await gate.entered;
+        await f.db.query('UPDATE sprints SET "projectId"=$2 WHERE id=$1', [
+          sprintId,
+          f.a2.id,
+        ]);
+        gate.release();
+        expect(await pending).toBeInstanceOf(ForbiddenException);
+        expect(render).not.toHaveBeenCalled();
+        record('automatic sprint source CONC', {
+          type,
+          actualPreparedSprint: sprintId,
+          requestedSprint: null,
+          order: [
+            'actual automatic source prepared',
+            'source transfer committed',
+            'same prepared source rechecked',
+            'render denied',
+          ],
+          formatterAttempts: 0,
+          protectedBytes: 0,
+        });
+      } finally {
+        gate.release();
+        await pending;
+        preparation.mockRestore();
+        await f.db.query('DELETE FROM sprints WHERE id=$1', [sprintId]);
+      }
+    },
+  );
   it('allows an explicitly granted project forecast and contains forged user/team/date personnel reads', async () => {
     const value = await scope(() =>
       app

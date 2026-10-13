@@ -22,7 +22,7 @@ export class BurndownReportProvider implements IReportDataProvider {
   constructor(private readonly reports: ReportQueryService) {}
 
   async fetch(ctx: ReportRequestContext): Promise<ReportTable> {
-    const data = await this.reports.getBurndown(ctx);
+    const { data, sprintId } = await this.reports.getBurndownWithSource(ctx);
 
     const rows: ReportRow[] = data.map((point) => ({
       date: new Date(point.date).toLocaleDateString(),
@@ -33,6 +33,7 @@ export class BurndownReportProvider implements IReportDataProvider {
 
     return {
       title: 'Burndown Report',
+      sourceSprintIds: sprintId ? [sprintId] : [],
       columns: [
         { key: 'date', header: 'Date', kind: 'date' },
         { key: 'totalPoints', header: 'Total Points', kind: 'number' },
