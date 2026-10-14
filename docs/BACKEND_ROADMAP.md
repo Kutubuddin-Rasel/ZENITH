@@ -18,6 +18,101 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### P0-C4 implementation (2026-10-14)
+
+**P0-C4 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.**
+Branch `p0-c4-sensitive-visibility` starts at accepted C3 documentation HEAD
+`eba415a7a5662a1d119f0192ed1ebbb53986d15f`. Local main remains at that exact C3
+commit. No main integration, push, deployment or C5/D1/D2 implementation occurred.
+The dated C3 entries below retain their historical state; this section supersedes
+their general-cache, search and recipient-visibility qualifications within C4's
+bounded surfaces.
+
+The real CommonJS opossum constructor and per-invocation action/fallback are
+corrected. Board URL-only controller caching is removed; canonical scoped board
+and project projections require current persisted authority before release.
+Actual registered AppModule/Redis execution returns three authorized cards and
+retains delegated board/card read counts `[1,1]` on the second read, proving a
+real warm hit. Current grants, membership and actual cached children are checked;
+TTL, failed invalidation and stale repopulation cannot authorize a revoked reader.
+Harmless data-cache failure can recompute only with available authoritative access.
+
+PostgreSQL search scopes rows and counts before pagination and rechecks prepared
+results; unrestricted result-cache replay is removed. Reports use live scoped
+aggregates and repeat every required reader/export grant after preparation.
+Prepared sprint and epic IDs survive internal shaping and are revalidated against
+their actual persisted project at release. Granted project forecast/ROI remains
+available; undefined personnel/team/global readers are contained. Private report
+and local attachment streams are checked before protected bytes. Anonymous
+`/uploads` access is removed; public avatar policy and old external signed URLs
+remain qualified.
+
+Typed document/segment resolution reuses C3's actual-parent/current-permission
+primitive. All unapproved private AI/RAG/provider entry points remain explicitly
+unavailable under unresolved D-14, with configured synthetic credentials and zero
+provider attempts. This is accepted containment, not completed generation.
+Notification selection, staging, prepared output, actual socket release, inbox and
+cursors use current recipient/resource/subscription authority. Real delayed
+BullMQ replay after revocation attempts no protected adapter. Unbound deletion
+frames are unavailable while database cleanup persists. Existing watcher events
+remain unconsumed; no external delivery or exactly-once guarantee is claimed.
+Private SYSTEM/background email/webhook/digest/snooze dispatch remains unavailable.
+
+[Bounded design](plans/2026-10-11-c4-sensitive-visibility.md) and
+[complete A–Z acceptance/debt record](plans/2026-10-11-c4-acceptance.md) link the
+freeze, pre-edit addenda 2–12, original failures and exact command/exit receipts.
+All final author gates use the same immutable `author-r33` inputs:
+
+| Gate | Result |
+|---|---|
+| Non-mutating lint, build, both typechecks, discovery | All exit 0; six lint warnings, zero errors |
+| UNIT | 141 suites / 934 passed; all 913 C3 identities retained |
+| Composition | 2 suites / 7 passed; all 7 retained |
+| Real integration | 9 suites / 256 passed; all 215 C3 identities retained |
+| Affected AppModule E2E | 5 suites / 128 passed; all 116 C3 identities retained |
+| Broader backend E2E | 133/135 passed; only unchanged D1/D2 fail; all 123 C3 identities retained |
+
+No pending/skipped identities. The focused matrix has 14 inventoried surfaces,
+142 actual direct operation/counter/order records and 28 actual HTTP responses;
+this does not certify all registered routes. Final read-only catalog parity
+preserves 84 tables,79 RLS tables,316 exact policies,330 runtime grants,16 helpers,
+two migrations and separated non-owner runtime/migration identities. No package,
+lockfile, migration, canonical default grants or SYSTEM authority changes.
+An incomplete temporary dependency artifact was preserved and restored by an
+exact locked offline install; all final gates use that validated artifact.
+One earlier all-body-pass INT run failed on unchanged C3's hourly
+AccessRuleCleanupService missing-tenant exception; the failure remains evidence
+and operational debt, with no scheduler suppression.
+
+The one fresh independent context rejected the initial executable and reproduced
+four material defects: prepared-export reader-grant revocation, hidden notification
+deletion metadata, automatic prepared-sprint transfer and prepared-epic transfer.
+Bounded corrections retain every original failure/assertion and all prior commits.
+Final executable `f486e01f2d3c8c55388f5309322d654c335e327d` has backend tree
+`a369e69e25ebc3a0fd616f7ab73966502fc930ef` and production-source tree
+`8f873d71bb55cc9b50aeacba9f3098dda0bd4a2a`; all 1,290 immutable inputs match.
+That SAME context independently passed all original probes (4 suites / 8 test
+identities / 14 underlying cases), full INT 256/256 and affected E2E 128/128,
+pristine lint, all-source types, source/catalog parity and identity retention.
+Verdict: **SAFE TO ACCEPT AS P0-C4 DONE/BLOCKED**.
+[Independent R4 acceptance](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c4/C4_INDEPENDENT_SECURITY_ACCEPTANCE_R4.md)
+
+Final teardown closes application PG/Redis clients, leaves all 123 recorded host
+child PIDs absent, removes only the exact two owned fixture containers and their
+empty labeled network, and verifies both loopback ports refuse connections.
+Three unrelated running containers, evidence and backups remain.
+[FINAL_TEARDOWN_R34.json](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/c4/FINAL_TEARDOWN_R34.json)
+The final documentation commit preserves both reviewed executable trees and human
+author/committer metadata; final Git and category-30 receipts are linked in the
+A–Z record.
+
+C2's shared-credential arbitrary-SQL tenant-setting limit remains. D-14/P5,
+D-19 operations, D-24, production credentials/topology/TLS/pooler/failover,
+remote CI/deployment, unapproved global jobs, Session-ID compatibility, D1/D2,
+undefined readers, old capabilities, duplicate module registrations and C5/later
+remain open. Next action: obtain explicit owner authorization for local
+fast-forward integration of the exact documentation-complete C4 HEAD. Stop here.
+
 ### P0-C3 implementation (2026-10-10)
 
 **P0-C3 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.**

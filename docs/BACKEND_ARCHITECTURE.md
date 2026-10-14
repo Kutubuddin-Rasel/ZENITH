@@ -343,6 +343,61 @@ Fine-grained business authorization belongs close to the use case.
 
 A controller must not interpret “authenticated” as “allowed.”
 
+### P0-C4 local release contract (2026-10-14)
+
+Current bounded C4 implementation reuses TargetAuthorizationService and the
+non-owner C2 connection. Prepared or cached data is released only after current
+persisted requester/recipient authority over its actual source. Cached roles,
+tenant match, enqueue receipts and old membership never substitute for that
+decision. This section supersedes the dated C3 general-cache/visibility debt below;
+the historical C3 text remains a record of its acceptance date.
+
+Board/project caches hold canonical scoped projections, with fresh authority at
+release. Board keys bind organization/project/board; slim cached child identities,
+shape and active issue ownership are validated. URL-only board controller caching
+is removed. The installed CommonJS opossum constructor runs correctly and uses
+the current invocation's action/fallback. A general cache miss/corruption/outage
+may recompute with available authoritative access; C3's stricter security cache
+and B3 admission failure contracts remain unchanged. TTL is not revocation.
+Redis/cache infrastructure writers remain trusted; no malicious-writer integrity
+guarantee is established.
+
+Current allowed-project sets enter the existing PostgreSQL search query before
+rows/counts/pagination. Output targets and scope are rechecked; unrestricted
+result caching is removed. Reports use scoped live aggregates and repeat every
+required reader/export permission after preparation. Internal sourceSprintIds
+and sourceIssueIds preserve the actual prepared sprint/epic identities through
+formatting preparation and final typed ownership/active-state checks; they are
+not response fields and are never replaced by a newly selected source. Private
+streams complete current source authorization before protected bytes. Local
+attachment streams issue no discarded signed capability, and the anonymous
+uploads mount is removed. Previously issued external URLs are not revoked.
+
+Document/segment targets walk persisted segment→document→project parents.
+Unapproved private retrieval, ingestion, generation and concrete AI adapters
+remain explicitly unavailable under D-14, including direct and configured-provider
+entry points. No consent schema, provider allowlist or external data policy is
+invented. Personnel/team/global resource readers without an approved policy are
+contained; actual granted project forecast/ROI remains available.
+
+Notifications reuse current active recipient, actual project/resource grants and
+required watcher subscription at staging, prepared output and actual socket/port
+release. Socket room labels do not grant authority; intended user and B2 credentials
+are checked again after awaited selection. Inbox rows/cursors hide currently
+forbidden metadata. Unbound deletion pushes are unavailable; database cleanup
+continues. Private background/email/webhook/snooze/digest work without an approved
+individual principal/audience skips or denies without SYSTEM scope. Existing
+unconsumed watcher event channels are not an end-to-end delivery product.
+
+Executed barriers cover preparation/population/persistence/socket selection and
+real delayed BullMQ replay versus committed revocation. They establish the tested
+application ordering, not distributed atomicity, exactly-once provider delivery
+or withdrawal of already emitted bytes. D-19 Session audit invariants remain
+unchanged. The shared-credential arbitrary-SQL C2 tenant-setting limit, unresolved
+product policies, default role provisioning, duplicate module registrations and
+direct search ORM dependencies remain explicit debt. Production qualification
+is incomplete. [Exact C4 acceptance and limits](plans/2026-10-11-c4-acceptance.md)
+
 ### P0-C3 local authorization contract (2026-10-10)
 
 The registered global JWT guard supplies the current trusted identity; the global PermissionsGuard binds each protected controller/handler to an explicit action and typed parameter contract. A new protected declaration without a matching contract denies. Generic `id` has meaning only in its registered route contract. `projects:edit` normalizes to the existing persisted `projects:update` action.

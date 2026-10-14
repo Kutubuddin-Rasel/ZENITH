@@ -1,8 +1,15 @@
 # P0-C4 readiness and bounded design
 
-Status: IN PROGRESS. Base: `eba415a7a5662a1d119f0192ed1ebbb53986d15f`;
+Status: P0-C4 DONE/BLOCKED — INDEPENDENTLY ACCEPTED (2026-10-14).
+Base: `eba415a7a5662a1d119f0192ed1ebbb53986d15f`;
 branch: `p0-c4-sensitive-visibility`. Main, accepted history, migrations,
 dependencies and production infrastructure remain outside this change.
+
+This preserves the original readiness/design decisions. Final implementation,
+all original independent findings and same-context corrections, exact accepted
+source, gates, teardown and residual policies are recorded in the
+[complete A–Z acceptance record](2026-10-11-c4-acceptance.md). No main integration,
+push, deployment or later milestone is authorized by this acceptance.
 
 The owner handoff is the C4 card and decision contract. BR-001/003/220/240/300/
 310/503/511/903 and the accepted C1/C2/C3 records govern the work. The standalone

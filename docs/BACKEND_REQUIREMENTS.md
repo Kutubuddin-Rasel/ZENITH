@@ -368,6 +368,13 @@ RAG ingestion must preserve:
 
 Retrieval must not return context the requester is not permitted to access.
 
+P0-C4 local qualification (2026-10-14): permitted internal validation resolves
+the actual persisted segment/document/project chain and current authority.
+D-14 still has no approved provider/data/consent contract. Private retrieval,
+ingestion and generation therefore return explicit unavailable before provider
+attempts, even with configured credentials or the legacy organization AI flag.
+This satisfies containment; it does not complete or enable the AI/RAG product.
+
 ---
 
 ## 8. Background processing
@@ -489,6 +496,27 @@ Caches must define:
 - stale-data tolerance.
 
 A cache may improve performance but must not become an authorization bypass.
+
+#### P0-C4 local release qualification (2026-10-14)
+
+Private cached projections, search rows/counts, prepared reports/downloads and
+recipient payloads require current persisted authority over their actual source
+at release. Same-organization project separation, membership/grant revocation,
+source transfer/deletion and stale derived state apply equally to cold and warm
+results. Unavailable required authority must not become allow. A harmless data
+cache failure may recompute only when both current authorization and protected
+data can be obtained safely. TTL and a failed invalidation do not extend access.
+
+For prepared reports, all required reader/export permissions and the actual
+selected sprint/epic sources must be revalidated before formatting or bytes.
+Derived IDs, counts, filenames and cursor metadata are protected output too.
+Queued/stored notifications require current recipient/resource/subscription
+authority before actual release, not merely enqueue-time eligibility. Channels
+without approved principal/audience policy remain explicitly unavailable; this
+does not authorize SYSTEM/global operations or organization-admin overrides.
+These are tested local application release boundaries, not a promise of
+distributed atomicity, provider acceptance or retroactive withdrawal of bytes
+or previously issued external URLs. [C4 evidence and unresolved policies](plans/2026-10-11-c4-acceptance.md)
 
 ### BR-904 — Heavy workloads
 
