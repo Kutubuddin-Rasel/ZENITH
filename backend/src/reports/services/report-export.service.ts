@@ -46,7 +46,19 @@ export class ReportExportService implements IReportExporter {
       )
         throw new ForbiddenException('Prepared report source is required');
     }
-    await this.assertAuthority(type, ctx, table.sourceSprintIds);
+    if (type === ReportType.EPIC_PROGRESS) {
+      if (
+        !Array.isArray(table.sourceIssueIds) ||
+        (table.rows.length > 0 && table.sourceIssueIds.length === 0)
+      )
+        throw new ForbiddenException('Prepared report source is required');
+    }
+    await this.assertAuthority(
+      type,
+      ctx,
+      table.sourceSprintIds,
+      table.sourceIssueIds,
+    );
     const stream = this.formatters.get(format).render(table);
     this.logger.log(`Exported ${type} as ${format}`);
     return stream;
@@ -56,11 +68,17 @@ export class ReportExportService implements IReportExporter {
     type: ReportType,
     ctx: ReportRequestContext,
     sourceSprintIds: readonly string[] = [],
+    sourceIssueIds: readonly string[] = [],
   ): Promise<void> {
     const refs = [
       { kind: 'project' as const, id: ctx.projectId },
       ...(ctx.sprintId ? [{ kind: 'sprint' as const, id: ctx.sprintId }] : []),
       ...sourceSprintIds.map((id) => ({ kind: 'sprint' as const, id })),
+      ...sourceIssueIds.map((id) => ({
+        kind: 'issue' as const,
+        id,
+        requireActive: true,
+      })),
     ];
     const permissions = ['reports:view', 'issues:view', 'reports:export'];
     if (type === ReportType.VELOCITY || type === ReportType.BURNDOWN)

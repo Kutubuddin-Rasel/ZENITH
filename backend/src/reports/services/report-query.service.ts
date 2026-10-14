@@ -188,6 +188,18 @@ export class ReportQueryService {
     );
 
     await this.resolveOrg(ctx);
+    await this.authorization.authorize(
+      'issues:view',
+      [
+        { kind: 'project', id: ctx.projectId },
+        ...result.map((epic) => ({
+          kind: 'issue' as const,
+          id: epic.epicId,
+          requireActive: true,
+        })),
+      ],
+      ctx.userId,
+    );
     return result;
   }
 

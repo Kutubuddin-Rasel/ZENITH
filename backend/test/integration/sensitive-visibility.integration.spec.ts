@@ -879,6 +879,109 @@ describe('C4 real sensitive release boundaries (INT / SEC / CONC / RETRY)', () =
       }
     },
   );
+  it.each(['direct', 'export'] as const)(
+    'denies prepared epic at %s release after its actual source transfers to private A2',
+    async (layer) => {
+      const epic = await f.db.getRepository(Issue).save({
+        projectId: f.a1.id,
+        title: `C4 prepared ${layer} epic`,
+        type: IssueType.EPIC,
+      });
+      const query = registeredProvider<ReportQueries>(
+        app,
+        'ReportQueryService',
+      );
+      const exporter = app.get<IReportExporter>(REPORT_EXPORTER_TOKEN);
+      const readReport = (): Promise<unknown> =>
+        layer === 'direct'
+          ? query.getEpicProgress(reportContext())
+          : exporter.export(
+              ReportType.EPIC_PROGRESS,
+              ReportFormat.CSV,
+              reportContext(),
+            );
+      const positive = await scope(readReport);
+      if (layer === 'direct')
+        expect(JSON.stringify(positive)).toContain(epic.title);
+      else {
+        let bytes = '';
+        for await (const part of positive as AsyncIterable<unknown>)
+          bytes += String(part);
+        expect(bytes).toContain(epic.title);
+      }
+      const gate = barrier();
+      let restore: () => void;
+      if (layer === 'direct') {
+        const adapter = registeredProvider<IReportsReadModel>(
+          app,
+          'PostgresReportsReadRepository',
+        );
+        const original = adapter.getEpicProgress.bind(
+          adapter,
+        ) as IReportsReadModel['getEpicProgress'];
+        const spy = jest
+          .spyOn(adapter, 'getEpicProgress')
+          .mockImplementation(async (...args) => {
+            const data = await original(...args);
+            await gate.pause();
+            return data;
+          });
+        restore = () => spy.mockRestore();
+      } else {
+        const provider = registeredProvider<{
+          get(t: ReportType): IReportDataProvider;
+        }>(app, 'ReportProviderRegistry').get(ReportType.EPIC_PROGRESS);
+        const original = provider.fetch.bind(
+          provider,
+        ) as IReportDataProvider['fetch'];
+        const spy = jest
+          .spyOn(provider, 'fetch')
+          .mockImplementation(async (context) => {
+            const table = await original(context);
+            expect(table.sourceIssueIds).toContain(epic.id);
+            await gate.pause();
+            return table;
+          });
+        restore = () => spy.mockRestore();
+      }
+      const render = jest.spyOn(
+        registeredProvider<IReportFormatter>(app, 'CsvReportFormatter'),
+        'render',
+      );
+      const pending = scope(readReport).then(
+        () => 'released',
+        (error: unknown) => error,
+      );
+      try {
+        await gate.entered;
+        await f.db.query('UPDATE issues SET "projectId"=$2 WHERE id=$1', [
+          epic.id,
+          f.a2.id,
+        ]);
+        gate.release();
+        expect(await pending).toBeInstanceOf(ForbiddenException);
+        expect(render).not.toHaveBeenCalled();
+        record('prepared epic source CONC', {
+          layer,
+          actualEpic: epic.id,
+          order: [
+            'actual epic prepared',
+            'source transfer committed',
+            'same epic rechecked',
+            'release denied',
+          ],
+          formatterAttempts: 0,
+          protectedBytes: 0,
+          protectedRows: 0,
+        });
+      } finally {
+        gate.release();
+        await pending;
+        restore();
+        await f.db.getRepository(Issue).delete(epic.id);
+      }
+    },
+  );
   it('allows an explicitly granted project forecast and contains forged user/team/date personnel reads', async () => {
     const value = await scope(() =>
       app

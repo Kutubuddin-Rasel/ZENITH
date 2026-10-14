@@ -90,6 +90,7 @@ export interface ReportSection {
 export interface ReportTable {
   /** Prepared persisted sources for release checks; never rendered. */
   readonly sourceSprintIds?: readonly string[];
+  readonly sourceIssueIds?: readonly string[];
   /** Document title (PDF header / XLSX workbook title). */
   readonly title: string;
   /** Primary columns (the default section). */

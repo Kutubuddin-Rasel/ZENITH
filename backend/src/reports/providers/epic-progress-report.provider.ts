@@ -41,6 +41,7 @@ export class EpicProgressReportProvider implements IReportDataProvider {
 
     return {
       title: 'Epic Progress Report',
+      sourceIssueIds: data.map((epic) => epic.epicId),
       columns: [
         { key: 'epicTitle', header: 'Epic', kind: 'string' },
         { key: 'epicStatus', header: 'Status', kind: 'string' },
