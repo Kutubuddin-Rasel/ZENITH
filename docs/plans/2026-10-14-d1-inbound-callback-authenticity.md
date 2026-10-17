@@ -1,6 +1,6 @@
 # P0-D1 readiness and bounded design
 
-Status: IN PROGRESS. Owner authorizes local C4 integration, this D1 branch,
+Status: DONE/BLOCKED — INDEPENDENTLY ACCEPTED (2026-10-18). Owner authorizes local C4 integration, this D1 branch,
 implementation, local verification and one fresh independent final review.
 No D1 main integration, push, deployment, live provider call, D2/F4 implementation,
 schema change or new SYSTEM/global authority is authorized.
@@ -152,7 +152,7 @@ Unused account-wide mutation methods are contained. Provider verification return
 a one-use continuation bound to the current actor/tenant; direct forged service
 payloads cannot dispatch a metadata write.
 
-## Author gate receipt (2026-10-17; independent review pending)
+## Historical first-candidate author gate receipt (2026-10-17; review was pending)
 
 Immutable `author-r11` passes lint (six inherited warnings), build, production and
 all-source type checks, discovery, UNIT 145/1024, INT 10/287 and composition 2/7.
@@ -177,3 +177,33 @@ and [executed security matrix](/Users/kutubuddin/.codex/visualizations/2026/10/0
 retain the actual inputs, statuses, runtime roles, counters and ordering. Earlier
 failed harness/type/lint runs remain retained; they are not accepted evidence.
 Only one fresh independent context may decide security acceptance.
+
+## Corrected executable and independent acceptance (2026-10-18)
+
+The first candidate's gate receipt above is retained as historical evidence. The
+fresh reviewer subsequently reproduced F1: a stale full-entity installation save
+could reactivate a mapping after an authenticated disable committed. The rejected
+executable `581754fd8560ff2af25cbd75f459a34e518cddc6`, failed review and raw probes
+remain unchanged. Its direct child `29540e197feb9a087c651bf0c80e7f2f8ccd4373` corrects
+only that handler and its unit/native regression tests: transactionally lock/reread
+the actual mapping, check current active/account binding and save only metadata.
+
+Final immutable correction-r14 gates: lint/build/both type checks/discovery exit0,
+UNIT 145/1,024, INT 10/288, composition 2/7, all 167 affected E2E bodies passing
+within the complete nine-suite run. Complete E2E is 171/172; only unchanged D2 fails.
+All inherited C4 identities remain. The executed matrix has 69 native HTTP/INT cases.
+The same fresh independent context returns SAFE TO ACCEPT AS P0-D1 DONE/BLOCKED;
+46 independent probes pass, including both actual SQL lock orderings. It also
+freshly passes full UNIT/INT/lint/all-source types and exact C4 catalog parity.
+No material D1 security finding remains on the corrected executable.
+
+Applications/connections/workers close without forceExit. The exact two owned
+containers and one project network are removed; ports 56058/56059 refuse connection.
+All three unrelated containers are preserved. Final documentation/source parity,
+metadata and clean Git state are recorded in the same-context final receipt linked
+from the [complete A–Z acceptance](2026-10-14-d1-acceptance.md).
+
+This remains synthetic local DONE/BLOCKED, never VERIFIED. Main stays accepted C4;
+no D1 main integration/push/deployment/live provider or D2/later implementation.
+New App mapping provisioning, business/financial webhook effects, D2/D17/D24/F4,
+SYSTEM/Session-ID/production and the other debt in the A–Z report remain qualified.

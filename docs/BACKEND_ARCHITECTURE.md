@@ -343,6 +343,54 @@ Fine-grained business authorization belongs close to the use case.
 
 A controller must not interpret “authenticated” as “allowed.”
 
+### P0-D1 local inbound authenticity contract (2026-10-18)
+
+Current D1 ingress uses the existing strict security-store contract with finite-TTL
+atomic Lua consumption. An operation receipt binds opaque state, browser proof,
+provider/operation, current B2 claims, configured callback/return destinations,
+original deadline and supported PKCE. It is not another login/session system.
+Current B2 JTI/password/session/active-user/organization and persisted integration
+creator authority are reread. The bounded callback entry service alone creates a
+fresh CLS actor/tenant scope from the consumed server receipt and closes/revokes
+it on completion or cancellation. It grants no bypass or SYSTEM identity.
+
+Ordinary integration OAuth supports the existing five providers. S256 applies to
+GitHub/Microsoft; Jira uses its documented JSON exchange. No universal PKCE claim.
+GitHub App setup advances a second one-use App user-authorization receipt without
+extending expiry. The actual user-token installation, repository and profile
+responses prove the configured App target. A one-use verified metadata continuation
+binds actor/tenant and retained provider data. One tenant transaction locks and
+rereads the existing active, non-legacy own mapping, then saves metadata only.
+A stale full entity cannot overwrite activation, credentials or unrelated fields
+after committed changes. Unknown, foreign or disabled mappings deny. New App mapping
+provisioning remains unavailable because global uniqueness/ownership authority is
+not approved. No guessed account, empty provider response or unsigned state can link.
+
+Narrow public callback routes authenticate the external protocol; unrelated
+mutations retain existing admission. Approved redirects never use Host/forwarded
+headers. Exact raw parsing precedes JSON at canonical Stripe and GitHub paths;
+1MiB limits and no inflation preserve signature bytes. GitHub strict SHA256 HMAC
+requires its secret; read-only authenticated ping records a digest duplicate and
+returns processed:false. Account-wide business events return HTTP 501 before dispatch. GitHub
+HMAC supplies no authenticated timestamp; no extra freshness guarantee is claimed.
+Stripe's real SDK verifies original bytes and supported timestamp framing/tolerance,
+then returns HTTP 501 before billing effects while D-17/F4 authority/receipts remain unresolved.
+The JWT-protected legacy billing path returns HTTP 501; its direct service delegates the same
+verifier/containment. Existing uncalled financial handlers remain F4 debt.
+
+State-store uncertainty returns HTTP 503; invalid, expired or replayed state401;
+revoked creator401/403; provider rejection400; transport failure503. None become success.
+Failed exchange burns state and requires new initiation. Callback query/private
+error diagnostics are redacted through the shared helper/filter; broader credential
+and refresh handling remains D2. Tested concurrent ordering does not promise global
+atomicity, retroactive rollback of admitted effects or exactly-once remote delivery.
+One proof cookie supports the latest browser initiation; superseded flows retry.
+
+The modular monolith, accepted C2 RLS/E1 migrations, B2/B3 and C3/C4 boundaries remain.
+[Exact D1 acceptance and residual debt](plans/2026-10-14-d1-acceptance.md) records the
+synthetic local qualification; production/SYSTEM/Session-ID/D2/D17/D24/F4 remain open.
+
+
 ### P0-C4 local release contract (2026-10-14)
 
 Current bounded C4 implementation reuses TargetAuthorizationService and the

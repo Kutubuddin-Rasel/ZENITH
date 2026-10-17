@@ -335,6 +335,24 @@ Webhook delivery must define:
 
 Inbound webhook handling must validate authenticity where the provider supports it.
 
+Inbound callbacks may mutate ZENITH state only after provider authenticity,
+legitimate initiation or configured source, current tenant/target authorization
+and the applicable replay decision. OAuth state must be unpredictable, expiring,
+one-use, bound to provider/operation/actor/tenant and approved redirects; current
+initiating authority must remain eligible. Signed webhooks verify original bytes
+with the required configured provider secret before dispatch. Signature validity
+alone grants no arbitrary tenant or global principal. Unavailable authenticity or
+state authority must deny/unavailable. A financial event may not be acknowledged
+as completed acceptance without the approved durable effect/receipt contract.
+
+Current local P0-D1 implements the existing ordinary integration OAuth flows and
+refreshes only an existing active own GitHub App mapping after user installation
+proof. New mapping provisioning, account-wide business webhook dispatch and
+financial effects remain contained pending approved authority/D-17/F4. These are
+explicit product limitations, not fulfilled billing/delivery guarantees. D2 still
+owns the unchanged credential-response failure. [D1 evidence and limitations](plans/2026-10-14-d1-acceptance.md).
+
+
 ---
 
 ## 7. AI and RAG requirements

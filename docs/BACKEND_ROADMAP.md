@@ -18,6 +18,69 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### P0-D1 implementation (2026-10-18)
+
+**P0-D1 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.**
+
+C4 was locally fast-forwarded from accepted C3 to exact documentation HEAD
+`d32a2bc9c9a456d4ed391abae327cad30afdf7e1`, after executable/tree/receipt/ancestry
+and integration-time remote checks. No new merge commit or accepted history rewrite.
+D1 branch `p0-d1-inbound-callback-authenticity` starts there; main remains exact C4.
+The dated C4 entry below is historical. No D1 main integration, push or deployment.
+
+D1 replaces absent Express-session OAuth state with opaque finite-TTL strict Redis
+one-use receipts and browser proof, preserving B2 credential/session revocation and
+current persisted creator authority. Configured destination/provider/operation and
+applicable S256 binding are rechecked; only callback routes are public. Real provider
+code exchange is isolated behind recording transport in local evidence. Callback
+CLS is trusted, bounded and closed/revoked; no SYSTEM or tenant bypass is added.
+A fresh independent reviewer found and reproduced a stale full-entity save that
+could restore a concurrently disabled installation. The original executable and
+FIX REQUIRED receipt remain. Correction locks/rechecks the actual persisted mapping
+inside the existing tenant transaction and saves only metadata; the late-write
+actual HTTP/SQL regression fails before and denies safely afterward.
+GitHub App callback requires a second actual user-authorization proof and an existing
+active non-legacy own persisted mapping. New App mapping provisioning is unavailable
+pending approved ownership authority. Signed business webhooks and canonical/legacy
+billing remain HTTP 501 until tenant/event authority and D-17/F4 acceptance exist.
+Original bytes, required secrets, strict signature framing, SDK verification and
+safe callback errors are enforced; no reserialized fallback or false connected state.
+
+| Author gate | Final evidence |
+|---|---|
+| Q | lint/build/production and all-source types/discovery exit0; six inherited warnings |
+| UNIT | 145 suites/1024 passed; all 934 accepted C4 identities retained |
+| Composition | 2/7 passed; all 7 retained |
+| INT | 10/288 passed on real PG17/Redis; all 256 retained |
+| Affected E2E | All 167 bodies in 7 suites within the full registered run pass; all 128 C4 affected retained plus original two OAuth tests |
+| Broader E2E | 9/172:171 pass; only unchanged D2 credential-response identity fails; all 135 inherited identities retained |
+| SEC/CONC | 69 recorded HTTP/INT cases; real one-use races, revocation barriers, connection loss/recovery, cancellation and tenant after-state |
+| E1/C2 parity | 84 tables/79 RLS tables/316 policies/330 grants/16 helpers/2 migrations; exact accepted C4 roles/grants/policy expressions unchanged |
+
+Corrected executable: `29540e197feb9a087c651bf0c80e7f2f8ccd4373`; backend
+`324c76997f873d18b9d85a5e2cf2cf9fa9cb4967`; source `804efaf2ec59e308db73065c5a6f2ca1af50acaa`.
+The same fresh independent context accepts it after 46 passing independent probes,
+including both real SQL lock orderings, and independently passes full UNIT/INT,
+lint/all-source types and exact catalog parity. Original rejection and executable
+remain preserved. Exact owned teardown removes two containers/one network, refuses
+both fixture ports and preserves the three unrelated running containers.
+
+Exact author inputs/commands, original failed attempts, independent probes/verdict,
+commit/tree provenance, changed-file manifest and teardown are linked from the
+[complete A–Z acceptance](plans/2026-10-14-d1-acceptance.md). No skipped/runtime-error
+suite or forceExit. Original D1 302-vs500 failure is corrected; D2 is not hidden.
+
+Residual debt: D2 credentials/errors, D-17 delivery guarantees, D-24 production
+and remote CI topology, F4 billing receipts/retries, new installation ownership
+provisioning, D-19 operating policy, unapproved SYSTEM/global jobs, broader unified
+Session-ID compatibility, D-14/provider enablement and D3/later milestones. C2 still
+protects trusted execution; arbitrary SQL with shared application credentials can
+change the tenant setting. No production/live-provider qualification is claimed.
+
+Next action: owner authorize a separate exact accepted D1 documentation-HEAD local main fast-forward.
+This handoff does not perform that integration or start D2.
+
+
 ### P0-C4 implementation (2026-10-14)
 
 **P0-C4 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.**
