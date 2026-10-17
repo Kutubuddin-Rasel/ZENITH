@@ -608,29 +608,35 @@ export class GitHubAppService {
         'Verified installation continuation is required',
       );
     const installation = verified.payload.installation;
-    const integration = await this.integrationRepo.findOne({
-      where: {
-        organizationId,
-        type: IntegrationType.GITHUB,
-        installationId: String(installation.id),
-      },
+    return this.integrationRepo.transaction(async (repository) => {
+      const integration = await repository.findOne({
+        where: {
+          organizationId,
+          type: IntegrationType.GITHUB,
+          installationId: String(installation.id),
+        },
+        lock: { mode: 'pessimistic_write' },
+      });
+      // shortcut: new installation ownership needs approved global authority before provisioning.
+      if (
+        !integration ||
+        !integration.isActive ||
+        integration.isLegacyOAuth ||
+        integration.accountLogin !== installation.account.login ||
+        integration.accountType !== installation.account.type
+      )
+        throw new ForbiddenException(
+          'Current GitHub installation mapping is required',
+        );
+      await this.requireCreator();
+      integration.config = {
+        ...integration.config,
+        repositories: verified.payload.repositories!.map((r) => r.full_name),
+      };
+      // The active mapping stays locked; write only verified metadata, never stale activation or credentials.
+      await repository.save({ id: integration.id, config: integration.config });
+      return integration;
     });
-    // shortcut: new installation ownership needs approved global authority before provisioning.
-    if (
-      !integration ||
-      !integration.isActive ||
-      integration.isLegacyOAuth ||
-      integration.accountLogin !== installation.account.login ||
-      integration.accountType !== installation.account.type
-    )
-      throw new ForbiddenException(
-        'Current GitHub installation mapping is required',
-      );
-    integration.config.repositories = verified.payload.repositories!.map(
-      (r) => r.full_name,
-    );
-    await this.requireCreator();
-    return this.integrationRepo.save(integration);
   }
 
   async handleInstallationRepositoriesEvent(

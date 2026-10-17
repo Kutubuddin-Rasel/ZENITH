@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import Redis from 'ioredis';
-import { DataSource } from 'typeorm';
+import { DataSource, type QueryRunner, type QueryResult } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import {
   request as httpRequest,
@@ -704,5 +704,101 @@ describe('D1 actual callback state, non-owner persistence and concurrency', () =
       before,
       after: await fixture.counts(),
     });
+  });
+  it('cannot reactivate a mapping when an authenticated disable commits before its write lock', async () => {
+    const flow = await fixture.installation();
+    const db = fixture.app.get(DataSource);
+    const original = db.createQueryRunner.bind(
+      db,
+    ) as typeof db.createQueryRunner;
+    const barrier = callbackBarrier();
+    let held = false;
+    const observation = jest
+      .spyOn(db, 'createQueryRunner')
+      .mockImplementation(() => {
+        const runner = original();
+        const query = runner.query.bind(runner) as QueryRunner['query'];
+        async function delayedQuery(
+          sql: string,
+          parameters: unknown[] | undefined,
+          structured: true,
+        ): Promise<QueryResult<unknown>>;
+        async function delayedQuery(
+          sql: string,
+          parameters?: unknown[],
+        ): Promise<unknown>;
+        async function delayedQuery(
+          sql: string,
+          parameters?: unknown[],
+          structured?: true,
+        ): Promise<unknown> {
+          if (
+            !held &&
+            /FROM "integrations"/i.test(sql) &&
+            /FOR UPDATE/i.test(sql) &&
+            parameters?.some(
+              (value) => value === fixture.mappings[0].id || value === '901',
+            )
+          ) {
+            held = true;
+            await barrier.wait();
+          }
+          const result: unknown = structured
+            ? await query(sql, parameters, true)
+            : await query(sql, parameters);
+          return result;
+        }
+        runner.query = delayedQuery;
+        return runner;
+      });
+    const pending = fixture
+      .http()
+      .get(flow.callback)
+      .query({ state: flow.state, code: flow.code })
+      .set('Cookie', flow.cookie)
+      .then((response) => response);
+    try {
+      await barrier.entered;
+      const disabled = await fixture
+        .http()
+        .put('/api/integrations/' + fixture.mappings[0].id)
+        .set('Authorization', `Bearer ${fixture.tokens.admin}`)
+        .send({ isActive: false })
+        .expect(200);
+      expect(disabled.status).toBe(200);
+      const committed = await fixture.f.db
+        .getRepository(Integration)
+        .findOneByOrFail({ id: fixture.mappings[0].id });
+      expect(committed.isActive).toBe(false);
+      barrier.release();
+      const response = await pending;
+      const after = await fixture.f.db
+        .getRepository(Integration)
+        .findOneByOrFail({ id: committed.id });
+      expect(response.status).toBe(403);
+      expect(after.isActive).toBe(false);
+      expect(after.config).toEqual(committed.config);
+      fixture.record('committed-disable-before-callback-lock', {
+        status: response.status,
+        disableStatus: disabled.status,
+        finalActive: after.isActive,
+        metadataUnchanged: true,
+        order: [
+          'actual callback mapping lock statement held before delegation',
+          'real authenticated HTTP disable committed',
+          'disabled after-state observed',
+          'callback lock resumed',
+          'inactive mapping denied',
+          'no save or reactivation',
+        ],
+      });
+    } finally {
+      barrier.release();
+      await pending;
+      observation.mockRestore();
+      await fixture.f.db
+        .getRepository(Integration)
+        .update(fixture.mappings[0].id, { isActive: true });
+    }
   });
 });

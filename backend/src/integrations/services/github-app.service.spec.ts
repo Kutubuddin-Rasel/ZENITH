@@ -18,7 +18,7 @@ describe('D1 GitHub App user proof and existing mapping', () => {
     isSuperAdmin: true,
   };
   const authorization = { currentActor: jest.fn() };
-  const repo = { findOne: jest.fn(), save: jest.fn() };
+  const repo = { findOne: jest.fn(), save: jest.fn(), transaction: jest.fn() };
   const installation = () => ({
     id: 901,
     app_id: 431,
@@ -46,6 +46,9 @@ describe('D1 GitHub App user proof and existing mapping', () => {
     jest.resetAllMocks();
     global.fetch = fetchMock;
     authorization.currentActor.mockResolvedValue(actor);
+    repo.transaction.mockImplementation(
+      (work: (value: typeof repo) => Promise<unknown>) => work(repo),
+    );
     const module = await Test.createTestingModule({
       providers: [
         GitHubAppService,
@@ -183,6 +186,7 @@ describe('D1 GitHub App user proof and existing mapping', () => {
         type: IntegrationType.GITHUB,
         installationId: '901',
       },
+      lock: { mode: 'pessimistic_write' },
     });
     await expect(
       service.handleInstallationEvent(payload, actor.organizationId),
