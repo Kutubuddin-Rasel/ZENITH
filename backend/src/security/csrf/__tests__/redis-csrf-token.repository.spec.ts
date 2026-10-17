@@ -13,6 +13,7 @@ import { RedisCsrfTokenRepository } from '../repositories/redis/redis-csrf-token
 describe('RedisCsrfTokenRepository', () => {
   let repo: RedisCsrfTokenRepository;
   const store: jest.Mocked<ISecurityStore> = {
+    consume: jest.fn(),
     get: jest.fn(),
     set: jest.fn(),
     del: jest.fn(),

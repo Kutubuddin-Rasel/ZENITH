@@ -34,24 +34,16 @@ export class StripeWebhookController {
   async handleStripeWebhook(
     @Headers('stripe-signature') signature: string | undefined,
     @Req() req: RawBodyRequest,
-  ): Promise<{
-    received: true;
-    eventId: string;
-    eventType: string;
-    processed: boolean;
-    skipped?: boolean;
-    reason?: string;
-  }> {
+  ): Promise<never> {
     if (!signature) {
       throw new BadRequestException(
         'Missing stripe-signature header — this endpoint only accepts Stripe webhook events',
       );
     }
 
-    const rawBody = Buffer.isBuffer(req.body)
-      ? req.body
-      : Buffer.from(JSON.stringify(req.body));
-
-    return this.stripeWebhookService.handleWebhook(signature, rawBody);
+    if (!Buffer.isBuffer(req.body) || !req.is('application/json')) {
+      throw new BadRequestException('Original JSON webhook bytes are required');
+    }
+    return this.stripeWebhookService.handleWebhook(signature, req.body);
   }
 }

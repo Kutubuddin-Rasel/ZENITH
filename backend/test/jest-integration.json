@@ -25,7 +25,8 @@
     "<rootDir>/test/integration/tenant-persistence.integration.spec.ts",
     "<rootDir>/test/integration/tenant-rls.integration.spec.ts",
     "<rootDir>/test/integration/target-authorization.integration.spec.ts",
-    "<rootDir>/test/integration/sensitive-visibility.integration.spec.ts"
+    "<rootDir>/test/integration/sensitive-visibility.integration.spec.ts",
+    "<rootDir>/test/integration/inbound-callback-authenticity.integration.spec.ts"
   ],
   "testTimeout": 30000
 }

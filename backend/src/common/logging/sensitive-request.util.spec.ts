@@ -15,3 +15,19 @@ describe('C4 request log input suppression', () => {
     expect(safeRequestUrl('/projects?page=2')).toBe('/projects?page=2');
   });
 });
+
+describe('D1 callback diagnostic suppression', () => {
+  it.each([
+    '/api/integrations/oauth/github/callback?code=private-code&state=private-state',
+    '/api/integrations/github-app/callback?code=private-code',
+    '/api/integrations/jira/webhook?secret=private-secret',
+    '/billing/webhook/stripe?token=private-token',
+  ])(
+    'omits callback credentials and private provider errors from %s',
+    (url) => {
+      expect(isSensitiveRequest(url)).toBe(true);
+      expect(safeRequestUrl(url)).toBe(url.split('?')[0]);
+      expect(safeRequestUrl(url)).not.toContain('private');
+    },
+  );
+});

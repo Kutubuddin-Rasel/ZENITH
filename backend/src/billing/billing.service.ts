@@ -13,6 +13,7 @@ import { Organization } from '../organizations/entities/organization.entity';
 import { AuditLogsService } from '../audit/audit-logs.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { v4 as uuidv4 } from 'uuid';
+import { StripeWebhookService } from './services/stripe-webhook.service';
 
 @Injectable()
 export class BillingService {
@@ -27,6 +28,7 @@ export class BillingService {
     private auditLogsService: AuditLogsService,
     private eventEmitter: EventEmitter2,
     tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly inboundWebhook: StripeWebhookService,
   ) {
     this.orgRepo = tenantRepositoryFactory.create(orgRepo, 'organizationId');
     const apiKey = this.configService.get<string>('STRIPE_SECRET_KEY');
@@ -102,49 +104,8 @@ export class BillingService {
     return { url: session.url };
   }
 
-  async handleWebhook(signature: string, payload: Buffer) {
-    const webhookSecret = this.configService.get<string>(
-      'STRIPE_WEBHOOK_SECRET',
-    );
-    if (!webhookSecret) {
-      throw new BadRequestException('STRIPE_WEBHOOK_SECRET not configured');
-    }
-
-    let event: Stripe.Event;
-
-    try {
-      event = this.stripe.webhooks.constructEvent(
-        payload,
-        signature,
-        webhookSecret,
-      );
-    } catch (err) {
-      throw new BadRequestException(`Webhook Error: ${(err as Error).message}`);
-    }
-
-    switch (event.type) {
-      case 'checkout.session.completed':
-        this.handleCheckoutDefined(event.data.object);
-        break;
-      case 'customer.subscription.updated':
-      case 'customer.subscription.deleted':
-        await this.handleSubscriptionUpdated(event.data.object);
-        break;
-      case 'invoice.payment_failed':
-        await this.handlePaymentFailed(event.data.object);
-        break;
-      case 'invoice.payment_succeeded':
-        await this.handlePaymentSucceeded(event.data.object);
-        break;
-      case 'customer.subscription.trial_will_end':
-        await this.handleTrialWillEnd(event.data.object);
-        break;
-      case 'invoice.upcoming':
-        await this.handleInvoiceUpcoming(event.data.object);
-        break;
-      default:
-        this.logger.log(`Unhandled Stripe event type: ${event.type}`);
-    }
+  handleWebhook(signature: unknown, payload: unknown): Promise<never> {
+    return this.inboundWebhook.handleWebhook(signature, payload);
   }
 
   // ─── Existing Webhook Handlers ───────────────────────

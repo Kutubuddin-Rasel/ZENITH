@@ -8,7 +8,8 @@ describe('OAuth admission (actual application E2E; no token exchange)', () => {
   let token: string;
   beforeAll(async () => {
     app = await createApplication();
-    token = await login(app, await seedIdentity(app));
+    // Integration creation requires the existing current administrator authority.
+    token = await login(app, await seedIdentity(app, true));
   });
   afterAll(async () => {
     await app?.close();

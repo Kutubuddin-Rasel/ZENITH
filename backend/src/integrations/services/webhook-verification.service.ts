@@ -25,45 +25,27 @@ export class WebhookVerificationService {
    * @see https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries
    */
   verifyGitHubSignature(
-    payload: string,
+    payload: string | Buffer,
     signature: string,
     secret: string,
   ): boolean {
-    if (!signature || !secret || !payload) {
-      this.logger.warn(
-        'Missing signature, secret, or payload for GitHub webhook',
-      );
+    if (
+      (!Buffer.isBuffer(payload) && typeof payload !== 'string') ||
+      !payload.length ||
+      typeof secret !== 'string' ||
+      !secret ||
+      typeof signature !== 'string' ||
+      !/^sha256=[a-fA-F0-9]{64}$/.test(signature)
+    )
       return false;
-    }
-
-    // GitHub signature format: "sha256=<hex-digest>"
-    if (!signature.startsWith('sha256=')) {
-      this.logger.warn(
-        'Invalid GitHub signature format (missing sha256= prefix)',
-      );
-      return false;
-    }
-
-    try {
-      // Compute expected signature
-      const hmac = crypto.createHmac('sha256', secret);
-      const expectedSignature = 'sha256=' + hmac.update(payload).digest('hex');
-
-      // Timing-safe comparison to prevent timing attacks
-      const isValid = crypto.timingSafeEqual(
-        Buffer.from(signature),
-        Buffer.from(expectedSignature),
-      );
-
-      if (!isValid) {
-        this.logger.warn('GitHub webhook signature verification failed');
-      }
-
-      return isValid;
-    } catch (error) {
-      this.logger.error('Error verifying GitHub signature:', error);
-      return false;
-    }
+    const expected = crypto
+      .createHmac('sha256', secret)
+      .update(payload)
+      .digest();
+    return crypto.timingSafeEqual(
+      Buffer.from(signature.slice(7), 'hex'),
+      expected,
+    );
   }
 
   /**
@@ -95,7 +77,10 @@ export class WebhookVerificationService {
     }
 
     // Slack signature format: "v0=<hex-digest>"
-    if (!signature.startsWith('v0=')) {
+    if (
+      !/^v0=[a-fA-F0-9]{64}$/.test(signature) ||
+      !/^[1-9]\d{0,12}$/.test(timestamp)
+    ) {
       this.logger.warn('Invalid Slack signature format (missing v0= prefix)');
       return false;
     }
@@ -103,7 +88,7 @@ export class WebhookVerificationService {
     try {
       // Reject old requests (replay attack protection)
       // Slack recommends rejecting requests older than 5 minutes
-      const requestTimestamp = parseInt(timestamp, 10);
+      const requestTimestamp = Number(timestamp);
       const currentTimestamp = Math.floor(Date.now() / 1000);
 
       if (Math.abs(currentTimestamp - requestTimestamp) > 300) {

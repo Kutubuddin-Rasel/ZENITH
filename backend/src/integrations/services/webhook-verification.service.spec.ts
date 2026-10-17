@@ -42,6 +42,41 @@ describe('WebhookVerificationService', () => {
 
       expect(isValid).toBe(false);
     });
+
+    it('verifies original byte buffers and rejects serialization changes', () => {
+      const bytes = Buffer.from('{ "test": "data" }', 'utf8');
+      const signature =
+        'sha256=' +
+        crypto.createHmac('sha256', secret).update(bytes).digest('hex');
+      expect(service.verifyGitHubSignature(bytes, signature, secret)).toBe(
+        true,
+      );
+      expect(
+        service.verifyGitHubSignature(
+          Buffer.from('{"test":"data"}'),
+          signature,
+          secret,
+        ),
+      ).toBe(false);
+      expect(service.verifyGitHubSignature(bytes, signature, 'other')).toBe(
+        false,
+      );
+    });
+
+    it.each(['', 'sha1=abc', 'sha256=short', 'sha256=' + 'g'.repeat(64)])(
+      'rejects malformed signature %s without a comparison exception',
+      (signature) => {
+        expect(
+          service.verifyGitHubSignature(Buffer.from('{}'), signature, secret),
+        ).toBe(false);
+      },
+    );
+
+    it('rejects a missing secret before HMAC comparison', () => {
+      expect(
+        service.verifyGitHubSignature('{}', 'sha256=' + '0'.repeat(64), ''),
+      ).toBe(false);
+    });
   });
 
   describe('verifySlackSignature', () => {
@@ -84,5 +119,26 @@ describe('WebhookVerificationService', () => {
 
       expect(isValid).toBe(false);
     });
+
+    it.each(['NaN', 'not-a-time', '1x', '-1', '0'])(
+      'rejects a malformed signed Slack timestamp %s',
+      (timestamp) => {
+        const body = '{}';
+        const signature =
+          'v0=' +
+          crypto
+            .createHmac('sha256', signingSecret)
+            .update(`v0:${timestamp}:${body}`)
+            .digest('hex');
+        expect(
+          service.verifySlackSignature(
+            body,
+            timestamp,
+            signature,
+            signingSecret,
+          ),
+        ).toBe(false);
+      },
+    );
   });
 });

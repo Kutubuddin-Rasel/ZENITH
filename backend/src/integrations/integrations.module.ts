@@ -20,6 +20,9 @@ import { TrelloIntegrationService } from './services/trello-integration.service'
 import { IntercomService } from './services/intercom.service';
 import { UniversalSearchService } from './services/universal-search.service';
 import { OAuthService } from './services/oauth.service';
+import { CallbackStateService } from './services/callback-state.service';
+import { InboundCallbackService } from './services/inbound-callback.service';
+import { CacheModule } from '../cache/cache.module';
 import { WebhookVerificationService } from './services/webhook-verification.service';
 import { TokenManagerService } from './services/token-manager.service';
 import { RateLimitService } from './services/rate-limit.service';
@@ -51,6 +54,7 @@ import { IntegrationSyncProcessor } from './processors/integration-sync.processo
     ]),
     EventEmitterModule.forRoot(),
     AuthModule,
+    CacheModule,
     AccessControlModule,
     CommonAlertingModule,
     CommonObservabilityModule,
@@ -69,6 +73,8 @@ import { IntegrationSyncProcessor } from './processors/integration-sync.processo
   providers: [
     IntegrationService,
     OAuthService,
+    CallbackStateService,
+    InboundCallbackService,
     WebhookVerificationService,
     TokenManagerService,
     RateLimitService,

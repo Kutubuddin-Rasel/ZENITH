@@ -1,10 +1,18 @@
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ForbiddenException,
+  ServiceUnavailableException,
+  NotImplementedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as crypto from 'crypto';
 import { Integration, IntegrationType } from '../entities/integration.entity';
+import { WebhookVerificationService } from './webhook-verification.service';
+import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 
 /**
  * Response from GitHub's installation token endpoint.
@@ -105,6 +113,14 @@ export class GitHubAppService {
 
   // Cache for installation tokens (key: installationId, value: token + expiry)
   private tokenCache = new Map<string, CachedToken>();
+  private readonly verifiedInstallations = new WeakMap<
+    GitHubInstallationPayload,
+    {
+      actorId: string;
+      organizationId: string;
+      payload: GitHubInstallationPayload;
+    }
+  >();
 
   // Token refresh buffer (refresh 5 minutes before expiry)
   private readonly TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
@@ -114,6 +130,8 @@ export class GitHubAppService {
     @InjectRepository(Integration)
     integrationRepo: Repository<Integration>,
     private readonly tenantRepositoryFactory: TenantRepositoryFactory,
+    private readonly verification: WebhookVerificationService,
+    private readonly authorization: TargetAuthorizationService,
   ) {
     this.integrationRepo = tenantRepositoryFactory.create(
       integrationRepo,
@@ -136,7 +154,9 @@ export class GitHubAppService {
   getAppId(): string {
     const appId = this.configService.get<string>('GITHUB_APP_ID');
     if (!appId) {
-      throw new Error('GITHUB_APP_ID is not configured');
+      throw new ServiceUnavailableException(
+        'GitHub App configuration unavailable',
+      );
     }
     return appId;
   }
@@ -372,183 +392,263 @@ export class GitHubAppService {
       return false;
     }
 
-    const expectedSignature = `sha256=${crypto
-      .createHmac('sha256', secret)
-      .update(payload)
-      .digest('hex')}`;
+    return this.verification.verifyGitHubSignature(payload, signature, secret);
+  }
 
-    return crypto.timingSafeEqual(
-      Buffer.from(signature),
-      Buffer.from(expectedSignature),
-    );
+  private async userRequest(token: string, path: string): Promise<unknown> {
+    try {
+      const response = await fetch(`${this.githubApiBase}${path}`, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(10_000),
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+      });
+      if ([401, 403, 404].includes(response.status))
+        throw new ForbiddenException('GitHub installation is not authorized');
+      if (!response.ok) throw new Error('Provider unavailable');
+      return (await response.json()) as unknown;
+    } catch (error) {
+      if (error instanceof ForbiddenException) throw error;
+      throw new ServiceUnavailableException(
+        'GitHub installation verification unavailable',
+      );
+    }
+  }
+
+  async verifyUserInstallation(
+    token: string,
+    installationId: string,
+  ): Promise<GitHubInstallationPayload> {
+    const actor = await this.requireCreator();
+    if (
+      !/^[1-9]\d{0,15}$/.test(installationId) ||
+      !Number.isSafeInteger(Number(installationId))
+    )
+      throw new ForbiddenException('Invalid GitHub installation');
+    const appId = Number(this.getAppId());
+    if (!Number.isSafeInteger(appId) || appId <= 0)
+      throw new ServiceUnavailableException(
+        'GitHub App configuration unavailable',
+      );
+    let found: Record<string, unknown> | undefined;
+    for (let page = 1; page <= 10; page++) {
+      const value = await this.userRequest(
+        token,
+        `/user/installations?per_page=100&page=${page}`,
+      );
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        !Array.isArray((value as Record<string, unknown>).installations)
+      )
+        throw new ServiceUnavailableException(
+          'GitHub installation verification unavailable',
+        );
+      const installations = (value as { installations: unknown[] })
+        .installations;
+      for (const item of installations) {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          const row = item as Record<string, unknown>;
+          if (row.id === Number(installationId) && row.app_id === appId)
+            found = row;
+        }
+      }
+      if (found || installations.length < 100) break;
+    }
+    if (!found || found.suspended_at !== null)
+      throw new ForbiddenException('GitHub installation is not authorized');
+    const account = found.account;
+    const permissions = found.permissions;
+    if (
+      !account ||
+      typeof account !== 'object' ||
+      Array.isArray(account) ||
+      !permissions ||
+      typeof permissions !== 'object' ||
+      Array.isArray(permissions) ||
+      !Array.isArray(found.events) ||
+      !found.events.every((event) => typeof event === 'string') ||
+      !['all', 'selected'].includes(String(found.repository_selection))
+    )
+      throw new ServiceUnavailableException(
+        'GitHub installation verification unavailable',
+      );
+    const owner = account as Record<string, unknown>;
+    if (
+      typeof owner.login !== 'string' ||
+      !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner.login) ||
+      typeof owner.id !== 'number' ||
+      !Number.isSafeInteger(owner.id) ||
+      owner.id <= 0 ||
+      !['User', 'Organization'].includes(String(owner.type)) ||
+      !Object.values(permissions).every((value) =>
+        ['read', 'write', 'admin'].includes(String(value)),
+      )
+    )
+      throw new ServiceUnavailableException(
+        'GitHub installation verification unavailable',
+      );
+    const repos: NonNullable<GitHubInstallationPayload['repositories']> = [];
+    for (let page = 1; page <= 10; page++) {
+      const value = await this.userRequest(
+        token,
+        `/user/installations/${installationId}/repositories?per_page=100&page=${page}`,
+      );
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        !Array.isArray((value as Record<string, unknown>).repositories)
+      )
+        throw new ServiceUnavailableException(
+          'GitHub repository verification unavailable',
+        );
+      const rows = (value as { repositories: unknown[] }).repositories;
+      for (const item of rows) {
+        if (!item || typeof item !== 'object' || Array.isArray(item))
+          throw new ServiceUnavailableException(
+            'GitHub repository verification unavailable',
+          );
+        const repo = item as Record<string, unknown>;
+        if (
+          typeof repo.id !== 'number' ||
+          !Number.isSafeInteger(repo.id) ||
+          repo.id <= 0 ||
+          typeof repo.name !== 'string' ||
+          typeof repo.full_name !== 'string' ||
+          !repo.full_name
+            .toLowerCase()
+            .startsWith(owner.login.toLowerCase() + '/') ||
+          typeof repo.private !== 'boolean'
+        )
+          throw new ServiceUnavailableException(
+            'GitHub repository verification unavailable',
+          );
+        repos.push({
+          id: repo.id,
+          name: repo.name,
+          full_name: repo.full_name,
+          private: repo.private,
+        });
+      }
+      if (rows.length < 100) break;
+      if (page === 10)
+        throw new ServiceUnavailableException(
+          'GitHub repository selection exceeds supported verification limit',
+        );
+    }
+    const profile = await this.userRequest(token, '/user');
+    if (!profile || typeof profile !== 'object' || Array.isArray(profile))
+      throw new ServiceUnavailableException(
+        'GitHub user verification unavailable',
+      );
+    const user = profile as Record<string, unknown>;
+    if (
+      typeof user.id !== 'number' ||
+      !Number.isSafeInteger(user.id) ||
+      user.id <= 0 ||
+      typeof user.login !== 'string' ||
+      !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(user.login)
+    )
+      throw new ServiceUnavailableException(
+        'GitHub user verification unavailable',
+      );
+    const current = await this.requireCreator();
+    if (
+      current.id !== actor.id ||
+      current.organizationId !== actor.organizationId
+    )
+      throw new ForbiddenException('GitHub installation actor changed');
+    const payload: GitHubInstallationPayload = {
+      action: 'created',
+      installation: {
+        id: Number(installationId),
+        account: {
+          id: owner.id,
+          login: owner.login,
+          type: owner.type as 'User' | 'Organization',
+        },
+        permissions: permissions as Record<string, string>,
+        events: found.events,
+        repository_selection: found.repository_selection as 'all' | 'selected',
+      },
+      repositories: repos,
+      sender: { id: user.id, login: user.login },
+    };
+    this.verifiedInstallations.set(payload, {
+      actorId: actor.id,
+      organizationId: actor.organizationId,
+      payload: structuredClone(payload),
+    });
+    return payload;
   }
 
   /**
    * Handle GitHub App installation event.
    *
-   * Creates or updates Integration record based on installation status.
+   * Refreshes one existing tenant mapping from an actual verified continuation.
    */
   async handleInstallationEvent(
     payload: GitHubInstallationPayload,
     organizationId: string,
   ): Promise<Integration | null> {
-    const { action, installation } = payload;
-    const installationId = installation.id.toString();
-
-    this.logger.log(
-      `Handling GitHub App installation event: ${action} for ${installation.account.login} (${installationId})`,
+    const actor = await this.requireCreator();
+    const verified = this.verifiedInstallations.get(payload);
+    this.verifiedInstallations.delete(payload);
+    if (
+      !verified ||
+      verified.actorId !== actor.id ||
+      verified.organizationId !== actor.organizationId ||
+      organizationId !== actor.organizationId ||
+      payload.action !== 'created'
+    )
+      throw new ForbiddenException(
+        'Verified installation continuation is required',
+      );
+    const installation = verified.payload.installation;
+    const integration = await this.integrationRepo.findOne({
+      where: {
+        organizationId,
+        type: IntegrationType.GITHUB,
+        installationId: String(installation.id),
+      },
+    });
+    // shortcut: new installation ownership needs approved global authority before provisioning.
+    if (
+      !integration ||
+      !integration.isActive ||
+      integration.isLegacyOAuth ||
+      integration.accountLogin !== installation.account.login ||
+      integration.accountType !== installation.account.type
+    )
+      throw new ForbiddenException(
+        'Current GitHub installation mapping is required',
+      );
+    integration.config.repositories = verified.payload.repositories!.map(
+      (r) => r.full_name,
     );
-
-    switch (action) {
-      case 'created': {
-        // Check if integration already exists
-        let integration = await this.integrationRepo.findOne({
-          where: {
-            organizationId,
-            type: IntegrationType.GITHUB,
-            installationId,
-          },
-        });
-
-        if (!integration) {
-          // Create new integration
-          integration = this.integrationRepo.create({
-            name: `GitHub (${installation.account.login})`,
-            type: IntegrationType.GITHUB,
-            organizationId,
-            installationId,
-            accountType: installation.account.type,
-            accountLogin: installation.account.login,
-            isLegacyOAuth: false,
-            isActive: true,
-            config: {
-              repositories: payload.repositories?.map((r) => r.full_name) || [],
-              syncSettings: {
-                enabled: true,
-                frequency: 'realtime',
-                batchSize: 100,
-              },
-              notifications: {
-                enabled: true,
-                channels: [],
-                events: ['push', 'pull_request', 'issues'],
-              },
-            },
-            authConfig: {
-              type: 'oauth', // Using 'oauth' as the type, but tokens are managed differently
-              scopes: Object.keys(installation.permissions),
-            },
-          });
-        } else {
-          // Update existing integration
-          integration.accountType = installation.account.type;
-          integration.accountLogin = installation.account.login;
-          integration.isActive = true;
-          integration.config.repositories =
-            payload.repositories?.map((r) => r.full_name) || [];
-        }
-
-        await this.integrationRepo.save(integration);
-        this.logger.log(`Created/updated GitHub integration ${integration.id}`);
-        return integration;
-      }
-
-      case 'deleted': {
-        const integration = await this.integrationRepo.findOne({
-          where: { installationId },
-        });
-
-        if (integration) {
-          integration.isActive = false;
-          await this.integrationRepo.save(integration);
-          this.logger.log(`Deactivated GitHub integration ${integration.id}`);
-          return integration;
-        }
-        break;
-      }
-
-      case 'suspend': {
-        const integration = await this.integrationRepo.findOne({
-          where: { installationId },
-        });
-
-        if (integration) {
-          integration.isActive = false;
-          await this.integrationRepo.save(integration);
-          this.logger.log(`Suspended GitHub integration ${integration.id}`);
-          return integration;
-        }
-        break;
-      }
-
-      case 'unsuspend': {
-        const integration = await this.integrationRepo.findOne({
-          where: { installationId },
-        });
-
-        if (integration) {
-          integration.isActive = true;
-          await this.integrationRepo.save(integration);
-          this.logger.log(`Unsuspended GitHub integration ${integration.id}`);
-          return integration;
-        }
-        break;
-      }
-    }
-
-    return null;
+    await this.requireCreator();
+    return this.integrationRepo.save(integration);
   }
 
-  /**
-   * Handle GitHub App installation_repositories event.
-   *
-   * Updates the repository list when repos are added/removed from installation.
-   */
   async handleInstallationRepositoriesEvent(
-    payload: GitHubInstallationRepositoriesPayload,
-  ): Promise<void> {
-    const installationId = payload.installation.id.toString();
-
-    this.logger.log(
-      `Handling installation_repositories event: ${payload.action} for installation ${installationId}`,
+    _payload: GitHubInstallationRepositoriesPayload,
+  ): Promise<never> {
+    await this.requireCreator();
+    throw new NotImplementedException(
+      'GITHUB_CALLBACK_UNAVAILABLE: Approved event authority and durable acceptance are required',
     );
+  }
 
-    const integration = await this.integrationRepo.findOne({
-      where: { installationId },
-    });
-
-    if (!integration) {
-      this.logger.warn(
-        `No integration found for installation ${installationId}`,
+  private async requireCreator() {
+    const actor = await this.authorization.currentActor();
+    if (!actor.isSuperAdmin)
+      throw new ForbiddenException(
+        'Current integration creation authority is required',
       );
-      return;
-    }
-
-    const currentRepos = integration.config.repositories || [];
-
-    if (payload.action === 'added') {
-      // Add new repositories
-      const newRepos = payload.repositories_added.map((r) => r.full_name);
-      integration.config.repositories = [
-        ...new Set([...currentRepos, ...newRepos]),
-      ];
-      this.logger.log(
-        `Added ${newRepos.length} repos to integration ${integration.id}`,
-      );
-    } else if (payload.action === 'removed') {
-      // Remove repositories
-      const removedRepos = new Set(
-        payload.repositories_removed.map((r) => r.full_name),
-      );
-      integration.config.repositories = currentRepos.filter(
-        (r) => !removedRepos.has(r),
-      );
-      this.logger.log(
-        `Removed ${removedRepos.size} repos from integration ${integration.id}`,
-      );
-    }
-
-    await this.integrationRepo.save(integration);
+    return actor;
   }
 
   /**

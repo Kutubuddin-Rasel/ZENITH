@@ -1,4 +1,7 @@
-import { safeRequestUrl } from '../logging/sensitive-request.util';
+import {
+  isInboundCallbackRequest,
+  safeRequestUrl,
+} from '../logging/sensitive-request.util';
 import {
   ExceptionFilter,
   Catch,
@@ -57,6 +60,7 @@ const HTTP_ERROR_NAMES: Record<number, string> = {
   405: 'Method Not Allowed',
   409: 'Conflict',
   413: 'Payload Too Large',
+  415: 'Unsupported Media Type',
   422: 'Unprocessable Entity',
   429: 'Too Many Requests',
   500: 'Internal Server Error',
@@ -77,16 +81,19 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<Request>();
 
     // Determine HTTP status code
+    const bodyStatus = this.bodyParserStatus(exception);
     const status =
       exception instanceof HttpException
         ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
+        : (bodyStatus ?? HttpStatus.INTERNAL_SERVER_ERROR);
 
     // ==========================================================================
     // NORMALIZATION: exception.getResponse() returns string | object
     // We must normalize to consistent message format
     // ==========================================================================
-    const normalizedMessage = this.normalizeMessage(exception, status);
+    const normalizedMessage = bodyStatus
+      ? 'Invalid request body'
+      : this.normalizeMessage(exception, status);
 
     // ==========================================================================
     // SECURITY: Log 413 Payload Too Large for DoS monitoring
@@ -109,7 +116,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
     if (status >= 500) {
       this.logger.error(
         `Internal Error: ${request.method} ${safeRequestUrl(request.url)}`,
-        exception instanceof Error ? exception.stack : String(exception),
+        isInboundCallbackRequest(request.url)
+          ? 'Inbound callback failed; private protocol details suppressed'
+          : exception instanceof Error
+            ? exception.stack
+            : String(exception),
       );
     }
 
@@ -128,6 +139,16 @@ export class HttpExceptionFilter implements ExceptionFilter {
     };
 
     response.status(status).json(errorResponse);
+  }
+
+  private bodyParserStatus(exception: unknown): HttpStatus | undefined {
+    if (!(exception instanceof Error)) return undefined;
+    const type = (exception as Error & { type?: unknown }).type;
+    if (type === 'entity.too.large') return HttpStatus.PAYLOAD_TOO_LARGE;
+    if (type === 'entity.parse.failed') return HttpStatus.BAD_REQUEST;
+    if (type === 'encoding.unsupported' || type === 'charset.unsupported')
+      return HttpStatus.UNSUPPORTED_MEDIA_TYPE;
+    return undefined;
   }
 
   /**

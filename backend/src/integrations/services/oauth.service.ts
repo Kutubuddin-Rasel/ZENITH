@@ -1,4 +1,9 @@
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IntegrationType } from '../entities/integration.entity';
 import { AppConfig } from '../../config/app.config';
@@ -180,9 +185,102 @@ export class OAuthService {
    * Builds the authorization URL for OAuth flow.
    * User should be redirected to this URL to grant permissions.
    */
-  buildAuthorizeUrl(type: IntegrationType, state: string): string {
-    const config = this.getOAuthConfig(type);
+  resolveType(value: unknown): IntegrationType {
+    const aliases: Record<string, IntegrationType> = {
+      google: IntegrationType.GOOGLE_WORKSPACE,
+      microsoft: IntegrationType.MICROSOFT_TEAMS,
+    };
+    if (typeof value !== 'string')
+      throw new BadRequestException('Unsupported OAuth provider');
+    const name = value.toLowerCase();
+    const type = aliases[name] ?? name;
+    if (!Object.values(IntegrationType).includes(type))
+      throw new BadRequestException('Unsupported OAuth provider');
+    return type;
+  }
 
+  supportsPkce(type: IntegrationType): boolean {
+    return [IntegrationType.GITHUB, IntegrationType.MICROSOFT_TEAMS].includes(
+      type,
+    );
+  }
+
+  validateRedirect(uri: string): string {
+    let url: URL;
+    try {
+      url = new URL(uri);
+    } catch {
+      throw new ServiceUnavailableException(
+        'OAuth redirect configuration unavailable',
+      );
+    }
+    if (
+      !['http:', 'https:'].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.hash ||
+      (this.configService.get<string>('NODE_ENV') === 'production' &&
+        url.protocol !== 'https:')
+    )
+      throw new ServiceUnavailableException(
+        'OAuth redirect configuration unavailable',
+      );
+    return url.href;
+  }
+
+  private requireConfig(config: OAuthConfig): OAuthConfig {
+    if (!config.clientId || !config.clientSecret)
+      throw new ServiceUnavailableException(
+        'OAuth provider configuration unavailable',
+      );
+    return {
+      ...config,
+      redirectUri: this.validateRedirect(config.redirectUri),
+    };
+  }
+
+  getGitHubAppOAuthConfig(): OAuthConfig {
+    return this.requireConfig({
+      clientId: this.configService.get<string>('GITHUB_APP_CLIENT_ID') || '',
+      clientSecret:
+        this.configService.get<string>('GITHUB_APP_CLIENT_SECRET') || '',
+      redirectUri:
+        this.configService.get<string>('GITHUB_APP_REDIRECT_URI') ||
+        `${this.apiBaseUrl.replace(/\/$/, '')}/api/integrations/github-app/callback`,
+      authorizeUrl: 'https://github.com/login/oauth/authorize',
+      tokenUrl: 'https://github.com/login/oauth/access_token',
+      scopes: [],
+    });
+  }
+
+  buildAuthorizeUrl(
+    type: IntegrationType,
+    state: string,
+    challenge?: string,
+  ): string {
+    return this.authorizationUrl(
+      this.requireConfig(this.getOAuthConfig(type)),
+      state,
+      challenge,
+      type,
+    );
+  }
+
+  buildGitHubAppAuthorizeUrl(state: string, challenge: string): string {
+    return this.authorizationUrl(
+      this.getGitHubAppOAuthConfig(),
+      state,
+      challenge,
+      IntegrationType.GITHUB,
+    );
+  }
+
+  private authorizationUrl(
+    config: OAuthConfig,
+    state: string,
+    challenge: string | undefined,
+    type: IntegrationType,
+  ): string {
     const params = new URLSearchParams({
       client_id: config.clientId,
       redirect_uri: config.redirectUri,
@@ -190,72 +288,116 @@ export class OAuthService {
       state,
       response_type: 'code',
     });
-
-    // GitHub-specific: add access_type for offline access (refresh token)
-    if (type === IntegrationType.GITHUB) {
-      // GitHub always provides refresh tokens, no special param needed
+    if (challenge) {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(challenge))
+        throw new BadRequestException('Invalid PKCE challenge');
+      params.set('code_challenge', challenge);
+      params.set('code_challenge_method', 'S256');
     }
-
-    // Google-specific: add access_type for offline access (refresh token)
     if (type === IntegrationType.GOOGLE_WORKSPACE) {
-      params.append('access_type', 'offline');
-      params.append('prompt', 'consent');
+      params.set('access_type', 'offline');
+      params.set('prompt', 'consent');
     }
-
-    // Jira-specific: add audience
     if (type === IntegrationType.JIRA) {
-      params.append('audience', 'api.atlassian.com');
-      params.append('prompt', 'consent');
+      params.set('audience', 'api.atlassian.com');
+      params.set('prompt', 'consent');
     }
-
     return `${config.authorizeUrl}?${params.toString()}`;
   }
 
-  /**
-   * Exchanges authorization code for access and refresh tokens.
-   * Called in the OAuth callback after user grants permissions.
-   */
   async exchangeCodeForTokens(
     type: IntegrationType,
     code: string,
+    verifier?: string,
   ): Promise<OAuthTokens> {
-    const config = this.getOAuthConfig(type);
+    return this.exchange(
+      this.requireConfig(this.getOAuthConfig(type)),
+      type,
+      code,
+      verifier,
+    );
+  }
 
+  async exchangeGitHubAppCode(
+    code: string,
+    verifier: string,
+  ): Promise<OAuthTokens> {
+    return this.exchange(
+      this.getGitHubAppOAuthConfig(),
+      IntegrationType.GITHUB,
+      code,
+      verifier,
+    );
+  }
+
+  private async exchange(
+    config: OAuthConfig,
+    type: IntegrationType,
+    code: string,
+    verifier?: string,
+  ): Promise<OAuthTokens> {
+    if (
+      typeof code !== 'string' ||
+      !code ||
+      code.length > 4096 ||
+      (verifier !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(verifier))
+    )
+      throw new BadRequestException('Invalid OAuth callback');
+    const fields: Record<string, string> = {
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      code,
+      redirect_uri: config.redirectUri,
+      grant_type: 'authorization_code',
+    };
+    if (verifier) fields.code_verifier = verifier;
     try {
       const response = await fetch(config.tokenUrl, {
         method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(10_000),
         headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
+          'Content-Type':
+            type === IntegrationType.JIRA
+              ? 'application/json'
+              : 'application/x-www-form-urlencoded',
           Accept: 'application/json',
         },
-        body: new URLSearchParams({
-          client_id: config.clientId,
-          client_secret: config.clientSecret,
-          code,
-          redirect_uri: config.redirectUri,
-          grant_type: 'authorization_code',
-        }).toString(),
+        body:
+          type === IntegrationType.JIRA
+            ? JSON.stringify(fields)
+            : new URLSearchParams(fields).toString(),
       });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        this.logger.error(
-          `Token exchange failed for ${type}: ${response.status} - ${errorText}`,
-        );
-        throw new BadRequestException(
-          `Failed to exchange authorization code: ${response.status}`,
-        );
-      }
-
-      const tokens = (await response.json()) as OAuthTokens;
-
-      this.logger.log(`Successfully exchanged code for tokens: ${type}`);
-
-      return tokens;
+      if (!response.ok)
+        throw new BadRequestException('OAuth authorization code rejected');
+      const value: unknown = await response.json();
+      if (!value || typeof value !== 'object' || Array.isArray(value))
+        throw new BadRequestException('Invalid OAuth provider response');
+      const token = value as Record<string, unknown>;
+      if (
+        token.error ||
+        token.ok === false ||
+        typeof token.access_token !== 'string' ||
+        !token.access_token ||
+        token.access_token.length > 16384 ||
+        /\s/.test(token.access_token) ||
+        (token.refresh_token !== undefined &&
+          (typeof token.refresh_token !== 'string' ||
+            !token.refresh_token ||
+            /\s/.test(token.refresh_token))) ||
+        (token.expires_in !== undefined &&
+          (typeof token.expires_in !== 'number' ||
+            !Number.isSafeInteger(token.expires_in) ||
+            token.expires_in <= 0)) ||
+        (token.scope !== undefined && typeof token.scope !== 'string') ||
+        (token.token_type !== undefined && typeof token.token_type !== 'string')
+      )
+        throw new BadRequestException('Invalid OAuth provider response');
+      return value as OAuthTokens;
     } catch (error) {
-      this.logger.error(`Error exchanging code for tokens (${type}):`, error);
-      throw new BadRequestException(
-        `OAuth token exchange failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      if (error instanceof BadRequestException) throw error;
+      throw new ServiceUnavailableException(
+        'OAuth provider exchange unavailable',
       );
     }
   }

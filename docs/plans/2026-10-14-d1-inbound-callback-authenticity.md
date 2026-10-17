@@ -139,3 +139,41 @@ or VERIFIED claim. Teardown follows reviewer completion: close apps/pools/Redis/
 workers, remove only exact owned containers/networks, verify refused ports and
 preserve unrelated resources, evidence and backups. Final A–Z and debt matrix
 must qualify D2/D17/D24/F4/D19/SYSTEM/Session/D14/production and later milestones.
+
+## Installation ownership qualification
+
+The existing installation ID column has no global uniqueness constraint. Ordinary
+C2 runtime access cannot inspect another tenant's mapping, and D1 may not add
+global authority. The interactive callback therefore requires an active,
+non-legacy persisted mapping in the initiating tenant and refreshes only that
+mapping after provider user proof. Unknown/foreign mappings deny; callback-based
+new mapping provisioning remains unavailable pending approved ownership authority.
+Unused account-wide mutation methods are contained. Provider verification returns
+a one-use continuation bound to the current actor/tenant; direct forged service
+payloads cannot dispatch a metadata write.
+
+## Author gate receipt (2026-10-17; independent review pending)
+
+Immutable `author-r11` passes lint (six inherited warnings), build, production and
+all-source type checks, discovery, UNIT 145/1024, INT 10/287 and composition 2/7.
+The complete nine-suite E2E run executes 172 bodies: 171 pass; the only failure is
+the unchanged D2 integration credential response. All 167 affected bodies pass,
+including all 128 accepted C4 affected identities and the original two OAuth
+identities. Multiset comparison preserves all 934/256/7/135 inherited identities.
+The unchanged 84-table,79-RLS-table,316-policy,330-grant,16-helper catalog and two
+migration ledger match accepted C4 exactly. No schema/dependency change.
+
+The post-freeze bounded addendum covers the second registered JWT-protected
+`POST /billing/webhook` path and its direct service dispatcher. Baseline actual
+HTTP is 401 without JWT and 400 with JWT because parsed JSON reaches the SDK.
+The legacy HTTP path now explicitly returns501 after authentication; the direct
+service uses the canonical real-SDK verifier and F4 containment. Existing private
+financial handlers remain unreachable through either callback; F4 is deferred.
+SAML callback remains B1-contained; outbound webhook management is not inbound
+provider ingress. The frozen manifest plus addendum declare every changed path.
+
+[Author gates](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/d1/AUTHOR_GATES_R11.json)
+and [executed security matrix](/Users/kutubuddin/.codex/visualizations/2026/10/04/01a10812-d7e9-7ab1-a817-76c62ec9be18/zenith-continuation/d1/EXECUTED_SECURITY_MATRIX_R11.json)
+retain the actual inputs, statuses, runtime roles, counters and ordering. Earlier
+failed harness/type/lint runs remain retained; they are not accepted evidence.
+Only one fresh independent context may decide security acceptance.

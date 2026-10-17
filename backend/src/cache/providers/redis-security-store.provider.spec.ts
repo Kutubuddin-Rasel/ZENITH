@@ -91,4 +91,46 @@ describe('Authoritative security store outcomes', () => {
       'Blacklist statistics unavailable',
     );
   });
+
+  it('atomically consumes an expiring receipt in its actual namespace', async () => {
+    client.eval.mockResolvedValue('{"operation":"oauth"}');
+    expect(await store.consume('nonce', { namespace: 'callback' })).toEqual({
+      operation: 'oauth',
+    });
+    expect(client.eval).toHaveBeenCalledWith(
+      expect.stringContaining("redis.call('DEL', KEYS[1])"),
+      1,
+      'callback:nonce',
+    );
+    expect(client.get).not.toHaveBeenCalled();
+    expect(client.del).not.toHaveBeenCalled();
+  });
+
+  it('returns an absent receipt only after an acknowledged atomic miss', async () => {
+    client.eval.mockResolvedValue(null);
+    expect(await store.consume('absent')).toBeNull();
+  });
+
+  it.each([false, 0, 'null', 'not-json'])(
+    'rejects an ambiguous or corrupt consumption reply %s',
+    async (reply) => {
+      client.eval.mockResolvedValue(reply);
+      await expect(store.consume('nonce')).rejects.toThrow(
+        'Security state unavailable',
+      );
+    },
+  );
+
+  it('refuses consumption while disconnected and propagates lost replies', async () => {
+    client.status = 'end';
+    await expect(store.consume('nonce')).rejects.toThrow(
+      'Security state unavailable',
+    );
+    expect(client.eval).not.toHaveBeenCalled();
+    client.status = 'ready';
+    client.eval.mockRejectedValue(new Error('synthetic-private-reply'));
+    await expect(store.consume('nonce')).rejects.toThrow(
+      'Security state unavailable',
+    );
+  });
 });

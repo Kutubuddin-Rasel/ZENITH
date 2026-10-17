@@ -1,5 +1,13 @@
+export function isInboundCallbackRequest(url: string): boolean {
+  return /\/(?:oauth|github-app|webhook|callback|command|interactivity)(?:[/?]|$)/i.test(
+    url,
+  );
+}
+
 export function isSensitiveRequest(url: string): boolean {
-  return /\/(?:ai|rag|search)(?:[/?]|$)/i.test(url);
+  return (
+    /\/(?:ai|rag|search)(?:[/?]|$)/i.test(url) || isInboundCallbackRequest(url)
+  );
 }
 
 export function safeRequestUrl(url: string): string {

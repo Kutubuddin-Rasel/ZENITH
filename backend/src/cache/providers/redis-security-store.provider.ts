@@ -48,6 +48,21 @@ export class RedisSecurityStore implements ISecurityStore {
     });
   }
 
+  consume<T>(key: string, options?: CacheOptions): Promise<T | null> {
+    return this.execute(async () => {
+      const value = await this.client.eval(
+        "local v = redis.call('GET', KEYS[1]); if not v then return false; end; if redis.call('PTTL', KEYS[1]) < 0 then return redis.error_reply('Invalid security TTL'); end; redis.call('DEL', KEYS[1]); return v",
+        1,
+        buildCacheKey(key, options),
+      );
+      if (value === null) return null;
+      if (typeof value !== 'string') throw new Error('Invalid security reply');
+      const decoded: unknown = JSON.parse(value);
+      if (decoded === null) throw new Error('Invalid security receipt');
+      return decoded as T;
+    });
+  }
+
   del(key: string, options?: CacheOptions): Promise<void> {
     return this.execute(async () => {
       await this.client.del(buildCacheKey(key, options));

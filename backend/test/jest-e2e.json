@@ -25,6 +25,7 @@
     "<rootDir>/test/e2e/admission-controls.e2e.spec.ts",
     "<rootDir>/test/e2e/tenant-context.e2e.spec.ts",
     "<rootDir>/test/e2e/target-authorization.e2e.spec.ts",
-    "<rootDir>/test/e2e/sensitive-visibility.e2e.spec.ts"
+    "<rootDir>/test/e2e/sensitive-visibility.e2e.spec.ts",
+    "<rootDir>/test/e2e/inbound-callback-authenticity.e2e.spec.ts"
   ]
 }

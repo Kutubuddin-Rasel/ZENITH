@@ -17,6 +17,7 @@ import {
   Res,
   BadRequestException,
   NotFoundException,
+  NotImplementedException,
 } from '@nestjs/common';
 import { Response } from 'express';
 import {
@@ -27,7 +28,6 @@ import {
 import {
   SlackIntegrationService,
   SlackCommand,
-  SlackInteractivePayload,
 } from '../services/slack-integration.service';
 import {
   GitHubIntegrationService,
@@ -66,6 +66,17 @@ import { ConfigService } from '@nestjs/config';
 import { GitHubAppService } from '../services/github-app.service';
 import { Logger } from '@nestjs/common';
 import { Public } from '../../auth/decorators/public.decorator';
+import { InboundCallbackService } from '../services/inbound-callback.service';
+import {
+  CALLBACK_COOKIE,
+  CALLBACK_COOKIE_PATH,
+} from '../services/callback-state.service';
+
+interface CallbackRequest {
+  headers: { authorization?: string };
+  cookies?: Record<string, unknown>;
+  query: Record<string, unknown>;
+}
 
 interface AuthenticatedRequest {
   user: {
@@ -224,6 +235,7 @@ export class IntegrationController {
     private readonly universalSearchService: UniversalSearchService,
     private readonly githubAppService: GitHubAppService,
     private readonly configService: ConfigService,
+    private readonly callbacks: InboundCallbackService,
   ) {}
 
   @Post()
@@ -333,55 +345,22 @@ export class IntegrationController {
   // See: /api/integrations/oauth/slack/authorize
 
   @Post('slack/webhook')
-  async handleSlackWebhook(
-    @Body() body: unknown,
-    @Headers('x-slack-signature') signature: string,
-    @Headers('x-slack-request-timestamp') timestamp: string,
-    @Req() req: RawBodyRequest<Request>,
+  handleSlackWebhook(
+    @Body() _body: unknown,
+    @Headers('x-slack-signature') _signature: string,
+    @Headers('x-slack-request-timestamp') _timestamp: string,
+    @Req() _req: RawBodyRequest<Request>,
   ) {
-    // Get raw body for signature verification
-    const rawBody = req.rawBody
-      ? req.rawBody.toString('utf8')
-      : JSON.stringify(body);
-
-    // Find all Slack integrations and verify which one matches the signature
-    const slackIntegrations =
-      await this.integrationService.findIntegrationsByTypeForWebhook(
-        IntegrationType.SLACK,
-      );
-
-    let matchingIntegration: (typeof slackIntegrations)[number] | null = null;
-    for (const integration of slackIntegrations) {
-      if (!integration.authConfig?.webhookSecret) continue;
-
-      const isValid = this.webhookVerificationService.verifySlackSignature(
-        rawBody,
-        timestamp,
-        signature,
-        integration.authConfig.webhookSecret,
-      );
-
-      if (isValid) {
-        matchingIntegration = integration;
-        break;
-      }
-    }
-
-    if (!matchingIntegration) {
-      throw new BadRequestException(
-        'No Slack integration found with matching webhook secret',
-      );
-    }
-
-    // Handle Slack webhook events
-    return { received: true };
+    throw new NotImplementedException(
+      'PROVIDER_CALLBACK_UNAVAILABLE: Approved event authority and acceptance are required',
+    );
   }
 
   @Post('slack/command')
-  async handleSlackCommand(@Body() command: SlackCommand) {
-    return (await this.slackIntegrationService.handleSlashCommand(
-      command,
-    )) as Record<string, unknown>;
+  handleSlackCommand(@Body() _command: SlackCommand) {
+    throw new NotImplementedException(
+      'PROVIDER_CALLBACK_UNAVAILABLE: Approved event authority and acceptance are required',
+    );
   }
 
   /**
@@ -389,56 +368,15 @@ export class IntegrationController {
    * Slack sends these as form-encoded payload string in a 'payload' field.
    */
   @Post('slack/interactivity')
-  async handleSlackInteractivity(
-    @Body() body: { payload: string },
-    @Headers('x-slack-signature') signature: string,
-    @Headers('x-slack-request-timestamp') timestamp: string,
-    @Req() req: RawBodyRequest<Request>,
+  handleSlackInteractivity(
+    @Body() _body: { payload: string },
+    @Headers('x-slack-signature') _signature: string,
+    @Headers('x-slack-request-timestamp') _timestamp: string,
+    @Req() _req: RawBodyRequest<Request>,
   ) {
-    // Get raw body for signature verification
-    const rawBody = req.rawBody
-      ? req.rawBody.toString('utf8')
-      : `payload=${encodeURIComponent(body.payload)}`;
-
-    // Find Slack integrations and verify signature
-    const slackIntegrations =
-      await this.integrationService.findIntegrationsByTypeForWebhook(
-        IntegrationType.SLACK,
-      );
-
-    let matchingIntegration: (typeof slackIntegrations)[number] | null = null;
-    for (const integration of slackIntegrations) {
-      if (!integration.authConfig?.webhookSecret) continue;
-
-      const isValid = this.webhookVerificationService.verifySlackSignature(
-        rawBody,
-        timestamp,
-        signature,
-        integration.authConfig.webhookSecret,
-      );
-
-      if (isValid) {
-        matchingIntegration = integration;
-        break;
-      }
-    }
-
-    if (!matchingIntegration) {
-      throw new BadRequestException(
-        'No Slack integration found with matching webhook signature',
-      );
-    }
-
-    // Parse the payload
-    const payload = JSON.parse(body.payload) as SlackInteractivePayload;
-
-    // Handle different interaction types
-    if (payload.type === 'view_submission') {
-      return await this.slackIntegrationService.handleViewSubmission(payload);
-    }
-
-    // For other interaction types (block_actions, shortcuts), return acknowledgment
-    return { ok: true };
+    throw new NotImplementedException(
+      'PROVIDER_CALLBACK_UNAVAILABLE: Approved event authority and acceptance are required',
+    );
   }
 
   @Post('slack/notify')
@@ -474,47 +412,14 @@ export class IntegrationController {
 
   // GitHub-specific endpoints
   @Post('github/webhook')
-  async handleGitHubWebhook(
-    @Body() payload: GitHubWebhookPayload,
-    @Headers('x-hub-signature-256') signature: string,
-    @Req() req: RawBodyRequest<Request>,
+  handleGitHubWebhook(
+    @Body() _payload: GitHubWebhookPayload,
+    @Headers('x-hub-signature-256') _signature: string,
+    @Req() _req: RawBodyRequest<Request>,
   ) {
-    // Get raw body for signature verification
-    const rawBody = req.rawBody
-      ? req.rawBody.toString('utf8')
-      : JSON.stringify(payload);
-
-    // Find all GitHub integrations and verify which one matches the signature
-    const githubIntegrations =
-      await this.integrationService.findIntegrationsByTypeForWebhook(
-        IntegrationType.GITHUB,
-      );
-
-    let matchingIntegration: (typeof githubIntegrations)[number] | null = null;
-    for (const integration of githubIntegrations) {
-      if (!integration.authConfig?.webhookSecret) continue;
-
-      const isValid = this.webhookVerificationService.verifyGitHubSignature(
-        rawBody,
-        signature,
-        integration.authConfig.webhookSecret,
-      );
-
-      if (isValid) {
-        matchingIntegration = integration;
-        break;
-      }
-    }
-
-    if (!matchingIntegration) {
-      throw new BadRequestException(
-        'No GitHub integration found with matching webhook secret',
-      );
-    }
-
-    // Process webhook
-    await this.githubIntegrationService.handleWebhook(payload);
-    return { received: true };
+    throw new NotImplementedException(
+      'PROVIDER_CALLBACK_UNAVAILABLE: Approved event authority and acceptance are required',
+    );
   }
 
   @Post('github/sync-repositories')
@@ -949,238 +854,17 @@ export class IntegrationController {
   @Post('github-app/webhook')
   @HttpCode(HttpStatus.OK)
   async handleGitHubAppWebhook(
-    @Body() payload: Record<string, unknown>,
-    @Headers('x-github-event') event: string,
-    @Headers('x-hub-signature-256') signature: string,
-    @Headers('x-github-delivery') deliveryId: string,
+    @Headers('x-github-event') event: unknown,
+    @Headers('x-hub-signature-256') signature: unknown,
+    @Headers('x-github-delivery') deliveryId: unknown,
     @Req() req: RawBodyRequest<Request>,
   ) {
-    this.logger.log('='.repeat(60));
-    this.logger.log('🔔 GITHUB APP WEBHOOK RECEIVED');
-    this.logger.log('='.repeat(60));
-    this.logger.log(`Event Type: ${event || 'MISSING'}`);
-    this.logger.log(`Delivery ID: ${deliveryId || 'MISSING'}`);
-    this.logger.log(`Signature Present: ${signature ? 'YES' : 'NO'}`);
-    this.logger.log(`Payload Keys: ${Object.keys(payload).join(', ')}`);
-
-    const rawBody = req.rawBody;
-    this.logger.log(`Raw Body Present: ${rawBody ? 'YES' : 'NO'}`);
-    this.logger.log(`Raw Body Size: ${rawBody ? rawBody.length : 0} bytes`);
-
-    if (!rawBody) {
-      this.logger.error(
-        '❌ No raw body - webhook signature verification will fail',
-      );
-      throw new BadRequestException(
-        'Raw body required for webhook verification',
-      );
-    }
-
-    // Verify signature
-    const webhookSecret = this.githubAppService.getWebhookSecret();
-    this.logger.log(
-      `Webhook Secret Configured: ${webhookSecret ? 'YES' : 'NO'}`,
+    return this.callbacks.handleGitHubWebhook(
+      req.rawBody,
+      signature,
+      event,
+      deliveryId,
     );
-
-    if (signature && webhookSecret) {
-      const isValid = this.githubAppService.verifyWebhookSignature(
-        rawBody,
-        signature,
-      );
-      this.logger.log(
-        `Signature Verification: ${isValid ? '✅ VALID' : '❌ INVALID'}`,
-      );
-      if (!isValid) {
-        throw new BadRequestException('Invalid webhook signature');
-      }
-    } else {
-      this.logger.warn(
-        '⚠️ Skipping signature verification (secret or signature missing)',
-      );
-    }
-
-    this.logger.log(`Processing event: ${event}`);
-
-    switch (event) {
-      case 'installation': {
-        this.logger.log('📦 Processing INSTALLATION event');
-
-        // Type the full payload from GitHub
-        const installationPayload = payload as unknown as {
-          action:
-            | 'created'
-            | 'deleted'
-            | 'suspend'
-            | 'unsuspend'
-            | 'new_permissions_accepted';
-          installation: {
-            id: number;
-            account: {
-              login: string;
-              id: number;
-              type: 'User' | 'Organization';
-            };
-            repository_selection: 'all' | 'selected';
-            permissions: Record<string, string>;
-            events: string[];
-          };
-          repositories?: Array<{
-            id: number;
-            name: string;
-            full_name: string;
-            private: boolean;
-          }>;
-          sender: {
-            login: string;
-            id: number;
-          };
-        };
-
-        const { action, installation, repositories } = installationPayload;
-
-        this.logger.log(`Action: ${action}`);
-        this.logger.log(`Installation ID: ${installation.id}`);
-        this.logger.log(`Account: ${installation.account.login}`);
-        this.logger.log(`Account Type: ${installation.account.type}`);
-        this.logger.log(`Repositories: ${repositories?.length || 0}`);
-
-        // Handle different installation actions
-        try {
-          switch (action) {
-            case 'created': {
-              // Find or create integration for this installation
-              // Note: We need to find the org that initiated this installation
-              // For now, we'll create/update based on accountLogin
-              this.logger.log(
-                '🔧 Creating/updating integration from webhook...',
-              );
-
-              // Find existing integration by installation ID
-              let existingIntegration =
-                await this.integrationService.findByInstallationId(
-                  installation.id.toString(),
-                );
-
-              if (!existingIntegration) {
-                // Try to find by account login (for org matching)
-                const integrations =
-                  await this.integrationService.findByAccountLogin(
-                    installation.account.login,
-                  );
-                existingIntegration = integrations[0] || null;
-              }
-
-              if (existingIntegration) {
-                // Update existing integration
-                this.logger.log(
-                  `Updating existing integration ${existingIntegration.id}`,
-                );
-                await this.githubAppService.handleInstallationEvent(
-                  installationPayload,
-                  existingIntegration.organizationId,
-                );
-              } else {
-                // New installation - log warning (callback should handle this)
-                this.logger.warn(
-                  `New installation ${installation.id} for ${installation.account.login} - ` +
-                    `awaiting callback with organization context`,
-                );
-              }
-              break;
-            }
-
-            case 'deleted': {
-              this.logger.log('🗑️ Deactivating integration...');
-              const integration =
-                await this.integrationService.findByInstallationId(
-                  installation.id.toString(),
-                );
-              if (integration) {
-                await this.githubAppService.handleInstallationEvent(
-                  installationPayload,
-                  integration.organizationId,
-                );
-                this.logger.log(`Deactivated integration ${integration.id}`);
-              } else {
-                this.logger.warn(
-                  `No integration found for installation ${installation.id}`,
-                );
-              }
-              break;
-            }
-
-            case 'suspend': {
-              this.logger.log('⏸️ Suspending integration...');
-              const integration =
-                await this.integrationService.findByInstallationId(
-                  installation.id.toString(),
-                );
-              if (integration) {
-                await this.githubAppService.handleInstallationEvent(
-                  installationPayload,
-                  integration.organizationId,
-                );
-                this.logger.log(`Suspended integration ${integration.id}`);
-              }
-              break;
-            }
-
-            case 'unsuspend': {
-              this.logger.log('▶️ Unsuspending integration...');
-              const integration =
-                await this.integrationService.findByInstallationId(
-                  installation.id.toString(),
-                );
-              if (integration) {
-                await this.githubAppService.handleInstallationEvent(
-                  installationPayload,
-                  integration.organizationId,
-                );
-                this.logger.log(`Unsuspended integration ${integration.id}`);
-              }
-              break;
-            }
-
-            default:
-              this.logger.log(`Unhandled installation action: ${action}`);
-          }
-        } catch (error) {
-          this.logger.error(`Failed to process installation event: ${error}`);
-          // Don't throw - webhook should still return 200
-        }
-        break;
-      }
-
-      case 'installation_repositories': {
-        this.logger.log('📁 Processing INSTALLATION_REPOSITORIES event');
-        await this.githubAppService.handleInstallationRepositoriesEvent(
-          payload as unknown as Parameters<
-            typeof this.githubAppService.handleInstallationRepositoriesEvent
-          >[0],
-        );
-        break;
-      }
-
-      case 'push':
-      case 'pull_request':
-      case 'issues': {
-        this.logger.log(
-          `🔀 Forwarding ${event.toUpperCase()} event to legacy handler`,
-        );
-        await this.githubIntegrationService.handleWebhook(
-          payload as unknown as GitHubWebhookPayload,
-        );
-        break;
-      }
-
-      default:
-        this.logger.log(`📋 Received unhandled event type: ${event}`);
-    }
-
-    this.logger.log('✅ Webhook processed successfully');
-    this.logger.log('='.repeat(60));
-
-    return { received: true, event };
   }
 
   /**
@@ -1189,179 +873,73 @@ export class IntegrationController {
    */
   @Get('github-app/setup')
   @UseGuards(JwtAuthGuard)
-  getGitHubAppInstallUrl(@Request() req: AuthenticatedRequest) {
-    try {
-      this.logger.log('GitHub App setup requested');
-      this.logger.debug(
-        `User: ${req.user?.id}, Org: ${req.user?.organizationId}`,
-      );
-
-      const organizationId = getRequiredOrganizationId(req);
-      this.logger.debug(`Organization ID: ${organizationId}`);
-
-      const isConfigured = this.githubAppService.isConfigured();
-      this.logger.debug(`GitHub App configured: ${isConfigured}`);
-
-      if (!isConfigured) {
-        this.logger.warn(
-          'GitHub App is not configured - missing GITHUB_APP_ID or GITHUB_APP_PRIVATE_KEY',
-        );
-        throw new BadRequestException(
-          'GitHub App is not configured. Set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY in .env',
-        );
-      }
-
-      // Generate state with user context
-      const state = Buffer.from(
-        JSON.stringify({
-          userId: req.user.id,
-          organizationId,
-          timestamp: Date.now(),
-        }),
-      ).toString('base64');
-
-      this.logger.debug('Generated state for OAuth');
-
-      const installUrl = this.githubAppService.getInstallationUrl(state);
-      const appId = this.githubAppService.getAppId();
-
-      this.logger.log(`Generated install URL for app ${appId}`);
-
-      return {
-        installUrl,
-        appId,
-        configured: true,
-      };
-    } catch (error) {
-      this.logger.error('GitHub App setup failed:', error);
-      throw error;
-    }
+  async getGitHubAppInstallUrl(
+    @Req() req: CallbackRequest,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    if (Object.keys(req.query).length)
+      throw new BadRequestException('Unsupported installation parameter');
+    const issued = await this.callbacks.initiateInstallation(
+      req.headers.authorization?.replace(/^Bearer\s+/i, '') || '',
+    );
+    res.cookie(CALLBACK_COOKIE, issued.browserProof, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: CALLBACK_COOKIE_PATH,
+      secure: this.configService.get<string>('NODE_ENV') === 'production',
+      maxAge: Math.max(0, issued.expiresAt - Date.now()),
+    });
+    return {
+      installUrl: issued.installUrl,
+      appId: issued.appId,
+      configured: true,
+    };
   }
 
   /**
    * Callback after GitHub App installation.
-   * Creates the integration record.
-   *
-   * IMPORTANT: GitHub redirects here AFTER the user installs the app.
-   * The `state` param contains encoded user/org context.
-   * @Public() - No auth required, callback comes from GitHub redirect
+   * Advances one-use initiation state, then proves the user's installation access.
    */
   @Public()
   @Get('github-app/callback')
   async handleGitHubAppCallback(
-    @Query('installation_id') installationId: string,
-    @Query('setup_action') setupAction: string,
-    @Query('state') state: string,
+    @Query('installation_id') installationId: unknown,
+    @Query('setup_action') setupAction: unknown,
+    @Query('state') state: unknown,
+    @Query('code') code: unknown,
+    @Req() req: CallbackRequest,
     @Res() res: Response,
   ) {
-    const frontendUrl =
-      this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3001';
-
-    this.logger.log('=== GitHub App Callback Hit ===');
-    this.logger.log(`Installation ID: ${installationId}`);
-    this.logger.log(`Setup Action: ${setupAction}`);
-    this.logger.log(
-      `State: ${state ? state.substring(0, 50) + '...' : 'MISSING'}`,
-    );
-
-    // Validate installation ID
-    if (!installationId) {
-      this.logger.error('Missing installation_id in callback');
-      return res.redirect(
-        `${frontendUrl}/projects?error=missing_installation_id`,
-      );
-    }
-
-    // Handle missing state (can happen if cookies cleared or different browser)
-    if (!state) {
-      this.logger.warn('Missing state parameter - cannot identify user/org');
-      this.logger.warn(
-        'Integration will be created when webhook fires instead',
-      );
-      return res.redirect(
-        `${frontendUrl}/projects?github_connected=true&installation=${installationId}`,
-      );
-    }
-
+    if (
+      Object.keys(req.query).some(
+        (key) =>
+          !['installation_id', 'setup_action', 'state', 'code'].includes(key),
+      )
+    )
+      throw new BadRequestException('Unsupported installation parameter');
+    const abort = new AbortController();
+    res.once('close', () => {
+      if (!res.writableFinished) abort.abort();
+    });
+    let result: { redirect: string; continued: boolean };
     try {
-      // Decode state to get user context
-      this.logger.debug('Decoding state parameter...');
-      let stateData: { userId: string; organizationId: string };
-
-      try {
-        stateData = JSON.parse(
-          Buffer.from(state, 'base64').toString('utf-8'),
-        ) as { userId: string; organizationId: string };
-      } catch (parseError) {
-        this.logger.error('Failed to parse state:', parseError);
-        return res.redirect(`${frontendUrl}/projects?error=invalid_state`);
-      }
-
-      this.logger.log(`User ID: ${stateData.userId}`);
-      this.logger.log(`Organization ID: ${stateData.organizationId}`);
-
-      // Get installation details from GitHub
-      this.logger.debug('Fetching repos from GitHub...');
-      let repos: Array<{ full_name: string; name: string; private: boolean }> =
-        [];
-
-      try {
-        repos =
-          await this.githubAppService.listInstallationRepositories(
-            installationId,
-          );
-        this.logger.log(`Found ${repos.length} repositories`);
-      } catch (repoError) {
-        this.logger.error(
-          'Failed to fetch repos (will continue with empty list):',
-          repoError,
-        );
-        // Continue anyway - we can sync repos later
-      }
-
-      // Create or update integration
-      this.logger.debug('Creating integration record...');
-      const integration = await this.githubAppService.handleInstallationEvent(
-        {
-          action: 'created',
-          installation: {
-            id: parseInt(installationId),
-            account: {
-              login: 'pending', // Will be updated by webhook
-              id: 0,
-              type: 'Organization',
-            },
-            repository_selection: 'selected',
-            permissions: {},
-            events: [],
-          },
-          repositories: repos.map((r, i) => ({
-            id: i,
-            name: r.name,
-            full_name: r.full_name,
-            private: r.private,
-          })),
-          sender: { login: 'callback', id: 0 },
-        },
-        stateData.organizationId,
-      );
-
-      this.logger.log('=== GitHub App Integration Created ===');
-      this.logger.log(`Integration ID: ${integration?.id}`);
-      this.logger.log(`Installation ID: ${installationId}`);
-      this.logger.log(`Organization ID: ${stateData.organizationId}`);
-
-      // Redirect to frontend with success (ACTUAL HTTP redirect)
-      return res.redirect(
-        `${frontendUrl}/projects?github_connected=true&installation=${installationId}`,
+      result = await this.callbacks.completeInstallation(
+        state,
+        req.cookies?.[CALLBACK_COOKIE],
+        installationId,
+        code,
+        setupAction,
+        abort.signal,
+        req.headers.authorization?.replace(/^Bearer\s+/i, ''),
       );
     } catch (error) {
-      this.logger.error('=== GitHub App Callback Error ===');
-      this.logger.error('Error:', error);
-      return res.redirect(
-        `${frontendUrl}/projects?error=github_installation_failed`,
-      );
+      if (!res.headersSent && !res.destroyed)
+        res.clearCookie(CALLBACK_COOKIE, { path: CALLBACK_COOKIE_PATH });
+      throw error;
     }
+    if (!result.continued)
+      res.clearCookie(CALLBACK_COOKIE, { path: CALLBACK_COOKIE_PATH });
+    return res.redirect(result.redirect);
   }
 
   /**
@@ -1397,40 +975,13 @@ export class IntegrationController {
     };
   }
   @Post('jira/webhook')
-  async handleJiraWebhook(
-    @Body() payload: JiraWebhookPayload,
-    @Query('secret') webhookSecret: string,
+  handleJiraWebhook(
+    @Body() _payload: JiraWebhookPayload,
+    @Query('secret') _webhookSecret: string,
   ) {
-    // Find all Jira integrations and verify which one matches the secret
-    const jiraIntegrations =
-      await this.integrationService.findIntegrationsByTypeForWebhook(
-        IntegrationType.JIRA,
-      );
-
-    let matchingIntegration: (typeof jiraIntegrations)[number] | null = null;
-    for (const integration of jiraIntegrations) {
-      if (!integration.authConfig?.webhookSecret) continue;
-
-      const isValid = this.webhookVerificationService.verifyJiraWebhook(
-        webhookSecret,
-        integration.authConfig.webhookSecret,
-      );
-
-      if (isValid) {
-        matchingIntegration = integration;
-        break;
-      }
-    }
-
-    if (!matchingIntegration) {
-      throw new BadRequestException(
-        'No Jira integration found with matching webhook secret',
-      );
-    }
-
-    // Process webhook
-    await this.jiraIntegrationService.handleWebhook(payload);
-    return { received: true };
+    throw new NotImplementedException(
+      'PROVIDER_CALLBACK_UNAVAILABLE: Approved event authority and acceptance are required',
+    );
   }
 
   @Post('jira/sync-projects')
@@ -1607,49 +1158,14 @@ export class IntegrationController {
 
   // Trello-specific endpoints
   @Post('trello/webhook')
-  async handleTrelloWebhook(
-    @Body() payload: TrelloWebhookPayload,
-    @Headers('x-trello-webhook') signature: string,
-    @Req() req: RawBodyRequest<Request>,
+  handleTrelloWebhook(
+    @Body() _payload: TrelloWebhookPayload,
+    @Headers('x-trello-webhook') _signature: string,
+    @Req() _req: RawBodyRequest<Request>,
   ) {
-    // Get raw body for signature verification
-    const rawBody = req.rawBody
-      ? req.rawBody.toString('utf8')
-      : JSON.stringify(payload);
-
-    // Find all Trello integrations and verify which one matches the signature
-    const trelloIntegrations =
-      await this.integrationService.findIntegrationsByTypeForWebhook(
-        IntegrationType.TRELLO,
-      );
-
-    let matchingIntegration: (typeof trelloIntegrations)[number] | null = null;
-    for (const integration of trelloIntegrations) {
-      if (!integration.authConfig?.webhookSecret) continue;
-
-      const callbackUrl = integration.config.webhookUrl || '';
-      const isValid = this.webhookVerificationService.verifyTrelloSignature(
-        rawBody,
-        callbackUrl,
-        signature,
-        integration.authConfig.webhookSecret,
-      );
-
-      if (isValid) {
-        matchingIntegration = integration;
-        break;
-      }
-    }
-
-    if (!matchingIntegration) {
-      throw new BadRequestException(
-        'No Trello integration found with matching webhook secret',
-      );
-    }
-
-    // Process webhook
-    await this.trelloIntegrationService.handleWebhook(payload);
-    return { received: true };
+    throw new NotImplementedException(
+      'PROVIDER_CALLBACK_UNAVAILABLE: Approved event authority and acceptance are required',
+    );
   }
 
   @Post('trello/sync-boards')

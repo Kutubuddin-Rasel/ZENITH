@@ -1,281 +1,124 @@
 import {
   Controller,
   Get,
-  Query,
   Param,
+  Query,
+  Req,
   Res,
   UseGuards,
-  Request,
-  Session,
   BadRequestException,
-  UnauthorizedException,
-  Logger,
 } from '@nestjs/common';
-import { Response } from 'express';
 import { ConfigService } from '@nestjs/config';
-import { OAuthService } from '../services/oauth.service';
-import { IntegrationService } from '../services/integration.service';
+import { Response } from 'express';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { IntegrationType } from '../entities/integration.entity';
-import { generateHexToken } from '../../common/utils/token.util';
+import { Public } from '../../auth/decorators/public.decorator';
+import { OAuthService } from '../services/oauth.service';
+import { InboundCallbackService } from '../services/inbound-callback.service';
+import {
+  CALLBACK_COOKIE,
+  CALLBACK_COOKIE_PATH,
+} from '../services/callback-state.service';
 
-interface AuthenticatedRequest {
-  user: {
-    id: string;
-    organizationId?: string;
-    email: string;
-  };
+interface CallbackRequest {
+  headers: { authorization?: string };
+  cookies?: Record<string, unknown>;
+  query: Record<string, unknown>;
 }
 
-interface SessionData {
-  oauthState?: string;
-  oauthType?: IntegrationType;
-  userId?: string;
-  organizationId?: string;
-}
-
-/**
- * Controller handling OAuth 2.0 authorization flows for third-party integrations.
- *
- * Flow:
- * 1. User clicks "Connect" in frontend
- * 2. Frontend redirects to /authorize
- * 3. User is redirected to third-party (GitHub, Slack, etc.)
- * 4. User grants permissions
- * 5. Third-party redirects to /callback with code
- * 6. We exchange code for tokens, encrypt, and store
- * 7. Redirect user back to frontend with success
- */
 @Controller('api/integrations/oauth')
 export class OAuthController {
-  private readonly logger = new Logger(OAuthController.name);
-
   constructor(
-    private oauthService: OAuthService,
-    private integrationService: IntegrationService,
-    private configService: ConfigService,
+    private readonly oauth: OAuthService,
+    private readonly callbacks: InboundCallbackService,
+    private readonly config: ConfigService,
   ) {}
 
-  /**
-   * Initiates OAuth flow by redirecting to third-party authorization page.
-   *
-   * @param type - Integration type (github, slack, etc.)
-   * @param req - Authenticated request
-   * @param session - Express session for CSRF protection
-   * @param res - Response to redirect
-   */
+  private token(req: CallbackRequest): string | undefined {
+    return req.headers.authorization?.replace(/^Bearer\s+/i, '');
+  }
+
+  private query(req: CallbackRequest, allowed: string[]): void {
+    if (Object.keys(req.query).some((key) => !allowed.includes(key)))
+      throw new BadRequestException('Unsupported callback parameter');
+  }
+
   @Get(':type/authorize')
   @UseGuards(JwtAuthGuard)
-  initiateOAuth(
-    @Param('type') typeParam: string,
-    @Request() req: AuthenticatedRequest,
-    @Session() session: SessionData,
+  async initiateOAuth(
+    @Param('type') type: string,
+    @Req() req: CallbackRequest,
     @Res() res: Response,
   ) {
-    // Convert string to IntegrationType enum (enum values are lowercase)
-    const type = typeParam.toLowerCase() as IntegrationType;
-
-    if (!Object.values(IntegrationType).includes(type)) {
-      throw new BadRequestException(`Invalid integration type: ${typeParam}`);
-    }
-
-    this.logger.log(
-      `Initiating OAuth for ${type} (user: ${req.user.id}, org: ${req.user.organizationId})`,
+    this.query(req, []);
+    const issued = await this.callbacks.initiateOAuth(
+      this.oauth.resolveType(type),
+      this.token(req) || '',
     );
-
-    // Generate random state for CSRF protection (stored in session)
-    const state = generateHexToken(64); // 64 hex chars for CSRF state
-
-    // Store state and user info in session (10 minute TTL)
-    session.oauthState = state;
-    session.oauthType = type;
-    session.userId = req.user.id;
-
-    if (!req.user.organizationId) {
-      throw new BadRequestException(
-        'Organization context required for OAuth. Please re-authenticate.',
-      );
-    }
-    session.organizationId = req.user.organizationId;
-
-    // Build authorization URL
-    const authorizeUrl = this.oauthService.buildAuthorizeUrl(type, state);
-
-    this.logger.log(`Redirecting to OAuth provider: ${type}`);
-
-    // Redirect user to third-party authorization page
-    res.redirect(authorizeUrl);
+    res.cookie(CALLBACK_COOKIE, issued.browserProof, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: this.config.get<string>('NODE_ENV') === 'production',
+      path: CALLBACK_COOKIE_PATH,
+      maxAge: Math.max(0, issued.expiresAt - Date.now()),
+    });
+    return res.redirect(issued.authorizeUrl);
   }
 
-  /**
-   * Handles OAuth callback after user grants permissions.
-   * Exchanges authorization code for tokens and creates integration.
-   *
-   * @param type - Integration type
-   * @param code - Authorization code from OAuth provider
-   * @param state - CSRF protection token
-   * @param session - Express session
-   * @param res - Response to redirect
-   */
+  @Public()
   @Get(':type/callback')
   async handleOAuthCallback(
-    @Param('type') typeParam: string,
-    @Query('code') code: string,
-    @Query('state') state: string,
-    @Session() session: SessionData,
+    @Param('type') type: string,
+    @Query('code') code: unknown,
+    @Query('state') state: unknown,
+    @Req() req: CallbackRequest,
     @Res() res: Response,
-    @Query('error') error?: string,
-    @Query('error_description') errorDescription?: string,
+    @Query('error') error?: unknown,
   ) {
-    const frontendUrl =
-      this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3001';
-
-    // Check for OAuth errors (user denied access, etc.)
-    if (error) {
-      this.logger.error(
-        `OAuth error: ${error} - ${errorDescription || 'No description'}`,
-      );
-      return res.redirect(
-        `${frontendUrl}/integrations?error=${encodeURIComponent(error)}&message=${encodeURIComponent(errorDescription || 'OAuth failed')}`,
-      );
-    }
-
-    // Validate required parameters
-    if (!code || !state) {
-      throw new BadRequestException('Missing code or state parameter');
-    }
-
-    // Convert string to IntegrationType enum (enum values are lowercase)
-    const type = typeParam.toLowerCase() as IntegrationType;
-
-    if (!Object.values(IntegrationType).includes(type)) {
-      throw new BadRequestException(`Invalid integration type: ${typeParam}`);
-    }
-
-    // Verify state to prevent CSRF attacks
-    if (!session.oauthState || session.oauthState !== state) {
-      this.logger.error(
-        `OAuth state mismatch. Expected: ${session.oauthState}, Received: ${state}`,
-      );
-      throw new UnauthorizedException(
-        'Invalid OAuth state. Possible CSRF attack. Please try again.',
-      );
-    }
-
-    // Verify integration type matches session
-    if (session.oauthType !== type) {
-      throw new UnauthorizedException('OAuth type mismatch');
-    }
-
-    // Get user info from session
-    const userId = session.userId;
-    const organizationId = session.organizationId;
-
-    if (!organizationId) {
-      throw new UnauthorizedException(
-        'Organization session expired. Please try again.',
-      );
-    }
-
-    if (!userId) {
-      throw new UnauthorizedException(
-        'User session expired. Please try again.',
-      );
-    }
-
-    this.logger.log(
-      `Processing OAuth callback for ${type} (user: ${userId}, org: ${organizationId})`,
-    );
-
+    this.query(req, ['code', 'state', 'error', 'error_description']);
+    if (error !== undefined && typeof error !== 'string')
+      throw new BadRequestException('Invalid callback error');
+    const abort = new AbortController();
+    res.once('close', () => {
+      if (!res.writableFinished) abort.abort();
+    });
+    let redirect: string;
     try {
-      // Exchange authorization code for tokens
-      const tokens = await this.oauthService.exchangeCodeForTokens(type, code);
-
-      // Calculate token expiration
-      const expiresAt = tokens.expires_in
-        ? new Date(Date.now() + tokens.expires_in * 1000)
-        : new Date(Date.now() + 3600 * 1000); // Default 1 hour
-
-      // Create integration with encrypted tokens
-      const integration = await this.integrationService.createIntegration({
-        name: `${type.charAt(0)}${type.slice(1).toLowerCase()} Integration`,
-        type,
-        config: {
-          syncSettings: {
-            enabled: true,
-            frequency: 'daily',
-            batchSize: 100,
-          },
-          notifications: {
-            enabled: true,
-            channels: [],
-            events: [],
-          },
-        },
-        authConfig: {
-          type: 'oauth',
-          accessToken: tokens.access_token, // Will be encrypted by service
-          refreshToken: tokens.refresh_token,
-          expiresAt,
-          scopes: tokens.scope?.split(' ') || [],
-        },
-        organizationId,
-      });
-
-      // Clear session data
-      delete session.oauthState;
-      delete session.oauthType;
-      delete session.userId;
-      delete session.organizationId;
-
-      this.logger.log(
-        `Successfully created integration ${integration.id} for ${type}`,
+      redirect = await this.callbacks.completeOAuth(
+        this.oauth.resolveType(type),
+        state,
+        req.cookies?.[CALLBACK_COOKIE],
+        code,
+        error,
+        abort.signal,
+        this.token(req),
       );
-
-      // Redirect back to frontend with success
-      res.redirect(
-        `${frontendUrl}/integrations?success=true&id=${integration.id}&type=${type}`,
-      );
-    } catch (error) {
-      this.logger.error('OAuth callback error:', error);
-
-      const errorMessage =
-        error instanceof Error ? error.message : 'Unknown error';
-
-      res.redirect(
-        `${frontendUrl}/integrations?error=oauth_failed&message=${encodeURIComponent(errorMessage)}`,
-      );
+    } finally {
+      if (!res.headersSent && !res.destroyed)
+        res.clearCookie(CALLBACK_COOKIE, { path: CALLBACK_COOKIE_PATH });
     }
+    return res.redirect(redirect);
   }
 
-  /**
-   * Manually tests OAuth configuration for an integration type.
-   * Useful for debugging OAuth setup.
-   *
-   * @param type - Integration type to test
-   */
   @Get(':type/test-config')
   @UseGuards(JwtAuthGuard)
-  testOAuthConfig(@Param('type') typeParam: string) {
-    const type = typeParam.toUpperCase() as IntegrationType;
-
+  testOAuthConfig(@Param('type') value: string) {
+    const type = this.oauth.resolveType(value);
     try {
-      const config = this.oauthService.getOAuthConfig(type);
-
+      const config = this.oauth.getOAuthConfig(type);
       return {
         type,
-        configured: true,
+        configured: !!(config.clientId && config.clientSecret),
         hasClientId: !!config.clientId,
         hasClientSecret: !!config.clientSecret,
         redirectUri: config.redirectUri,
         authorizeUrl: config.authorizeUrl,
         scopes: config.scopes,
       };
-    } catch (error) {
+    } catch {
       return {
         type,
         configured: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: 'OAuth configuration unavailable',
       };
     }
   }

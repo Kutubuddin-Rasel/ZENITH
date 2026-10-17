@@ -108,6 +108,7 @@ export function configureApplication(app: NestExpressApplication): void {
     '/api/integrations/github-app/webhook',
     bodyParser.json({
       limit: '1mb', // Webhook payloads should be small
+      inflate: false,
       verify: (
         req: Request & { rawBody?: Buffer },
         _res: Response,
@@ -122,6 +123,7 @@ export function configureApplication(app: NestExpressApplication): void {
     '/api/integrations/github/webhook',
     bodyParser.json({
       limit: '1mb', // Webhook payloads should be small
+      inflate: false,
       verify: (
         req: Request & { rawBody?: Buffer },
         _res: Response,
@@ -136,6 +138,7 @@ export function configureApplication(app: NestExpressApplication): void {
     '/api/integrations/slack/webhook',
     bodyParser.json({
       limit: '1mb', // Webhook payloads should be small
+      inflate: false,
       verify: (
         req: Request & { rawBody?: Buffer },
         _res: Response,
@@ -147,13 +150,8 @@ export function configureApplication(app: NestExpressApplication): void {
   );
 
   app.use(
-    '/billing/webhook',
-    bodyParser.raw({ type: 'application/json', limit: '1mb' }),
-  );
-
-  app.use(
-    '/organizations/webhook/stripe',
-    bodyParser.raw({ type: 'application/json', limit: '1mb' }),
+    '/billing/webhook/stripe',
+    bodyParser.raw({ type: 'application/json', limit: '1mb', inflate: false }),
   );
 
   // ==========================================================================

@@ -3,16 +3,15 @@ import {
   Post,
   Get,
   Body,
-  Headers,
   Req,
   Query,
   UseGuards,
   ForbiddenException,
+  NotImplementedException,
 } from '@nestjs/common';
 import { BillingService } from './billing.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { JwtRequestUser } from '../auth/types/jwt-request-user.interface';
-import { Request } from 'express';
 import { RequireCsrf } from '../security/csrf';
 
 @Controller('billing')
@@ -62,16 +61,10 @@ export class BillingController {
   }
 
   @Post('webhook')
-  async handleWebhook(
-    @Headers('stripe-signature') signature: string,
-    @Req() req: Request,
-  ) {
-    // Use raw body for verification
-    const rawBody = (req as unknown as { rawBody: Buffer }).rawBody || req.body;
-    // Note: NestJS raw body handling requires setup in main.ts
-
-    // For this implementation, we assume we receive Buffer if properly configured
-    return this.billingService.handleWebhook(signature, rawBody);
+  handleWebhook(): never {
+    throw new NotImplementedException(
+      'BILLING_CALLBACK_UNAVAILABLE: Use the authenticated canonical ingress; durable acceptance requires D-17/F4',
+    );
   }
 
   /**
