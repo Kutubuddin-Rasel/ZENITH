@@ -343,6 +343,56 @@ Fine-grained business authorization belongs close to the use case.
 
 A controller must not interpret “authenticated” as “allowed.”
 
+### P0-D2 local secret/failure contract (2026-10-19)
+
+Current D2 keeps feature-owned public metadata views beside private scoped models.
+Integration CRUD explicitly maps allowlisted nested configuration and omits
+`authConfig`, deprecated ciphertext columns, private URLs, opaque provider objects
+and relations. Historical health/log errors become fixed diagnostics. Updates merge
+supplied fields so an ordinary public-view UI save preserves hidden credentials and
+operational configuration. Refresh credentials and metadata-only health writes are
+separate; D1 installation updates remain metadata-only.
+
+Model allowlists protect JSON/class-transformer serialization in addition to owning
+transport mapping. An enumerable symbol retains the owning public view across
+entity spreads into the registered global response interceptor, including arrays
+and nested pagination. Internal credential properties/persisted columns remain
+available to authorized consumers. Arbitrary manually assembled plain objects
+outside that pipeline still require explicit owning projection; this is not a
+universal business-text classifier. Deliberate auth/enrollment/one-time issuance
+contracts retain their existing scope.
+
+Common credentials preserve their unversioned base64 AES-256-GCM IV/tag/ciphertext
+format; the separate master module preserves hex/AAD, current/retired and supported
+unversioned reads. Complete keys/versions/retired configuration validate strictly;
+unknown versions or failed decrypts reject without plaintext/ciphertext substitution.
+Missing non-production master material makes dependent operations unavailable;
+production refuses startup. Common credential key configuration remains required.
+No ephemeral key, dependency or physical migration is introduced. Unsupported
+plaintext legacy provider material fails pending authorized replacement. SAML
+login/provisioning/configuration/metadata remains unavailable and private storage
+untouched under D-02; private model fields do not serialize publicly.
+
+HTTP/Pino/CLS, audit, provider retry, CSRF, database and integration diagnostic
+boundaries use fixed messages/codes and bounded metadata. Safe statuses and approved
+unavailable codes survive; raw provider/SQL exceptions, bodies, causes and credential
+URLs do not. Exported traces project names/status/events/links/resource/attributes;
+metrics use registered route templates. Permitted account-email queue links are
+encrypted; the authorized consumer decrypts a local copy and throws a fixed error
+before BullMQ persists failures. Retry behavior and contained SYSTEM/private
+processing stay unchanged.
+
+Synthetic old/new ciphertext dump/restore and ordinary non-owner reads preserve
+exact accepted E1/C2 catalogs. The only ORM ownership prerequisite is WebhookLog's
+existing webhook parent edge; no RLS/schema/grant change is made. The inherited
+public invitation lookup still lacks a C2 pre-tenant admission capability; an
+unrelated 404 is not release/denial evidence. Production key/data/topology operations,
+D-02/D-24, D-17/F4, D-14, D-19 operations, SYSTEM/global jobs, broader Session-ID
+compatibility, remote CI and later milestones remain unqualified.
+[Design](plans/2026-10-18-d2-secret-protection.md) and
+[A–Z acceptance](plans/2026-10-18-d2-acceptance.md) distinguish current bounded
+implementation from remaining target state; no VERIFIED claim is made.
+
 ### P0-D1 local inbound authenticity contract (2026-10-18)
 
 Current D1 ingress uses the existing strict security-store contract with finite-TTL
@@ -381,14 +431,14 @@ verifier/containment. Existing uncalled financial handlers remain F4 debt.
 State-store uncertainty returns HTTP 503; invalid, expired or replayed state401;
 revoked creator401/403; provider rejection400; transport failure503. None become success.
 Failed exchange burns state and requires new initiation. Callback query/private
-error diagnostics are redacted through the shared helper/filter; broader credential
-and refresh handling remains D2. Tested concurrent ordering does not promise global
+error diagnostics are redacted through the shared helper/filter; credential
+and refresh handling follows the bounded D2 contract above. Tested concurrent ordering does not promise global
 atomicity, retroactive rollback of admitted effects or exactly-once remote delivery.
 One proof cookie supports the latest browser initiation; superseded flows retry.
 
 The modular monolith, accepted C2 RLS/E1 migrations, B2/B3 and C3/C4 boundaries remain.
 [Exact D1 acceptance and residual debt](plans/2026-10-14-d1-acceptance.md) records the
-synthetic local qualification; production/SYSTEM/Session-ID/D2/D17/D24/F4 remain open.
+synthetic local qualification; production/SYSTEM/Session-ID/D17/D24/F4 remain open.
 
 
 ### P0-C4 local release contract (2026-10-14)

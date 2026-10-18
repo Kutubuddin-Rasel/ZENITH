@@ -18,6 +18,78 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### P0-D2 implementation and acceptance (2026-10-19)
+
+**P0-D2 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.**
+
+Branch `p0-d2-secret-protection` starts at accepted D1 documentation/main HEAD
+`5546e358db307b8c8bf7a79257127b718ab131cd`. Main stays unchanged there. No push,
+main integration, deployment, real provider qualification or real key/data operation
+occurred. Dated prior entries remain historical.
+
+D2 omits public integration `authConfig` and maps nested metadata, health/log/alert,
+webhook, user and invitation views. Model JSON/class-transformer and registered
+nested/spread response defenses support those owning maps. Authorized internal
+credential reads remain usable; omitted private/operational fields survive ordinary
+UI saves. Supported fields encrypt on write, decrypt before provider use, and never
+fall back to stored bytes. Refresh health writes cannot restore stale credentials;
+D1 installation updates stay metadata-only. SAML remains unavailable with untouched
+private storage and no repository wiring.
+
+Both AES-GCM formats and supported current/retired/unversioned reads are preserved.
+Full key/version/retired validation rejects unsafe configuration. Missing master
+configuration outside production disables dependent crypto while unrelated login
+works; production refuses startup. There is no ephemeral master key. Fixed safe
+errors, request/audit/SQL/retry/CSRF diagnostics, exporter projections and route-template
+metrics exclude credential-bearing raw data. Permitted email queue links encrypt;
+consumer-local decryption and fixed failed-job diagnostics preserve retries.
+
+| Final author gate | Result |
+|---|---|
+| Q / boundary rules | lint/build/both typechecks/discovery exit 0; six inherited warnings |
+| UNIT |155 suites /1095 passed; all 1,024 inherited identities retained |
+| Composition |2 suites /7 passed; all 7 retained |
+| INT |12 suites /296 passed on ordinary non-owner PG17/Redis; all 288 retained |
+| Broader E2E |10 suites /188 passed; all 172 inherited retained, original D2 identity unchanged |
+| MIG |Synthetic accepted-old/new ciphertext dump/restore; retained current/retired/unversioned reads; wrong/missing/tamper/unknown rejected |
+| E1/C2 parity |84 tables /79 RLS /316 exact policies /330 grants /16 helpers /2 migrations unchanged in source and restore |
+
+All 1,491 inherited identities remain with no skips, setup/runtime failures in final
+gates or forceExit. Early failed attempts, external temporary-artifact loss and
+recovered hash-matched baseline inputs remain explicit in the evidence. The
+inherited public invitation lookup 404 is a pre-tenant C2 admission gap, not a D2
+security denial; current scoped readers are positively tested.
+
+The first independent executable was rejected for two credential log leaks,
+destructive hidden-config saves and loss of D1's stable error code. Its commit
+`64f34448e0b847eda217db5c3a1e3b119be2cc5f`, four failing HTTP regressions and
+rejection remain intact. Predeclared bounded corrections fix all four; the SAME
+fresh accountable context accepts the corrected executable after 26 fresh probe
+groups, an independent 155/1095 full UNIT run, actual missing-master/wrong-key
+application checks and exact source/catalog/identity verification. It inspects
+source-bound author INT/E2E/MIG/Q evidence, without claiming independent reruns
+of those full gates. Final same-context delivery review checks category 30 and
+documentation parity. Exact owned teardown closes all 105 recorded child PIDs,
+removes two containers/one network, refuses all four current/old fixture ports
+and preserves the three unrelated running/healthy containers and recovery evidence.
+
+Final executable `efcaae975702ea4f6774b84b8b1e075ef2705de4`; backend `cfa572bc88a7e4776332959aa87a53ca86df552a`;
+source `0b400fe24e89fa24ca5b831f7f967dc104107ac7`. Human author/committer attribution and exact gate inputs,
+115-path manifest, all 31 review categories, rejected candidate and cleanup/provenance
+receipts are linked from the [A–Z report](plans/2026-10-18-d2-acceptance.md) and
+[bounded design](plans/2026-10-18-d2-secret-protection.md). Documentation is committed
+separately and retains those exact executable trees. This is never VERIFIED.
+
+Residual debt: D-02 federation/trust/provisioning and existing SAML private storage;
+D-24 production topology, real keys/data, recovery/rotation and remote CI; D-17/F4
+delivery/billing; D-14 provider/AI approval; D-19 operating policy; unapproved
+SYSTEM/global processing; broader unified Session-ID compatibility; public invitation
+admission; D3 and later milestones. C2's shared-credential arbitrary-SQL tenant-setting
+limit remains. No new worker or external-effect authority was granted.
+
+Next action: owner review of the exact D2 branch/report; main integration, push,
+deployment and subsequent milestones require separate instruction.
+
 ### P0-D1 implementation (2026-10-18)
 
 **P0-D1 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.**
@@ -48,7 +120,7 @@ safe callback errors are enforced; no reserialized fallback or false connected s
 
 | Author gate | Final evidence |
 |---|---|
-| Q | lint/build/production and all-source types/discovery exit0; six inherited warnings |
+| Q | lint/build/production and all-source types/discovery exit 0; six inherited warnings |
 | UNIT | 145 suites/1024 passed; all 934 accepted C4 identities retained |
 | Composition | 2/7 passed; all 7 retained |
 | INT | 10/288 passed on real PG17/Redis; all 256 retained |

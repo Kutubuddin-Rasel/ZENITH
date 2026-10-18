@@ -312,9 +312,30 @@ External provider-specific implementation details must not leak into unrelated a
 ### BR-401 — Credential security
 
 Provider credentials/tokens must:
-- never be logged in plaintext;
+
+- never be logged in plaintext or released as stored ciphertext;
 - be encrypted/stored according to the repository security model;
-- not be exposed in API responses.
+- not be exposed in public integration responses, including nested configuration,
+  relations, health, sync logs and alerts;
+- remain available only to scoped, authorized internal consumers and deliberate
+  authentication/enrollment/one-time issuance contracts.
+
+Public integration CRUD omits `authConfig` entirely and uses explicit metadata
+allowlists. Omitted write-only credentials, private URLs and operational settings
+must survive unrelated metadata/public-view updates. Failed decryption must not
+substitute plaintext or stored ciphertext. Existing AES-GCM envelope formats and
+supported retained-key reads must remain compatible.
+
+Outside production, missing `ENCRYPTION_MASTER_KEY` makes dependent cryptographic
+operations unavailable while unrelated features remain available. Production
+refuses startup. No ephemeral master key may create unrecoverable ciphertext.
+Malformed keys/versions and ambiguous retired-key configuration must reject without
+echoing supplied values. Common `ENCRYPTION_KEY` remains a required startup setting.
+
+Current bounded P0-D2 implements these local contracts and synthetic compatibility
+recovery; [exact evidence and limits](plans/2026-10-18-d2-acceptance.md) distinguish
+SAML containment and untouched private storage from real-data/key qualification.
+D-02 federation/trust and D-24 production operations remain unresolved.
 
 ### BR-402 — Outbound reliability
 
@@ -349,8 +370,9 @@ Current local P0-D1 implements the existing ordinary integration OAuth flows and
 refreshes only an existing active own GitHub App mapping after user installation
 proof. New mapping provisioning, account-wide business webhook dispatch and
 financial effects remain contained pending approved authority/D-17/F4. These are
-explicit product limitations, not fulfilled billing/delivery guarantees. D2 still
-owns the unchanged credential-response failure. [D1 evidence and limitations](plans/2026-10-14-d1-acceptance.md).
+explicit product limitations, not fulfilled billing/delivery guarantees. D2
+protects credential representations and failure diagnostics without granting new
+callback effects. [D1 evidence and limitations](plans/2026-10-14-d1-acceptance.md).
 
 
 ---
@@ -477,6 +499,20 @@ API responses must not leak:
 - secrets;
 - provider credentials;
 - internal infrastructure topology.
+
+Credential failure diagnostics must use fixed reviewed messages/codes and bounded
+status, operation, timing and validated correlation metadata before release or
+persistence. Safe HTTP statuses, approved public codes and actionable validation
+fields remain; submitted secrets, raw exceptions/causes, provider bodies and SQL
+parameters do not. This applies to request/audit/database logs, integration health,
+trace export and retained job failure diagnostics as well as HTTP responses.
+Token-bearing callback/recovery/invitation paths and credential queries require
+safe URL representations; metrics use registered route templates.
+
+Permitted invitation/recovery queue storage protects links with existing encryption;
+only the authorized consumer decrypts a local copy, without rewriting plaintext
+into job data. Consumer failures must be normalized before queue persistence while
+preserving retry semantics. This grants no SYSTEM/private-delivery/billing authority.
 
 ---
 
