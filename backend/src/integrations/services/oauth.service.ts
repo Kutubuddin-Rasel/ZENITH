@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import {
   Injectable,
   BadRequestException,
@@ -428,9 +429,8 @@ export class OAuthService {
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
         this.logger.error(
-          `Token refresh failed for ${type}: ${response.status} - ${errorText}`,
+          `Token refresh failed for ${type}: ${response.status} - [provider details suppressed]`,
         );
         throw new BadRequestException(
           `Failed to refresh access token: ${response.status}`,
@@ -443,10 +443,11 @@ export class OAuthService {
 
       return tokens;
     } catch (error) {
-      this.logger.error(`Error refreshing access token (${type}):`, error);
-      throw new BadRequestException(
-        `OAuth token refresh failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      this.logger.error(
+        `Error refreshing access token (${type}):`,
+        safeDiagnostic(error),
       );
+      throw new BadRequestException('OAuth token refresh unavailable');
     }
   }
 

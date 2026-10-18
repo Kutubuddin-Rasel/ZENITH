@@ -87,10 +87,8 @@ export class ResendEmailTransport implements IEmailTransport {
     })) as ResendResponse;
 
     if (response.error) {
-      this.logger.error(
-        `Resend API error for ${to}: ${response.error.message}`,
-      );
-      throw new Error(`Resend API error: ${response.error.message}`);
+      this.logger.error('Email provider unavailable');
+      throw new Error('Email provider unavailable');
     }
 
     const messageId = response.data?.id ?? 'unknown';

@@ -94,7 +94,7 @@ describe('ResendEmailTransport', () => {
       });
 
       await expect(transport().deliver(message)).rejects.toThrow(
-        'Resend API error: rate limited',
+        'Email provider unavailable',
       );
     });
 

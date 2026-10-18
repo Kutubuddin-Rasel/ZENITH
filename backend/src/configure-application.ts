@@ -1,3 +1,5 @@
+import { ClsService } from 'nestjs-cls';
+import { validationFailure } from './common/logging/safe-diagnostic.util';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { Reflector } from '@nestjs/core';
 import { ValidationPipe, ClassSerializerInterceptor } from '@nestjs/common';
@@ -173,6 +175,8 @@ export function configureApplication(app: NestExpressApplication): void {
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      validationError: { target: false, value: false },
+      exceptionFactory: validationFailure,
     }),
   );
 
@@ -185,7 +189,7 @@ export function configureApplication(app: NestExpressApplication): void {
   );
 
   // Global exception filter
-  app.useGlobalFilters(new HttpExceptionFilter());
+  app.useGlobalFilters(new HttpExceptionFilter(app.get(ClsService)));
 
   // Uploads require a current resource reader; no anonymous public-asset policy is approved.
 }

@@ -143,6 +143,14 @@ export type EmailJobData =
   | SendReportJobData
   | SendGenericJobData;
 
+export type ProtectedEmailJobData =
+  | (Omit<SendInvitationJobData, 'inviteLink'> & {
+      encryptedInviteLink: string;
+    })
+  | (Omit<SendTokenLinkJobData, 'link'> & { encryptedLink: string })
+  | SendReportJobData
+  | SendGenericJobData;
+
 /** Narrows the union by job name — the composer registry's key→payload map. */
 export type EmailJobDataFor<TName extends EmailJobName> = Extract<
   EmailJobData,

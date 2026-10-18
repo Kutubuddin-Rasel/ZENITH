@@ -53,18 +53,19 @@ export class KeyDerivationService extends KeyProvider {
   }
 
   getKeyForVersion(version?: number): Buffer {
+    const master = this.config.getMasterKey();
     const current = this.config.getCurrentKeyVersion();
-    if (!version || version === 0 || version === current) {
-      return this.config.getMasterKey();
+    if (version === undefined || version === 0 || version === current) {
+      return master;
+    }
+    if (!Number.isSafeInteger(version) || version < 1) {
+      throw new Error('Invalid encryption key version');
     }
     const retired = this.config.getRetiredKey(version);
     if (retired) {
       return retired;
     }
-    this.logger.warn(
-      `Unknown key version ${version}, falling back to current key`,
-    );
-    return this.config.getMasterKey();
+    throw new Error('Unknown encryption key version');
   }
 
   getCurrentKeyVersion(): number {

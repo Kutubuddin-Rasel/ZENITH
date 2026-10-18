@@ -28,7 +28,7 @@ export class EncryptionService implements OnModuleInit {
     }
 
     // Validate key length (must be 64 hex characters = 32 bytes)
-    if (key.length !== 64) {
+    if (typeof key !== 'string' || !/^[0-9a-fA-F]{64}$/.test(key)) {
       throw new Error(
         'ENCRYPTION_KEY must be 64 hexadecimal characters (32 bytes). ' +
           'Generate one with: node -e "console.log(crypto.randomBytes(32).toString(\'hex\'))"',
@@ -99,6 +99,15 @@ export class EncryptionService implements OnModuleInit {
       }
 
       const [ivBase64, authTagBase64, ciphertext] = parts;
+      const canonical = (value: string) =>
+        /^[A-Za-z0-9+/]+={0,2}$/.test(value) &&
+        Buffer.from(value, 'base64').toString('base64') === value;
+      if (
+        !parts.every(canonical) ||
+        Buffer.from(ivBase64, 'base64').length !== this.ivLength ||
+        Buffer.from(authTagBase64, 'base64').length !== this.authTagLength
+      )
+        throw new Error('Invalid encrypted data format');
 
       // Decode from base64
       const iv = Buffer.from(ivBase64, 'base64');
@@ -117,11 +126,8 @@ export class EncryptionService implements OnModuleInit {
       plaintext += decipher.final('utf8');
 
       return plaintext;
-    } catch (error) {
-      throw new Error(
-        `Failed to decrypt data: ${error instanceof Error ? error.message : 'Unknown error'}. ` +
-          'This could indicate corrupted data or wrong encryption key.',
-      );
+    } catch {
+      throw new Error('Credential decryption failed');
     }
   }
 

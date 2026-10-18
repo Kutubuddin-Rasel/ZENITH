@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -75,6 +76,7 @@ export abstract class BaseIntegrationService {
    * Gets decrypted access token from integration.
    */
   protected getDecryptedAccessToken(integration: Integration): string {
+    if (integration.isActive === false) throw new Error('Integration disabled');
     const accessToken = integration.authConfig?.accessToken;
 
     if (!accessToken) {
@@ -83,12 +85,13 @@ export abstract class BaseIntegrationService {
       );
     }
 
-    try {
-      return this.encryptionService.decrypt(accessToken);
-    } catch {
-      // Token might not be encrypted (legacy data)
-      return accessToken;
-    }
+    return this.encryptionService.decrypt(accessToken);
+  }
+
+  protected getDecryptedApiKey(integration: Integration): string {
+    if (!integration.authConfig.apiKey)
+      throw new Error('Integration API credential unavailable');
+    return this.encryptionService.decrypt(integration.authConfig.apiKey);
   }
 
   /**
@@ -142,7 +145,10 @@ export abstract class BaseIntegrationService {
       // Update search index
       await this.updateSearchIndex(integrationId, type, externalId, mappedData);
     } catch (error) {
-      this.logger.error('Failed to store external data:', error);
+      this.logger.error(
+        'Failed to store external data:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -205,7 +211,10 @@ export abstract class BaseIntegrationService {
         await this.searchIndexRepo.save(searchIndex);
       }
     } catch (error) {
-      this.logger.error('Failed to update search index:', error);
+      this.logger.error(
+        'Failed to update search index:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }

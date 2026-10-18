@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -262,14 +263,17 @@ export class TrelloIntegrationService extends BaseIntegrationService {
             );
           }
         } catch (error) {
-          this.logger.error(`Error syncing Trello board ${boardId}:`, error);
+          this.logger.error(
+            `Error syncing Trello board ${boardId}:`,
+            safeDiagnostic(error),
+          );
         }
       }
 
       this.logger.log(`Synced ${syncedBoards.length} Trello boards`);
       return syncedBoards;
     } catch (error) {
-      this.logger.error('Failed to sync Trello boards:', error);
+      this.logger.error('Failed to sync Trello boards:', safeDiagnostic(error));
       throw error;
     }
   }
@@ -321,7 +325,7 @@ export class TrelloIntegrationService extends BaseIntegrationService {
       );
       return syncedCards;
     } catch (error) {
-      this.logger.error('Failed to sync Trello cards:', error);
+      this.logger.error('Failed to sync Trello cards:', safeDiagnostic(error));
       throw error;
     }
   }
@@ -372,7 +376,7 @@ export class TrelloIntegrationService extends BaseIntegrationService {
       );
       return syncedLists;
     } catch (error) {
-      this.logger.error('Failed to sync Trello lists:', error);
+      this.logger.error('Failed to sync Trello lists:', safeDiagnostic(error));
       throw error;
     }
   }
@@ -419,7 +423,7 @@ export class TrelloIntegrationService extends BaseIntegrationService {
 
       return createdCard;
     } catch (error) {
-      this.logger.error('Failed to create Trello card:', error);
+      this.logger.error('Failed to create Trello card:', safeDiagnostic(error));
       throw error;
     }
   }
@@ -459,7 +463,10 @@ export class TrelloIntegrationService extends BaseIntegrationService {
 
       this.logger.log(`Updated Trello card ${cardId} status`);
     } catch (error) {
-      this.logger.error('Failed to update Trello card status:', error);
+      this.logger.error(
+        'Failed to update Trello card status:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -515,7 +522,10 @@ export class TrelloIntegrationService extends BaseIntegrationService {
           );
       }
     } catch (error) {
-      this.logger.error('Failed to handle Trello webhook:', error);
+      this.logger.error(
+        'Failed to handle Trello webhook:',
+        safeDiagnostic(error),
+      );
     }
   }
 
@@ -524,8 +534,8 @@ export class TrelloIntegrationService extends BaseIntegrationService {
     apiToken: string;
   } {
     return {
-      apiKey: integration.authConfig.apiKey || '',
-      apiToken: integration.authConfig.accessToken || '',
+      apiKey: this.getDecryptedApiKey(integration),
+      apiToken: this.getDecryptedAccessToken(integration),
     };
   }
 

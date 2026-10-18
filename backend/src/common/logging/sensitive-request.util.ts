@@ -6,10 +6,25 @@ export function isInboundCallbackRequest(url: string): boolean {
 
 export function isSensitiveRequest(url: string): boolean {
   return (
-    /\/(?:ai|rag|search)(?:[/?]|$)/i.test(url) || isInboundCallbackRequest(url)
+    /\/(?:ai|rag|search|auth|integrations|api-keys|invites|verify-email)(?:[/?]|$)/i.test(
+      url,
+    ) || isInboundCallbackRequest(url)
   );
 }
 
 export function safeRequestUrl(url: string): string {
-  return isSensitiveRequest(url) ? url.split('?')[0] : url;
+  // Request diagnostics accept origin-form paths only, never provider/userinfo URLs.
+  if (!url.startsWith('/') || url.startsWith('//')) return '[REDACTED]';
+  const path = url
+    .split(/[?#]/)[0]
+    .replace(/(\/users\/verify-email\/)[^/]+/i, '$1[REDACTED]')
+    .replace(/(\/invites\/)[^/]+/i, '$1[REDACTED]');
+  if (isSensitiveRequest(url)) return path;
+  const query = new URLSearchParams(url.split('?')[1]?.split('#')[0]);
+  const safe = new URLSearchParams();
+  for (const field of ['page', 'limit', 'offset']) {
+    const value = query.get(field);
+    if (value && /^\d{1,6}$/.test(value)) safe.set(field, value);
+  }
+  return path + (safe.size ? `?${safe.toString()}` : '');
 }

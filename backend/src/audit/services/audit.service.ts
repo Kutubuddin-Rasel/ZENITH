@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { TenantQueryFilter } from '../../core/tenant';
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -167,7 +168,7 @@ export class AuditService {
         .add('security-alert', alertPayload, SECURITY_ALERT_JOB_OPTIONS)
         .catch((err: Error) => {
           this.logger.warn(
-            `Failed to enqueue security alert for audit=${savedLog.id}: ${err.message}`,
+            `Failed to enqueue security alert for audit=${savedLog.id}: ${safeDiagnostic(err).code}`,
           );
         });
     }

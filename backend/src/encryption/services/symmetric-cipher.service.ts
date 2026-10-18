@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { EncryptionConfig } from '../config/encryption-config';
@@ -44,9 +45,12 @@ export class SymmetricCipherService extends SymmetricCipher {
   ): EncryptionResult {
     const { algorithm, ivLength, aad } = this.config.spec;
     try {
-      const encryptionKey = key
-        ? Buffer.from(key, 'hex')
-        : this.config.getMasterKey();
+      if (key !== undefined && !/^[a-fA-F0-9]{64}$/.test(key))
+        throw new Error('Invalid encryption key');
+      const encryptionKey =
+        key !== undefined
+          ? Buffer.from(key, 'hex')
+          : this.config.getMasterKey();
       const iv = crypto.randomBytes(ivLength);
       const cipher = crypto.createCipheriv(algorithm, encryptionKey, iv);
       cipher.setAAD(aad);
@@ -66,7 +70,7 @@ export class SymmetricCipherService extends SymmetricCipher {
         keyVersion: this.config.getCurrentKeyVersion(),
       };
     } catch (error) {
-      this.logger.error('Encryption failed', error);
+      this.logger.error('Encryption failed', safeDiagnostic(error));
       this.audit.logEncryptionFailure('encrypt', context, error);
       throw new Error('Encryption failed');
     }
@@ -80,7 +84,9 @@ export class SymmetricCipherService extends SymmetricCipher {
     context?: EncryptionContext,
     keyVersion?: number,
   ): DecryptionResult {
-    if (key) {
+    if (key !== undefined) {
+      if (!/^[a-fA-F0-9]{64}$/.test(key))
+        return { decrypted: '', success: false };
       return this.decryptWithKey(
         encryptedData,
         iv,
@@ -90,7 +96,7 @@ export class SymmetricCipherService extends SymmetricCipher {
       );
     }
 
-    if (keyVersion && keyVersion !== 0) {
+    if (keyVersion !== undefined && keyVersion !== 0) {
       return this.decryptWithKey(
         encryptedData,
         iv,
@@ -180,13 +186,20 @@ export class SymmetricCipherService extends SymmetricCipher {
     const decryptedObj = { ...obj };
 
     for (const field of fieldsToDecrypt) {
-      if (obj[field] && typeof obj[field] === 'string') {
+      if (
+        obj[field] !== undefined &&
+        obj[field] !== null &&
+        obj[field] !== ''
+      ) {
         try {
+          if (typeof obj[field] !== 'string')
+            throw new Error('Protected field unavailable');
           const encryptedData = JSON.parse(obj[field]) as EncryptedFieldData;
           if (
-            encryptedData.encrypted &&
-            encryptedData.iv &&
-            encryptedData.tag
+            encryptedData &&
+            typeof encryptedData.encrypted === 'string' &&
+            typeof encryptedData.iv === 'string' &&
+            typeof encryptedData.tag === 'string'
           ) {
             const result = this.decrypt(
               encryptedData.encrypted,
@@ -196,12 +209,13 @@ export class SymmetricCipherService extends SymmetricCipher {
               undefined,
               encryptedData.v,
             );
-            if (result.success) {
-              decryptedObj[field] = result.decrypted;
-            }
+            if (!result.success) throw new Error('Protected field unavailable');
+            decryptedObj[field] = result.decrypted;
+          } else {
+            throw new Error('Protected field unavailable');
           }
-        } catch (error) {
-          this.logger.warn(`Failed to decrypt field ${field}`, error);
+        } catch {
+          throw new Error('Protected field decryption failed');
         }
       }
     }
@@ -226,8 +240,14 @@ export class SymmetricCipherService extends SymmetricCipher {
     encryptionKey: Buffer,
     context?: EncryptionContext,
   ): DecryptionResult {
-    const { algorithm, aad } = this.config.spec;
+    const { algorithm, aad, ivLength, tagLength } = this.config.spec;
     try {
+      if (
+        !/^(?:[a-fA-F0-9]{2})*$/.test(encryptedData) ||
+        !new RegExp(`^[a-fA-F0-9]{${ivLength * 2}}$`).test(iv) ||
+        !new RegExp(`^[a-fA-F0-9]{${tagLength * 2}}$`).test(tag)
+      )
+        return { decrypted: '', success: false };
       const decipher = crypto.createDecipheriv(
         algorithm,
         encryptionKey,

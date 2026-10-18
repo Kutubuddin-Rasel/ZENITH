@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 /**
  * Password Policy Service — NIST 800-63B + zxcvbn Entropy Analysis
  *
@@ -119,7 +120,7 @@ export class PasswordPolicyService implements OnModuleInit {
         'Password policy engine initialized (zxcvbn-ts with en + common dictionaries)',
       );
     } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
+      const errMsg = safeDiagnostic(error).code;
       this.logger.error(
         `Failed to initialize zxcvbn dictionaries: ${errMsg}. Falling back to length-only validation.`,
       );
@@ -212,7 +213,7 @@ export class PasswordPolicyService implements OnModuleInit {
       };
     } catch (error) {
       // Graceful fallback: zxcvbn evaluation failed
-      const errMsg = error instanceof Error ? error.message : String(error);
+      const errMsg = safeDiagnostic(error).code;
       this.logger.error(
         `zxcvbn evaluation failed: ${errMsg}. Accepting password based on length only.`,
       );

@@ -1,3 +1,21 @@
+export const USER_SESSION_PUBLIC_FIELDS = [
+  'id',
+  'userId',
+  'userAgent',
+  'deviceType',
+  'browser',
+  'os',
+  'ipAddress',
+  'location',
+  'createdAt',
+  'lastUsedAt',
+  'expiresAt',
+  'isCurrent',
+] as const;
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -15,7 +33,12 @@ import { User } from '../../users/entities/user.entity';
  * Allows users to view and manage their active sessions
  */
 @Entity({ name: 'user_sessions' })
+@PublicFields(USER_SESSION_PUBLIC_FIELDS)
 export class UserSession {
+  constructor() {
+    initializePublicView(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import * as crypto from 'crypto';
 import {
   EncryptionAlgorithmSpec,
   EncryptionConfig,
@@ -27,7 +26,7 @@ export class EncryptionConfigService extends EncryptionConfig {
     aad: Buffer.from('zenith-pm', 'utf8'),
   };
 
-  private masterKey: Buffer;
+  private masterKey: Buffer | undefined;
   private currentKeyVersion: number;
   private readonly retiredKeys: Map<number, Buffer> = new Map();
   private readonly masterKeyPersisted: boolean;
@@ -42,29 +41,40 @@ export class EncryptionConfigService extends EncryptionConfig {
     );
     this.masterKeyPersisted = !!masterKeyString;
 
+    const configuredVersion = this.configService.get<unknown>(
+      'ENCRYPTION_KEY_VERSION',
+    );
     this.currentKeyVersion =
-      this.configService.get<number>('ENCRYPTION_KEY_VERSION') || 1;
-
-    if (!masterKeyString) {
-      if (isProduction) {
-        throw new Error(
-          'ENCRYPTION_MASTER_KEY is required in production. ' +
-            "Generate one with: node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\"",
-        );
-      }
-      this.logger.warn(
-        'ENCRYPTION_MASTER_KEY not found, generating ephemeral key. ' +
-          'This is ONLY acceptable in development. Set ENCRYPTION_MASTER_KEY in production!',
-      );
-      this.masterKey = crypto.randomBytes(this.spec.keyLength);
-    } else {
-      this.masterKey = Buffer.from(masterKeyString, 'hex');
+      configuredVersion === undefined || configuredVersion === null
+        ? 1
+        : Number(configuredVersion);
+    if (
+      (configuredVersion !== undefined &&
+        configuredVersion !== null &&
+        typeof configuredVersion !== 'string' &&
+        typeof configuredVersion !== 'number') ||
+      (typeof configuredVersion === 'string' &&
+        !/^[1-9]\d*$/.test(configuredVersion)) ||
+      !Number.isSafeInteger(this.currentKeyVersion) ||
+      this.currentKeyVersion < 1
+    ) {
+      throw new Error('ENCRYPTION_KEY_VERSION must be a positive safe integer');
     }
-
-    if (this.masterKey.length !== this.spec.keyLength) {
-      throw new Error(
-        `Master key must be ${this.spec.keyLength * 2} hex characters (${this.spec.keyLength} bytes)`,
+    if (!masterKeyString) {
+      if (isProduction)
+        throw new Error('ENCRYPTION_MASTER_KEY is required in production');
+      this.logger.warn(
+        'Master-key cryptographic operations unavailable: ENCRYPTION_MASTER_KEY is not configured',
       );
+    } else {
+      if (
+        typeof masterKeyString !== 'string' ||
+        !/^[a-fA-F0-9]{64}$/.test(masterKeyString)
+      )
+        throw new Error(
+          'ENCRYPTION_MASTER_KEY must be 64 hexadecimal characters',
+        );
+      this.masterKey = Buffer.from(masterKeyString, 'hex');
     }
 
     const retiredKeysString = this.configService.get<string>(
@@ -76,6 +86,8 @@ export class EncryptionConfigService extends EncryptionConfig {
   }
 
   getMasterKey(): Buffer {
+    if (!this.masterKey)
+      throw new Error('Master-key cryptographic operations unavailable');
     return this.masterKey;
   }
 
@@ -93,7 +105,7 @@ export class EncryptionConfigService extends EncryptionConfig {
 
   getKeyState(): EncryptionKeyState {
     return {
-      masterKey: this.masterKey,
+      masterKey: this.getMasterKey(),
       currentKeyVersion: this.currentKeyVersion,
       retiredKeyVersions: this.getRetiredKeyVersions(),
     };
@@ -116,34 +128,28 @@ export class EncryptionConfigService extends EncryptionConfig {
     const oldKeyVersion = this.currentKeyVersion;
     const newKeyVersion = oldKeyVersion + 1;
 
-    this.retiredKeys.set(oldKeyVersion, this.masterKey);
+    this.retiredKeys.set(oldKeyVersion, this.getMasterKey());
     this.masterKey = newMasterKey;
     this.currentKeyVersion = newKeyVersion;
 
     return { oldKeyVersion, newKeyVersion };
   }
 
-  /**
-   * Format: "version:hexkey,version:hexkey". Malformed entries are
-   * skipped with a warning rather than failing the bootstrap — a typo
-   * in `ENCRYPTION_RETIRED_KEYS` must not crash the process.
-   */
   private loadRetiredKeys(retiredKeysString: string): void {
-    try {
-      const pairs = retiredKeysString.split(',');
-      for (const pair of pairs) {
-        const [versionStr, hexKey] = pair.trim().split(':');
-        const version = parseInt(versionStr, 10);
-        if (!isNaN(version) && hexKey) {
-          const keyBuffer = Buffer.from(hexKey, 'hex');
-          if (keyBuffer.length === this.spec.keyLength) {
-            this.retiredKeys.set(version, keyBuffer);
-            this.logger.log(`Loaded retired key version ${version}`);
-          }
-        }
-      }
-    } catch (error) {
-      this.logger.error('Failed to load retired keys', error);
+    if (typeof retiredKeysString !== 'string')
+      throw new Error('Invalid ENCRYPTION_RETIRED_KEYS configuration');
+    for (const pair of retiredKeysString.split(',')) {
+      const match = /^([1-9]\d*):([a-fA-F0-9]{64})$/.exec(pair.trim());
+      if (!match)
+        throw new Error('Invalid ENCRYPTION_RETIRED_KEYS configuration');
+      const version = Number(match[1]);
+      if (
+        !Number.isSafeInteger(version) ||
+        version === this.currentKeyVersion ||
+        this.retiredKeys.has(version)
+      )
+        throw new Error('Ambiguous ENCRYPTION_RETIRED_KEYS version');
+      this.retiredKeys.set(version, Buffer.from(match[2], 'hex'));
     }
   }
 }

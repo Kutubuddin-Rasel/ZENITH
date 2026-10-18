@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import {
   CanActivate,
   ExecutionContext,
@@ -154,7 +155,10 @@ export class StatelessCsrfGuard implements CanActivate {
           },
         });
       } catch (error) {
-        this.logger.error('Failed to log CSRF ban trigger event', error);
+        this.logger.error(
+          'Failed to log CSRF ban trigger event',
+          safeDiagnostic(error),
+        );
       }
     }
   }
@@ -194,7 +198,10 @@ export class StatelessCsrfGuard implements CanActivate {
         },
       });
     } catch (error) {
-      this.logger.error('Failed to log CSRF_VALIDATION_FAILED event', error);
+      this.logger.error(
+        'Failed to log CSRF_VALIDATION_FAILED event',
+        safeDiagnostic(error),
+      );
     }
 
     this.logger.warn(

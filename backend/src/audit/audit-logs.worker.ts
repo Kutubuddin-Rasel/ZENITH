@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../common/logging/safe-diagnostic.util';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Logger, OnModuleDestroy } from '@nestjs/common';
@@ -58,7 +59,7 @@ export class AuditLogsWorker extends WorkerHost implements OnModuleDestroy {
       await this.clickHouse.insertBatch(batch);
       this.logger.log(`Flushed ${batch.length} events to ClickHouse`);
     } catch (error) {
-      this.logger.error('Failed to flush batch', error);
+      this.logger.error('Failed to flush batch', safeDiagnostic(error));
       // Re-queue logic or dead letter would go here
       // For now, simple error log is MVP
     }

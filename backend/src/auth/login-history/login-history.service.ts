@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { Injectable, Logger } from '@nestjs/common';
 
 import {
@@ -39,7 +40,7 @@ export class LoginHistoryService {
     try {
       await this.loginHistoryRepository.insertAttempt(params);
     } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
+      const errMsg = safeDiagnostic(error).code;
       this.logger.error(
         `Failed to record login attempt for user ${params.userId}: ${errMsg}`,
       );

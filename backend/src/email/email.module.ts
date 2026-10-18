@@ -1,3 +1,4 @@
+import { CommonSecurityModule } from '../common/submodules/security.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
@@ -67,7 +68,7 @@ import { TokenLinkListener } from './listeners/token-link.listener';
  * import them — the event bus is the only coupling.
  */
 @Module({
-  imports: [ConfigModule, CacheModule],
+  imports: [ConfigModule, CacheModule, CommonSecurityModule],
   providers: [
     // ---- Producer: bound to two segregated tokens, one instance ----------
     EmailDispatchService,

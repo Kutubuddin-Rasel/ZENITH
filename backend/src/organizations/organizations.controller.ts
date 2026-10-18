@@ -1,3 +1,5 @@
+import { publicFields } from '../common/serialization/public-view';
+import { ORGANIZATION_INVITATION_PUBLIC_FIELDS } from './entities/organization-invitation.entity';
 /**
  * Organizations Controller — HTTP Routing Layer
  *
@@ -36,6 +38,18 @@ import { Public } from '../auth/decorators/public.decorator';
 import { CsrfGuard, RequireCsrf } from '../security/csrf';
 import { IInvitationService } from './interfaces/organization.interfaces';
 import { INVITATION_SERVICE_TOKEN } from './constants/organization.tokens';
+
+function invitationMetadata(invite: OrganizationInvitation) {
+  return {
+    ...publicFields(invite, ORGANIZATION_INVITATION_PUBLIC_FIELDS),
+    organization: invite.organization
+      ? publicFields(invite.organization, ['id', 'name', 'slug'])
+      : undefined,
+    invitedBy: invite.invitedBy
+      ? publicFields(invite.invitedBy, ['id', 'name', 'email'])
+      : undefined,
+  };
+}
 
 // =============================================================================
 // AUTHORIZATION HELPER
@@ -92,9 +106,11 @@ export class OrganizationsController {
   async getPendingInvites(
     @Param('id') organizationId: string,
     @Request() req: { user: JwtRequestUser },
-  ): Promise<OrganizationInvitation[]> {
+  ): Promise<ReturnType<typeof invitationMetadata>[]> {
     assertSuperAdminOfOrg(req.user, organizationId);
-    return this.invitationService.getPendingInvites(organizationId);
+    return (await this.invitationService.getPendingInvites(organizationId)).map(
+      invitationMetadata,
+    );
   }
 
   @UseGuards(JwtAuthGuard, PermissionsGuard, CsrfGuard)
@@ -144,8 +160,10 @@ export class OrganizationsController {
   @Get('invites/:token')
   async validateInvite(
     @Param('token') token: string,
-  ): Promise<OrganizationInvitation> {
-    return this.invitationService.validateInvite(token);
+  ): Promise<ReturnType<typeof invitationMetadata>> {
+    return invitationMetadata(
+      await this.invitationService.validateInvite(token),
+    );
   }
 
   @UseGuards(JwtAuthGuard, CsrfGuard)
@@ -154,7 +172,9 @@ export class OrganizationsController {
   async acceptInvite(
     @Param('token') token: string,
     @Request() req: { user: JwtRequestUser },
-  ): Promise<OrganizationInvitation> {
-    return this.invitationService.acceptInvite(token, req.user.userId);
+  ): Promise<ReturnType<typeof invitationMetadata>> {
+    return invitationMetadata(
+      await this.invitationService.acceptInvite(token, req.user.userId),
+    );
   }
 }

@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -164,7 +165,7 @@ export class MicrosoftTeamsIntegrationService extends BaseIntegrationService {
         throw new Error('Microsoft Teams integration not found');
       }
 
-      const accessToken = integration.authConfig.accessToken;
+      const accessToken = this.getDecryptedAccessToken(integration);
       if (!accessToken) {
         throw new Error('Microsoft Teams access token not found');
       }
@@ -206,7 +207,10 @@ export class MicrosoftTeamsIntegrationService extends BaseIntegrationService {
       );
       return syncedChannels;
     } catch (error) {
-      this.logger.error('Failed to sync Microsoft Teams channels:', error);
+      this.logger.error(
+        'Failed to sync Microsoft Teams channels:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -225,7 +229,7 @@ export class MicrosoftTeamsIntegrationService extends BaseIntegrationService {
         throw new Error('Microsoft Teams integration not found');
       }
 
-      const accessToken = integration.authConfig.accessToken;
+      const accessToken = this.getDecryptedAccessToken(integration);
       if (!accessToken) {
         throw new Error('Microsoft Teams access token not found');
       }
@@ -268,7 +272,10 @@ export class MicrosoftTeamsIntegrationService extends BaseIntegrationService {
       );
       return syncedMessages;
     } catch (error) {
-      this.logger.error('Failed to sync Microsoft Teams messages:', error);
+      this.logger.error(
+        'Failed to sync Microsoft Teams messages:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -286,7 +293,7 @@ export class MicrosoftTeamsIntegrationService extends BaseIntegrationService {
         throw new Error('Microsoft Teams integration not found');
       }
 
-      const accessToken = integration.authConfig.accessToken;
+      const accessToken = this.getDecryptedAccessToken(integration);
       if (!accessToken) {
         throw new Error('Microsoft Teams access token not found');
       }
@@ -365,7 +372,10 @@ export class MicrosoftTeamsIntegrationService extends BaseIntegrationService {
       );
       return syncedMeetings;
     } catch (error) {
-      this.logger.error('Failed to sync Microsoft Teams meetings:', error);
+      this.logger.error(
+        'Failed to sync Microsoft Teams meetings:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -438,7 +448,10 @@ export class MicrosoftTeamsIntegrationService extends BaseIntegrationService {
         `Sent Teams notification to channel ${notification.channelId}`,
       );
     } catch (error) {
-      this.logger.error('Failed to send Teams notification:', error);
+      this.logger.error(
+        'Failed to send Teams notification:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -456,7 +469,7 @@ export class MicrosoftTeamsIntegrationService extends BaseIntegrationService {
         throw new Error('Microsoft Teams integration not found');
       }
 
-      const accessToken = integration.authConfig.accessToken;
+      const accessToken = this.getDecryptedAccessToken(integration);
       if (!accessToken) {
         throw new Error('Microsoft Teams access token not found');
       }
@@ -528,7 +541,10 @@ export class MicrosoftTeamsIntegrationService extends BaseIntegrationService {
         webUrl: createdEvent.webLink as string,
       };
     } catch (error) {
-      this.logger.error('Failed to create Teams meeting:', error);
+      this.logger.error(
+        'Failed to create Teams meeting:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }

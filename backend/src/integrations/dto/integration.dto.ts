@@ -1,3 +1,17 @@
+import { Type } from 'class-transformer';
+import {
+  IsDefined,
+  IsIn,
+  IsDate,
+  IsArray,
+  IsEnum,
+  IsBoolean,
+  ValidateNested,
+} from 'class-validator';
+import {
+  IntegrationType,
+  type IntegrationConfig,
+} from '../entities/integration.entity';
 import {
   IsString,
   IsOptional,
@@ -144,4 +158,38 @@ export class SearchQueryDto {
   @IsOptional()
   @Min(0)
   offset?: number;
+}
+
+export class IntegrationAuthInputDto {
+  @IsIn(['oauth', 'api_key', 'webhook'])
+  type: 'oauth' | 'api_key' | 'webhook';
+
+  @IsOptional() @IsString() accessToken?: string;
+  @IsOptional() @IsString() refreshToken?: string;
+  @IsOptional() @IsString() clientSecret?: string;
+  @IsOptional() @IsString() apiKey?: string;
+  @IsOptional() @IsString() webhookSecret?: string;
+  @IsOptional() @Type(() => Date) @IsDate() expiresAt?: Date;
+  @IsOptional() @IsArray() @IsString({ each: true }) scopes?: string[];
+}
+
+export class CreateIntegrationInputDto {
+  @IsString() @IsNotEmpty() name: string;
+  @IsEnum(IntegrationType) type: IntegrationType;
+  @IsObject() config: IntegrationConfig;
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => IntegrationAuthInputDto)
+  authConfig: IntegrationAuthInputDto;
+}
+
+export class UpdateIntegrationInputDto {
+  @IsOptional() @IsString() @IsNotEmpty() name?: string;
+  @IsOptional() @IsObject() config?: IntegrationConfig;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => IntegrationAuthInputDto)
+  authConfig?: IntegrationAuthInputDto;
 }

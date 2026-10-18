@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 /**
  * AuditLogsBypassWriterAdapter
  *
@@ -51,7 +52,7 @@ export class AuditLogsBypassWriterAdapter implements IBypassAuditWriter {
     } catch (error: unknown) {
       this.logger.error(
         `Failed to log tenant bypass audit event (${event}):`,
-        error instanceof Error ? error.message : 'Unknown error',
+        safeDiagnostic(error).code,
       );
     }
   }

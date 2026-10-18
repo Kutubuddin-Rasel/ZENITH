@@ -1,3 +1,4 @@
+import { safeRequestUrl } from '../logging/sensitive-request.util';
 import { Injectable, NestMiddleware, Logger } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import { ClsService } from 'nestjs-cls';
@@ -37,7 +38,7 @@ export class CorrelationMiddleware implements NestMiddleware {
     // Store in CLS for automatic propagation to all services
     this.cls.set('requestId', requestId);
     this.cls.set('method', req.method);
-    this.cls.set('path', req.url);
+    this.cls.set('path', safeRequestUrl(req.url));
 
     // Echo back for client debugging
     res.setHeader('X-Request-ID', requestId);

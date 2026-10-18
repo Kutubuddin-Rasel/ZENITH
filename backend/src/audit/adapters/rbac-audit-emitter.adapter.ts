@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import { AuditLogsService } from '../audit-logs.service';
@@ -48,7 +49,7 @@ export class RbacAuditEmitterAdapter implements IAuditEmitterPort {
       // Never let audit emission break the calling write path.
       this.logger.error(
         `Failed to emit RBAC audit event "${event.action}": ${
-          error instanceof Error ? error.message : 'Unknown error'
+          safeDiagnostic(error).code
         }`,
       );
     }

@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 // src/email/listeners/token-link.listener.ts
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
@@ -65,7 +66,7 @@ export class TokenLinkListener {
     try {
       await this.dispatch.sendTokenLink({ ...spec, purpose });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Unknown error';
+      const msg = safeDiagnostic(err).code;
       // The address is deliberately omitted — these events concern accounts in
       // a pre-verified or recovery state, and the link carries a live token.
       this.logger.warn(`Failed to queue ${purpose} email: ${msg}`);

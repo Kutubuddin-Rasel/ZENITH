@@ -292,9 +292,8 @@ export class GitHubAppService {
     );
 
     if (!response.ok) {
-      const errorText = await response.text();
       this.logger.error(
-        `Failed to get installation token: ${response.status} - ${errorText}`,
+        `Failed to get installation token: ${response.status} - [provider details suppressed]`,
       );
       throw new Error(
         `Failed to get GitHub installation token: ${response.status}`,
@@ -361,9 +360,8 @@ export class GitHubAppService {
     );
 
     if (!response.ok && response.status !== 404) {
-      const errorText = await response.text();
       this.logger.error(
-        `Failed to delete installation ${installationId}: ${response.status} - ${errorText}`,
+        `Failed to delete installation ${installationId}: ${response.status} - [provider details suppressed]`,
       );
       throw new Error(
         `Failed to delete GitHub installation: ${response.status}`,

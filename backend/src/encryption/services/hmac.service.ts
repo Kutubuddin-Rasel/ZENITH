@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { EncryptionConfig } from '../config/encryption-config';
@@ -41,7 +42,7 @@ export class HmacService extends Hasher {
       const expected = this.generateSignature(data, key);
       return this.timingSafeEqual(signature, expected);
     } catch (error) {
-      this.logger.error('Integrity verification failed', error);
+      this.logger.error('Integrity verification failed', safeDiagnostic(error));
       return false;
     }
   }

@@ -1,3 +1,21 @@
+export const INVITE_PUBLIC_FIELDS = [
+  'id',
+  'inviteeId',
+  'inviteeEmail',
+  'inviterId',
+  'projectId',
+  'role',
+  'status',
+  'expiresAt',
+  'respondedAt',
+  'reason',
+  'createdAt',
+  'updatedAt',
+] as const;
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -18,7 +36,12 @@ import { InviteStatus } from '../enums/invite-status.enum';
   'inviteeEmail',
   'status',
 ])
+@PublicFields(INVITE_PUBLIC_FIELDS)
 export class Invite {
+  constructor() {
+    initializePublicView(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

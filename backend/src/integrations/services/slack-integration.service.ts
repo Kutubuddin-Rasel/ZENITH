@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -244,14 +245,17 @@ export class SlackIntegrationService extends BaseIntegrationService {
       const result = (await response.json()) as SlackApiResponse;
 
       if (!result.ok) {
-        this.logger.error('Slack API error:', result.error);
+        this.logger.error('Slack API error:', safeDiagnostic(result.error));
         return false;
       }
 
       this.logger.log(`Message sent to Slack channel ${message.channel}`);
       return true;
     } catch (error) {
-      this.logger.error('Failed to send Slack notification:', error);
+      this.logger.error(
+        'Failed to send Slack notification:',
+        safeDiagnostic(error),
+      );
       return false;
     }
   }
@@ -316,7 +320,10 @@ export class SlackIntegrationService extends BaseIntegrationService {
       this.logger.log(`Synced ${allChannels.length} Slack channels`);
       return allChannels;
     } catch (error) {
-      this.logger.error('Failed to sync Slack channels:', error);
+      this.logger.error(
+        'Failed to sync Slack channels:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -387,7 +394,7 @@ export class SlackIntegrationService extends BaseIntegrationService {
       this.logger.log(`Synced ${allUsers.length} Slack users`);
       return allUsers;
     } catch (error) {
-      this.logger.error('Failed to sync Slack users:', error);
+      this.logger.error('Failed to sync Slack users:', safeDiagnostic(error));
       throw error;
     }
   }
@@ -481,7 +488,7 @@ export class SlackIntegrationService extends BaseIntegrationService {
     } catch (error) {
       this.logger.error(
         `Failed to sync Slack messages for channel ${channelId}:`,
-        error,
+        safeDiagnostic(error),
       );
       throw error;
     }
@@ -524,7 +531,10 @@ export class SlackIntegrationService extends BaseIntegrationService {
 
       this.logger.log('Successfully synced history for all channels');
     } catch (error) {
-      this.logger.error('Failed to sync all channels history:', error);
+      this.logger.error(
+        'Failed to sync all channels history:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -558,10 +568,13 @@ export class SlackIntegrationService extends BaseIntegrationService {
           };
       }
     } catch (error) {
-      this.logger.error('Failed to handle Slack slash command:', error);
+      this.logger.error(
+        'Failed to handle Slack slash command:',
+        safeDiagnostic(error),
+      );
       return {
         response_type: 'ephemeral',
-        text: `Error: ${(error as Error).message}`,
+        text: `Error: ${safeDiagnostic(error).code}`,
       };
     }
   }
@@ -602,7 +615,10 @@ export class SlackIntegrationService extends BaseIntegrationService {
       const zenithUser = await this.usersService.findOneByEmail(email);
       return zenithUser?.id || null;
     } catch (error) {
-      this.logger.error(`Failed to resolve Slack user ${slackUserId}`, error);
+      this.logger.error(
+        `Failed to resolve Slack user ${slackUserId}`,
+        safeDiagnostic(error),
+      );
       return null;
     }
   }
@@ -705,10 +721,13 @@ export class SlackIntegrationService extends BaseIntegrationService {
         ],
       };
     } catch (error) {
-      this.logger.error('Error creating issue from Slack:', error);
+      this.logger.error(
+        'Error creating issue from Slack:',
+        safeDiagnostic(error),
+      );
       return {
         response_type: 'ephemeral',
-        text: `❌ Error creating issue: ${(error as Error).message}`,
+        text: `❌ Error creating issue: ${safeDiagnostic(error).code}`,
       };
     }
   }
@@ -874,7 +893,10 @@ export class SlackIntegrationService extends BaseIntegrationService {
       const result = (await response.json()) as SlackApiResponse;
 
       if (!result.ok) {
-        this.logger.error('Failed to open Slack modal:', result.error);
+        this.logger.error(
+          'Failed to open Slack modal:',
+          safeDiagnostic(result.error),
+        );
         return {
           response_type: 'ephemeral',
           text: `❌ Failed to open modal: ${result.error}`,
@@ -885,10 +907,13 @@ export class SlackIntegrationService extends BaseIntegrationService {
       // For modal opening, we return an empty response (Slack handles the modal)
       return { response_type: 'ephemeral', text: '' };
     } catch (error) {
-      this.logger.error('Error opening create issue modal:', error);
+      this.logger.error(
+        'Error opening create issue modal:',
+        safeDiagnostic(error),
+      );
       return {
         response_type: 'ephemeral',
-        text: `❌ Error: ${(error as Error).message}`,
+        text: `❌ Error: ${safeDiagnostic(error).code}`,
       };
     }
   }
@@ -1043,7 +1068,10 @@ export class SlackIntegrationService extends BaseIntegrationService {
       // Close modal successfully
       return;
     } catch (error) {
-      this.logger.error('Error handling view submission:', error);
+      this.logger.error(
+        'Error handling view submission:',
+        safeDiagnostic(error),
+      );
       return;
     }
   }

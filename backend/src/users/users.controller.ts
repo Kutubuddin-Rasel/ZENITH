@@ -1,3 +1,4 @@
+import { toUserResponse, type UserResponseDto } from './dto/user-response.dto';
 import {
   BadRequestException,
   Body,
@@ -16,7 +17,6 @@ import {
 } from '@nestjs/common';
 
 import { UsersService } from './users.service';
-import { User } from './entities/user.entity';
 import { CreateUserDto, UpdateUserDto } from './dto/create-user.dto';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { SuperAdminGuard } from 'src/core/auth/guards/super-admin.guard';
@@ -30,8 +30,10 @@ export class UsersController {
   // GET /users (scoped to current user's organization)
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   @Get()
-  findAll(@Request() req: AuthenticatedRequest): Promise<User[]> {
-    return this.usersService.findAll(req.user.organizationId);
+  findAll(@Request() req: AuthenticatedRequest): Promise<UserResponseDto[]> {
+    return this.usersService
+      .findAll(req.user.organizationId)
+      .then((rows) => rows.map(toUserResponse));
   }
 
   // GET /users/project-memberships (scoped to current user's organization)
@@ -120,7 +122,9 @@ export class UsersController {
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   @Get('available')
   findAvailable(@Request() req: AuthenticatedRequest) {
-    return this.usersService.findUnassigned(req.user.organizationId);
+    return this.usersService
+      .findUnassigned(req.user.organizationId)
+      .then((rows) => rows.map(toUserResponse));
   }
 
   // POST /users (assign to current user's organization)
@@ -129,7 +133,7 @@ export class UsersController {
   async create(
     @Body() dto: CreateUserDto,
     @Request() req: AuthenticatedRequest,
-  ): Promise<User> {
+  ): Promise<UserResponseDto> {
     if (!dto.email || !dto.password || !dto.name) {
       throw new BadRequestException('email, password, and name required');
     }
@@ -142,28 +146,30 @@ export class UsersController {
       timeCost: 3,
       parallelism: 4,
     });
-    return this.usersService.create(
-      email,
-      hash,
-      dto.name,
-      false, // isSuperAdmin
-      req.user.organizationId, // Assign to current org
-      dto.defaultRole,
-      3, // passwordVersion = Argon2id
-    );
+    return this.usersService
+      .create(
+        email,
+        hash,
+        dto.name,
+        false, // isSuperAdmin
+        req.user.organizationId, // Assign to current org
+        dto.defaultRole,
+        3, // passwordVersion = Argon2id
+      )
+      .then(toUserResponse);
   }
 
   // PATCH /users/:id/activate or /deactivate
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   @Patch(':id/activate')
-  activate(@Param('id') id: string): Promise<User> {
-    return this.usersService.setActive(id, true);
+  activate(@Param('id') id: string): Promise<UserResponseDto> {
+    return this.usersService.setActive(id, true).then(toUserResponse);
   }
 
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   @Patch(':id/deactivate')
-  deactivate(@Param('id') id: string): Promise<User> {
-    return this.usersService.setActive(id, false);
+  deactivate(@Param('id') id: string): Promise<UserResponseDto> {
+    return this.usersService.setActive(id, false).then(toUserResponse);
   }
 
   // PATCH /users/:id - User can update their own profile, or SuperAdmin can update any
@@ -173,11 +179,11 @@ export class UsersController {
     @Param('id') id: string,
     @Body() dto: UpdateUserDto,
     @Request() req: AuthenticatedRequest,
-  ): Promise<User> {
+  ): Promise<UserResponseDto> {
     if (req.user.userId !== id && !req.user.isSuperAdmin) {
       throw new ForbiddenException('You can only update your own profile');
     }
-    return this.usersService.update(id, dto);
+    return this.usersService.update(id, dto).then(toUserResponse);
   }
 
   // ===========================================================================
@@ -191,8 +197,8 @@ export class UsersController {
   // GET /users/:id (MOVED TO BOTTOM TO PREVENT ROUTE CONFLICTS)
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   @Get(':id')
-  findOne(@Param('id') id: string): Promise<User> {
-    return this.usersService.findOneById(id);
+  findOne(@Param('id') id: string): Promise<UserResponseDto> {
+    return this.usersService.findOneById(id).then(toUserResponse);
   }
 
   /**

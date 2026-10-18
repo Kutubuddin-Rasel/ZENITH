@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../../common/logging/safe-diagnostic.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 
@@ -60,7 +61,7 @@ export class UserLifecycleService {
         `Secrets scrubbed and ${revoked} session(s) revoked for deleted user ${event.userId}`,
       );
     } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
+      const errMsg = safeDiagnostic(error).code;
       this.logger.error(
         `Failed to scrub secrets for deleted user ${event.userId}: ${errMsg}`,
       );

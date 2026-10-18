@@ -1,3 +1,4 @@
+import { publicFields } from '../common/serialization/public-view';
 import {
   Body,
   Controller,
@@ -142,6 +143,22 @@ export class ProjectInvitesController {
   @RequirePermission('invites:view')
   @Get()
   async getProjectInvites(@Param('projectId') projectId: string) {
-    return this.inviteQuery.findForProject(projectId);
+    return (await this.inviteQuery.findForProject(projectId)).map((invite) =>
+      publicFields(invite, [
+        'id',
+        'projectId',
+        'inviteeId',
+        'inviteeEmail',
+        'inviterId',
+        'role',
+        'status',
+        'expiresAt',
+        'respondedAt',
+        'reason',
+        'createdAt',
+        'invitee',
+        'inviter',
+      ]),
+    );
   }
 }

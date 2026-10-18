@@ -1,4 +1,8 @@
 import {
+  toWebhookResponse,
+  toWebhookLogResponse,
+} from './dto/webhook-response.dto';
+import {
   Controller,
   Post,
   Get,
@@ -60,13 +64,17 @@ export class WebhooksController {
     @Param('projectId') projectId: string,
     @Body() createWebhookDto: CreateWebhookDto,
   ) {
-    return this.webhooksService.create(projectId, createWebhookDto);
+    return this.webhooksService
+      .create(projectId, createWebhookDto)
+      .then(toWebhookResponse);
   }
 
   @RequireProjectRole(ProjectRole.PROJECT_LEAD, ProjectRole.MEMBER)
   @Get('projects/:projectId/webhooks')
   findAll(@Param('projectId') projectId: string) {
-    return this.webhooksService.findAll(projectId);
+    return this.webhooksService
+      .findAll(projectId)
+      .then((rows) => rows.map(toWebhookResponse));
   }
 
   // ==========================================================================
@@ -75,7 +83,9 @@ export class WebhooksController {
 
   @Get('webhooks/:id')
   findOne(@Param('id') id: string, @Request() req: { user: JwtRequestUser }) {
-    return this.webhooksService.findOne(id, req.user.userId);
+    return this.webhooksService
+      .findOne(id, req.user.userId)
+      .then(toWebhookResponse);
   }
 
   @RequireCsrf()
@@ -85,7 +95,9 @@ export class WebhooksController {
     @Body() updates: { url?: string; events?: string[]; isActive?: boolean },
     @Request() req: { user: JwtRequestUser },
   ) {
-    return this.webhooksService.update(id, updates, req.user.userId);
+    return this.webhooksService
+      .update(id, updates, req.user.userId)
+      .then(toWebhookResponse);
   }
 
   @RequireCsrf()
@@ -115,6 +127,8 @@ export class WebhooksController {
     @Request() req?: { user: JwtRequestUser },
   ) {
     const limitNum = limit ? parseInt(limit, 10) : 50;
-    return this.webhooksService.getLogs(id, limitNum, req?.user.userId);
+    return this.webhooksService
+      .getLogs(id, limitNum, req?.user.userId)
+      .then((rows) => rows.map(toWebhookLogResponse));
   }
 }

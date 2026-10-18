@@ -1,7 +1,9 @@
+import { safeRequestUrl } from '../logging/sensitive-request.util';
 import {
-  isInboundCallbackRequest,
-  safeRequestUrl,
-} from '../logging/sensitive-request.util';
+  safeDiagnostic,
+  safePublicMessage,
+  PublicValidationException,
+} from '../logging/safe-diagnostic.util';
 import {
   ExceptionFilter,
   Catch,
@@ -13,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { ClsService } from 'nestjs-cls';
+import { isIP } from 'net';
 
 // =============================================================================
 // API ERROR RESPONSE INTERFACE (Phase 4 - Common Module Remediation)
@@ -104,7 +107,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
     ) {
       const clientIp = this.extractClientIp(request);
       const endpoint = `${request.method} ${safeRequestUrl(request.originalUrl || request.url)}`;
-      const contentLength = request.headers['content-length'] || 'unknown';
+      const submittedLength = request.headers['content-length'];
+      const contentLength =
+        typeof submittedLength === 'string' &&
+        /^\d{1,12}$/.test(submittedLength)
+          ? submittedLength
+          : 'unknown';
 
       this.logger.warn(
         `[SECURITY] PayloadTooLarge rejected: ` +
@@ -112,15 +120,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
       );
     }
 
-    // Log 5xx errors with full details (but not to client)
+    // Driver/provider failures can contain submitted credentials.
     if (status >= 500) {
       this.logger.error(
         `Internal Error: ${request.method} ${safeRequestUrl(request.url)}`,
-        isInboundCallbackRequest(request.url)
-          ? 'Inbound callback failed; private protocol details suppressed'
-          : exception instanceof Error
-            ? exception.stack
-            : String(exception),
+        safeDiagnostic(exception),
       );
     }
 
@@ -165,13 +169,18 @@ export class HttpExceptionFilter implements ExceptionFilter {
     exception: unknown,
     status: number,
   ): string | string[] {
+    if (exception instanceof PublicValidationException) return exception.issues;
+    const fallback =
+      status >= 500
+        ? 'An internal error occurred. Please try again later.'
+        : HTTP_ERROR_NAMES[status] || 'Request failed';
     // Handle HttpException
     if (exception instanceof HttpException) {
       const response = exception.getResponse();
 
       // Case 1: String response (e.g., throw new BadRequestException('Invalid'))
       if (typeof response === 'string') {
-        return response;
+        return safePublicMessage(response, fallback);
       }
 
       // Case 2: Object response (e.g., class-validator or custom object)
@@ -184,20 +193,22 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
           // Already an array (class-validator style)
           if (Array.isArray(msg)) {
-            return msg.map((m) => String(m));
+            return msg.map((m: unknown) =>
+              safePublicMessage(m, 'Invalid request field'),
+            );
           }
 
           // Single string message
           if (typeof msg === 'string') {
-            return msg;
+            return safePublicMessage(msg, fallback);
           }
         }
 
         // Fallback: use exception message
-        return exception.message;
+        return fallback;
       }
 
-      return exception.message;
+      return fallback;
     }
 
     // ==========================================================================
@@ -212,20 +223,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
     return 'An error occurred';
   }
 
-  /**
-   * Extract client IP from request, handling proxies.
-   * Checks X-Forwarded-For (trusted proxy) and falls back to socket address.
-   */
   private extractClientIp(request: Request): string {
-    const xForwardedFor = request.headers['x-forwarded-for'];
-    if (xForwardedFor) {
-      // X-Forwarded-For can be comma-separated list; first is client
-      const ips = Array.isArray(xForwardedFor)
-        ? xForwardedFor[0]
-        : xForwardedFor.split(',')[0];
-      return ips.trim();
-    }
-
-    return request.ip || request.socket?.remoteAddress || 'unknown';
+    const ip = request.ip || request.socket?.remoteAddress;
+    return ip && isIP(ip) ? ip : 'unknown';
   }
 }

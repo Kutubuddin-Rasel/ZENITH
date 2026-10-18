@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -7,17 +8,6 @@ import {
   SecurityAlertJobPayload,
 } from './security-alerts.constants';
 import { AuditSeverity } from '../entities/audit-log.entity';
-
-// =============================================================================
-// OUTBOUND API RESPONSE TYPES (Strictly Typed)
-// =============================================================================
-
-/** PagerDuty Events API v2 response */
-interface PagerDutyResponse {
-  status: string;
-  message: string;
-  dedup_key: string;
-}
 
 // =============================================================================
 // PROCESSOR
@@ -92,13 +82,13 @@ export class SecurityAlertProcessor extends WorkerHost {
 
     if (slackResult.status === 'rejected') {
       this.logger.error(
-        `Slack alert failed for audit=${payload.auditLogId}: ${String(slackResult.reason)}`,
+        `Slack alert failed for audit=${payload.auditLogId}: ${safeDiagnostic(slackResult.reason).code}`,
       );
     }
 
     if (pagerDutyResult.status === 'rejected') {
       this.logger.error(
-        `PagerDuty alert failed for audit=${payload.auditLogId}: ${String(pagerDutyResult.reason)}`,
+        `PagerDuty alert failed for audit=${payload.auditLogId}: ${safeDiagnostic(pagerDutyResult.reason).code}`,
       );
     }
 
@@ -109,8 +99,8 @@ export class SecurityAlertProcessor extends WorkerHost {
     ) {
       throw new Error(
         `All alert channels failed for audit=${payload.auditLogId}. ` +
-          `Slack: ${String(slackResult.reason)} | ` +
-          `PagerDuty: ${String(pagerDutyResult.reason)}`,
+          `Slack: ${safeDiagnostic(slackResult.reason).code} | ` +
+          `PagerDuty: ${safeDiagnostic(pagerDutyResult.reason).code}`,
       );
     }
   }
@@ -186,10 +176,7 @@ export class SecurityAlertProcessor extends WorkerHost {
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => 'Unknown error');
-      throw new Error(
-        `Slack webhook failed: ${response.status} ${response.statusText} — ${errorText}`,
-      );
+      throw new Error('SECURITY_ALERT_PROVIDER_FAILED');
     }
 
     this.logger.debug(`Slack alert sent for audit=${payload.auditLogId}`);
@@ -239,16 +226,10 @@ export class SecurityAlertProcessor extends WorkerHost {
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => 'Unknown error');
-      throw new Error(
-        `PagerDuty API failed: ${response.status} ${response.statusText} — ${errorText}`,
-      );
+      throw new Error('SECURITY_ALERT_PROVIDER_FAILED');
     }
 
-    const pdResponse = (await response.json()) as PagerDutyResponse;
-    this.logger.debug(
-      `PagerDuty alert sent for audit=${payload.auditLogId}: dedup=${pdResponse.dedup_key}`,
-    );
+    this.logger.debug(`PagerDuty alert sent for audit=${payload.auditLogId}`);
   }
 
   // ===========================================================================
@@ -313,14 +294,14 @@ export class SecurityAlertProcessor extends WorkerHost {
         `[DLQ] SECURITY ALERT PERMANENTLY FAILED after ${job.attemptsMade}/${maxAttempts} attempts. ` +
           `Job=${job.id} AuditLog=${job.data.auditLogId} ` +
           `Org=${job.data.organizationId} Event=${job.data.eventType} ` +
-          `Severity=${job.data.severity} Error="${error.message}"`,
+          `Severity=${job.data.severity} Error="${safeDiagnostic(error).code}"`,
       );
     } else {
       // Non-final failure — will be retried
       this.logger.warn(
         `[RETRY] Security alert attempt ${job.attemptsMade}/${maxAttempts} failed. ` +
           `Job=${job.id} AuditLog=${job.data.auditLogId} ` +
-          `Error="${error.message}"`,
+          `Error="${safeDiagnostic(error).code}"`,
       );
     }
   }

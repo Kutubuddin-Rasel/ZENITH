@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { CACHE_STORE_TOKEN } from '../../cache/constants/cache.tokens';
@@ -98,16 +99,14 @@ export class PasswordBreachService {
       );
 
       if (result.isBreached) {
-        this.logger.log(
-          `Password found in ${result.breachCount} breaches (prefix: ${prefix})`,
-        );
+        this.logger.log(`Password found in ${result.breachCount} breaches`);
       }
 
       return { ...result, cached: false };
     } catch (error) {
       // Fail open: Don't block user registration due to API failure
       this.logger.error(
-        `HIBP check failed: ${error instanceof Error ? error.message : 'Unknown error'}. Allowing password (fail open).`,
+        `HIBP check failed: ${safeDiagnostic(error).code}. Allowing password (fail open).`,
       );
       return { isBreached: false, breachCount: 0, cached: false };
     }

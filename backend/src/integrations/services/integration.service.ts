@@ -1,3 +1,5 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
+import { publicIntegrationError } from '../dto/integration-response.dto';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import {
   Inject,
@@ -89,34 +91,36 @@ export class IntegrationService {
     );
   }
 
+  private encryptAuthConfig(auth: AuthConfig): AuthConfig {
+    const protectedAuth = Object.fromEntries(
+      Object.entries(auth).filter(([, value]) => value !== undefined),
+    ) as AuthConfig;
+    for (const field of [
+      'accessToken',
+      'refreshToken',
+      'clientSecret',
+      'apiKey',
+      'webhookSecret',
+    ] as const) {
+      if (auth[field])
+        protectedAuth[field] = this.encryptionService.encrypt(auth[field]);
+    }
+    return protectedAuth;
+  }
+
   async createIntegration(
     createIntegrationDto: CreateIntegrationDto,
   ): Promise<Integration> {
     const { name, type, config, authConfig, organizationId } =
       createIntegrationDto;
 
-    // Encrypt sensitive data
-    if (authConfig.accessToken) {
-      authConfig.accessToken = this.encryptionService.encrypt(
-        authConfig.accessToken,
-      );
-    }
-    if (authConfig.refreshToken) {
-      authConfig.refreshToken = this.encryptionService.encrypt(
-        authConfig.refreshToken,
-      );
-    }
-    if (authConfig.clientSecret) {
-      authConfig.clientSecret = this.encryptionService.encrypt(
-        authConfig.clientSecret,
-      );
-    }
+    const protectedAuth = this.encryptAuthConfig(authConfig);
 
     const integration = this.integrationRepo.create({
       name,
       type,
       config,
-      authConfig,
+      authConfig: protectedAuth,
       organizationId,
       isActive: true,
       healthStatus: IntegrationStatus.PENDING,
@@ -192,28 +196,21 @@ export class IntegrationService {
     const { name, config, authConfig, isActive } = updateIntegrationDto;
 
     if (name) integration.name = name;
-    if (config) integration.config = config;
+    if (config)
+      integration.config = {
+        ...config,
+        ...(!Object.prototype.hasOwnProperty.call(config, 'webhookUrl') &&
+        integration.config.webhookUrl
+          ? { webhookUrl: integration.config.webhookUrl }
+          : {}),
+      };
     if (isActive !== undefined) integration.isActive = isActive;
 
-    if (authConfig) {
-      // Encrypt sensitive data
-      if (authConfig.accessToken) {
-        authConfig.accessToken = this.encryptionService.encrypt(
-          authConfig.accessToken,
-        );
-      }
-      if (authConfig.refreshToken) {
-        authConfig.refreshToken = this.encryptionService.encrypt(
-          authConfig.refreshToken,
-        );
-      }
-      if (authConfig.clientSecret) {
-        authConfig.clientSecret = this.encryptionService.encrypt(
-          authConfig.clientSecret,
-        );
-      }
-      integration.authConfig = authConfig;
-    }
+    if (authConfig)
+      integration.authConfig = {
+        ...integration.authConfig,
+        ...this.encryptAuthConfig(authConfig),
+      };
 
     return await this.integrationRepo.save(integration);
   }
@@ -250,8 +247,7 @@ export class IntegrationService {
 
       this.logger.log(`Sync job queued for integration ${id}`);
     } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : 'Unknown error';
+      const errorMessage = 'Integration operation failed';
 
       syncLog.status = SyncStatus.FAILED;
       syncLog.error = errorMessage;
@@ -263,7 +259,7 @@ export class IntegrationService {
 
       this.logger.error(
         `Failed to queue sync job for integration ${id}:`,
-        error,
+        safeDiagnostic(error),
       );
 
       await this.integrationRepo.save(integration);
@@ -292,15 +288,20 @@ export class IntegrationService {
       status: integration.healthStatus,
       lastSyncAt: integration.lastSyncAt,
       lastErrorAt: integration.lastErrorAt,
-      lastErrorMessage: integration.lastErrorMessage,
+      lastErrorMessage: publicIntegrationError(integration.lastErrorMessage),
       uptime: uptime / 1000 / 60 / 60, // hours
-      syncFrequency: integration.config?.syncSettings?.frequency || 'daily',
+      syncFrequency: ['realtime', 'hourly', 'daily'].includes(
+        integration.config?.syncSettings?.frequency || '',
+      )
+        ? integration.config.syncSettings!.frequency
+        : 'daily',
       recordsCount,
     };
   }
 
   async testIntegration(id: string, organizationId: string): Promise<boolean> {
     const integration = await this.getIntegration(id, organizationId);
+    if (!integration.isActive) return false;
 
     try {
       // For now, just test that we can decrypt tokens
@@ -325,9 +326,8 @@ export class IntegrationService {
 
       await this.integrationRepo.save(integration);
       return isConnected;
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : 'Unknown error';
+    } catch {
+      const errorMessage = 'Integration operation failed';
 
       integration.healthStatus = IntegrationStatus.ERROR;
       integration.lastErrorAt = new Date();
@@ -372,7 +372,7 @@ export class IntegrationService {
     } catch (error) {
       this.logger.error(
         `Connection test failed for ${integration.type}:`,
-        error instanceof Error ? error.message : error,
+        safeDiagnostic(error).code,
       );
       return false;
     }
@@ -455,8 +455,10 @@ export class IntegrationService {
   private async testTrelloConnection(
     integration: Integration,
   ): Promise<boolean> {
-    const apiKey = integration.authConfig?.apiKey;
-    const token = integration.authConfig?.accessToken;
+    const apiKey = integration.authConfig?.apiKey
+      ? this.encryptionService.decrypt(integration.authConfig.apiKey)
+      : null;
+    const token = this.getAccessToken(integration);
     if (!apiKey || !token) return false;
 
     return this.rateLimitService.executeWithRetry(async () => {
@@ -489,7 +491,7 @@ export class IntegrationService {
     } catch (error) {
       this.logger.error(
         `Failed to decrypt access token for integration ${integration.id}`,
-        error,
+        safeDiagnostic(error),
       );
       return null;
     }
@@ -506,7 +508,7 @@ export class IntegrationService {
     } catch (error) {
       this.logger.error(
         `Failed to decrypt refresh token for integration ${integration.id}`,
-        error,
+        safeDiagnostic(error),
       );
       return null;
     }
@@ -532,13 +534,13 @@ export class IntegrationService {
       );
     }
 
-    integration.authConfig.accessToken =
-      this.encryptionService.encrypt(accessToken);
-    integration.authConfig.refreshToken =
-      this.encryptionService.encrypt(refreshToken);
-    integration.authConfig.expiresAt = expiresAt;
-    integration.updatedAt = new Date();
-
-    await this.integrationRepo.save(integration);
+    await this.integrationRepo.update(integration.id, {
+      authConfig: {
+        ...integration.authConfig,
+        accessToken: this.encryptionService.encrypt(accessToken),
+        refreshToken: this.encryptionService.encrypt(refreshToken),
+        expiresAt,
+      },
+    });
   }
 }

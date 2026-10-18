@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../logging/safe-diagnostic.util';
 import {
   Injectable,
   NestInterceptor,
@@ -71,15 +72,15 @@ export class ValidatorInterceptor implements NestInterceptor {
       if (error instanceof BadRequestException) {
         throw error;
       }
-      this.logger.warn(`Validation error: ${(error as Error).message}`);
-      throw new BadRequestException((error as Error).message);
+      this.logger.warn(`Validation error: ${safeDiagnostic(error).code}`);
+      throw new BadRequestException(safeDiagnostic(error).code);
     }
 
     return next.handle().pipe(
       catchError((error: unknown) => {
         const duration = Date.now() - startTime;
         this.logger.warn(
-          `Request failed after ${duration}ms: ${(error as Error)?.message}`,
+          `Request failed after ${duration}ms: ${safeDiagnostic(error).code}`,
         );
         return throwError(() => error);
       }),

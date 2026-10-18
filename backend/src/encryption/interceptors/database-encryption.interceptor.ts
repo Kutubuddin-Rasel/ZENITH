@@ -61,8 +61,9 @@ export class DatabaseEncryptionInterceptor implements NestInterceptor {
           `Encrypted sensitive fields: ${sensitiveFields.join(', ')}`,
         );
       }
-    } catch (error) {
-      this.logger.error('Failed to encrypt request body', error);
+    } catch {
+      this.logger.error('Failed to encrypt request body');
+      throw new Error('Protected request unavailable');
     }
   }
 
@@ -89,9 +90,9 @@ export class DatabaseEncryptionInterceptor implements NestInterceptor {
       }
 
       return data;
-    } catch (error) {
-      this.logger.error('Failed to decrypt response data', error);
-      return data;
+    } catch {
+      this.logger.error('Failed to decrypt response data');
+      throw new Error('Protected response unavailable');
     }
   }
 
@@ -130,12 +131,14 @@ export class DatabaseEncryptionInterceptor implements NestInterceptor {
               encryptedData.iv,
               encryptedData.tag,
             );
-            if (result.success) {
-              decrypted[field] = result.decrypted;
-            }
+            if (!result.success)
+              throw new Error('Protected response unavailable');
+            decrypted[field] = result.decrypted;
           }
         } catch {
-          // Field is not encrypted, keep as is
+          // An apparent encrypted envelope must never become an ordinary value.
+          if (/"(?:encrypted|iv|tag)"\s*:/.test(String(decrypted[field])))
+            throw new Error('Protected response unavailable');
         }
       }
     }

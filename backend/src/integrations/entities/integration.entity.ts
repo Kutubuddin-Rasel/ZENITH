@@ -1,3 +1,14 @@
+import { Transform } from 'class-transformer';
+import {
+  INTEGRATION_PUBLIC_FIELDS,
+  publicIntegrationConfig,
+  publicIntegrationError,
+  toIntegrationResponse,
+} from '../dto/integration-response.dto';
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -61,7 +72,16 @@ export interface AuthConfig {
 }
 
 @Entity('integrations')
+@PublicFields(INTEGRATION_PUBLIC_FIELDS)
 export class Integration {
+  constructor() {
+    initializePublicView(this);
+  }
+
+  toJSON?() {
+    return toIntegrationResponse(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -75,6 +95,10 @@ export class Integration {
   type: IntegrationType;
 
   @Column('jsonb')
+  @Transform(
+    ({ value }: { value: unknown }) => publicIntegrationConfig(value),
+    { toPlainOnly: true },
+  )
   config: IntegrationConfig;
 
   @Column('jsonb')
@@ -135,6 +159,9 @@ export class Integration {
   lastErrorAt: Date | null;
 
   @Column({ type: 'text', nullable: true })
+  @Transform(({ value }: { value: unknown }) => publicIntegrationError(value), {
+    toPlainOnly: true,
+  })
   lastErrorMessage: string | null;
 
   /**

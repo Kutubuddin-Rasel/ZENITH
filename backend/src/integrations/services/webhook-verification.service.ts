@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import * as crypto from 'crypto';
 
@@ -121,7 +122,10 @@ export class WebhookVerificationService {
 
       return isValid;
     } catch (error) {
-      this.logger.error('Error verifying Slack signature:', error);
+      this.logger.error(
+        'Error verifying Slack signature:',
+        safeDiagnostic(error),
+      );
       return false;
     }
   }
@@ -155,7 +159,7 @@ export class WebhookVerificationService {
 
       return isValid;
     } catch (error) {
-      this.logger.error('Error verifying Jira webhook:', error);
+      this.logger.error('Error verifying Jira webhook:', safeDiagnostic(error));
       return false;
     }
   }
@@ -207,7 +211,10 @@ export class WebhookVerificationService {
 
       return isValid;
     } catch (error) {
-      this.logger.error('Error verifying Trello signature:', error);
+      this.logger.error(
+        'Error verifying Trello signature:',
+        safeDiagnostic(error),
+      );
       return false;
     }
   }

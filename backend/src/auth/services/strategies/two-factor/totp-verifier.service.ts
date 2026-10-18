@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../../../common/logging/safe-diagnostic.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
@@ -79,7 +80,9 @@ export class TotpVerifierService implements I2FAVerifier {
       if (error instanceof AggregateError) {
         return false;
       }
-      this.logger.error(`Error verifying backup code: ${String(error)}`);
+      this.logger.error(
+        `Error verifying backup code: ${safeDiagnostic(error).code}`,
+      );
       return false;
     }
   }

@@ -1,4 +1,13 @@
 import {
+  CreateIntegrationInputDto,
+  UpdateIntegrationInputDto,
+} from '../dto/integration.dto';
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
+import {
+  toIntegrationResponse,
+  toSyncLogResponse,
+} from '../dto/integration-response.dto';
+import {
   Controller,
   Get,
   Post,
@@ -20,11 +29,7 @@ import {
   NotImplementedException,
 } from '@nestjs/common';
 import { Response } from 'express';
-import {
-  IntegrationService,
-  CreateIntegrationDto,
-  UpdateIntegrationDto,
-} from '../services/integration.service';
+import { IntegrationService } from '../services/integration.service';
 import {
   SlackIntegrationService,
   SlackCommand,
@@ -242,21 +247,25 @@ export class IntegrationController {
   @UseGuards(SuperAdminGuard)
   async createIntegration(
     @Request() req: AuthenticatedRequest,
-    @Body() dto: CreateIntegrationDto,
+    @Body() dto: CreateIntegrationInputDto,
   ) {
     // const userId = req.user.id;
     const organizationId = getRequiredOrganizationId(req);
 
-    return await this.integrationService.createIntegration({
-      ...dto,
-      organizationId,
-    });
+    return toIntegrationResponse(
+      await this.integrationService.createIntegration({
+        ...dto,
+        organizationId,
+      }),
+    );
   }
 
   @Get()
   async getIntegrations(@Request() req: AuthenticatedRequest) {
     const organizationId = getRequiredOrganizationId(req);
-    return await this.integrationService.getIntegrations(organizationId);
+    return (await this.integrationService.getIntegrations(organizationId)).map(
+      toIntegrationResponse,
+    );
   }
 
   @Get(':id')
@@ -265,7 +274,9 @@ export class IntegrationController {
     @Request() req: AuthenticatedRequest,
   ) {
     const organizationId = getRequiredOrganizationId(req);
-    return await this.integrationService.getIntegration(id, organizationId);
+    return toIntegrationResponse(
+      await this.integrationService.getIntegration(id, organizationId),
+    );
   }
 
   @Put(':id')
@@ -273,13 +284,11 @@ export class IntegrationController {
   async updateIntegration(
     @Param('id') id: string,
     @Request() req: AuthenticatedRequest,
-    @Body() dto: UpdateIntegrationDto,
+    @Body() dto: UpdateIntegrationInputDto,
   ) {
     const organizationId = getRequiredOrganizationId(req);
-    return await this.integrationService.updateIntegration(
-      id,
-      organizationId,
-      dto,
+    return toIntegrationResponse(
+      await this.integrationService.updateIntegration(id, organizationId, dto),
     );
   }
 
@@ -301,7 +310,9 @@ export class IntegrationController {
     @Request() req: AuthenticatedRequest,
   ) {
     const organizationId = getRequiredOrganizationId(req);
-    return await this.integrationService.syncIntegration(id, organizationId);
+    return toSyncLogResponse(
+      await this.integrationService.syncIntegration(id, organizationId),
+    );
   }
 
   @Get(':id/health')
@@ -337,7 +348,9 @@ export class IntegrationController {
     @Query('limit') limit?: number,
   ) {
     const organizationId = getRequiredOrganizationId(req);
-    return await this.integrationService.getSyncLogs(id, organizationId, limit);
+    return (
+      await this.integrationService.getSyncLogs(id, organizationId, limit)
+    ).map(toSyncLogResponse);
   }
 
   // Slack-specific endpoints
@@ -530,7 +543,10 @@ export class IntegrationController {
           repositories: repos,
         };
       } catch (error) {
-        this.logger.error('Failed to list GitHub App repos:', error);
+        this.logger.error(
+          'Failed to list GitHub App repos:',
+          safeDiagnostic(error),
+        );
         // Still return connected=true since the integration exists
         return {
           connected: true,
@@ -560,7 +576,7 @@ export class IntegrationController {
         repositories: repos,
       };
     } catch (error) {
-      this.logger.error('Failed to list OAuth repos:', error);
+      this.logger.error('Failed to list OAuth repos:', safeDiagnostic(error));
       return {
         connected: true,
         integrationId: githubIntegration.id,
@@ -649,7 +665,7 @@ export class IntegrationController {
     } catch (error) {
       this.logger.error(
         `GitHub installation ${disabledIntegration.installationId} no longer valid:`,
-        error,
+        safeDiagnostic(error),
       );
       throw new BadRequestException(
         'The GitHub App was uninstalled from GitHub. Please connect again to reinstall.',
@@ -711,7 +727,10 @@ export class IntegrationController {
         `GitHub installation ${githubIntegration.installationId} deleted from GitHub`,
       );
     } catch (error) {
-      this.logger.error(`Failed to delete GitHub installation:`, error);
+      this.logger.error(
+        `Failed to delete GitHub installation:`,
+        safeDiagnostic(error),
+      );
       // Continue anyway - user might have already uninstalled from GitHub
     }
 

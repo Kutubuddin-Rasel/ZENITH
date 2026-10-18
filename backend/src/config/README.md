@@ -65,7 +65,8 @@ export class MyService {
 
 - `JWT_SECRET` - Access token signing (generate: `openssl rand -base64 32`)
 - `JWT_REFRESH_SECRET` - Refresh token signing
-- `FIELD_ENCRYPTION_KEY` - Field encryption
+- `ENCRYPTION_KEY` - Credential AES-GCM key (64 hexadecimal characters)
+- `ENCRYPTION_MASTER_KEY`, `ENCRYPTION_KEY_VERSION`, `ENCRYPTION_RETIRED_KEYS` - Existing master-key encryption and compatible recovery
 - `DATABASE_URL` - PostgreSQL connection
 
 ### Default Values

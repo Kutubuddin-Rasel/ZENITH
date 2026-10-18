@@ -1,3 +1,5 @@
+import { ENCRYPTION_SERVICE_TOKEN } from '../common/constants/encryption.tokens';
+import type { IEncryptionService } from '../common/interfaces/encryption.interfaces';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Inject, Logger } from '@nestjs/common';
@@ -9,7 +11,7 @@ import {
   EMAIL_JOB_NAMES,
   EMAIL_QUEUE_NAME,
   EmailDeliveryReceipt,
-  EmailJobData,
+  ProtectedEmailJobData,
   IEmailComposerRegistry,
   IEmailTransport,
 } from './interfaces/email.interfaces';
@@ -49,12 +51,14 @@ export class EmailProcessor extends WorkerHost {
     private readonly composers: IEmailComposerRegistry,
     @Inject(EMAIL_TRANSPORT_TOKEN)
     private readonly transport: IEmailTransport,
+    @Inject(ENCRYPTION_SERVICE_TOKEN)
+    private readonly encryption: IEncryptionService,
   ) {
     super();
   }
 
   async process(
-    job: Job<EmailJobData, EmailDeliveryReceipt, string>,
+    job: Job<ProtectedEmailJobData, EmailDeliveryReceipt, string>,
   ): Promise<
     EmailDeliveryReceipt | { status: 'skipped'; reason: string } | undefined
   > {
@@ -70,25 +74,38 @@ export class EmailProcessor extends WorkerHost {
           'PRIVATE_DELIVERY_UNAVAILABLE: Recipient authority is not defined',
       };
     }
-    this.logger.log(
-      `Processing email job ${job.id} [${job.name}] attempt ${job.attemptsMade + 1}/${job.opts.attempts ?? 3}`,
-    );
-
     const composer = this.composers.resolve(job.name);
     if (!composer) {
-      // Unknown name — return rather than throw. Retrying would fail
-      // identically, so a retry loop would only add noise.
-      this.logger.warn(`Unknown email job name: ${job.name}`);
+      this.logger.warn('Unknown email job type');
       return undefined;
     }
-
-    const message = await composer.compose(job.data);
-    const receipt = await this.transport.deliver(message);
-
-    this.logger.log(
-      `Job ${job.id}: delivered to ${receipt.recipient} (${receipt.messageId})`,
-    );
-
-    return receipt;
+    try {
+      const stored = job.data;
+      if (
+        job.name !== stored.type ||
+        (stored.type === EMAIL_JOB_NAMES.SEND_INVITATION &&
+          (typeof stored.encryptedInviteLink !== 'string' ||
+            !stored.encryptedInviteLink)) ||
+        (stored.type === EMAIL_JOB_NAMES.SEND_TOKEN_LINK &&
+          (typeof stored.encryptedLink !== 'string' || !stored.encryptedLink))
+      )
+        throw new Error('Protected account link unavailable');
+      const data =
+        stored.type === EMAIL_JOB_NAMES.SEND_INVITATION
+          ? {
+              ...stored,
+              inviteLink: this.encryption.decrypt(stored.encryptedInviteLink),
+            }
+          : stored.type === EMAIL_JOB_NAMES.SEND_TOKEN_LINK
+            ? { ...stored, link: this.encryption.decrypt(stored.encryptedLink) }
+            : stored;
+      const message = await composer.compose(data);
+      const receipt = await this.transport.deliver(message);
+      this.logger.log('Account email delivered');
+      return receipt;
+    } catch {
+      // BullMQ retains the thrown error and stack on every retry.
+      throw new Error('ACCOUNT_EMAIL_DELIVERY_FAILED');
+    }
   }
 }

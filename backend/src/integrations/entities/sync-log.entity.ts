@@ -1,3 +1,16 @@
+export const SYNC_LOG_PUBLIC_FIELDS = [
+  'id',
+  'integrationId',
+  'operation',
+  'status',
+  'startedAt',
+  'completedAt',
+  'createdAt',
+] as const;
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -39,7 +52,12 @@ export interface SyncDetails {
 }
 
 @Entity('integration_sync_logs')
+@PublicFields(SYNC_LOG_PUBLIC_FIELDS)
 export class SyncLog {
+  constructor() {
+    initializePublicView(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

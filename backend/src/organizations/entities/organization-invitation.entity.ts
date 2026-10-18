@@ -1,3 +1,17 @@
+export const ORGANIZATION_INVITATION_PUBLIC_FIELDS = [
+  'id',
+  'email',
+  'organizationId',
+  'role',
+  'invitedById',
+  'status',
+  'expiresAt',
+  'createdAt',
+] as const;
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -17,7 +31,12 @@ export enum InvitationStatus {
 }
 
 @Entity('organization_invitations')
+@PublicFields(ORGANIZATION_INVITATION_PUBLIC_FIELDS)
 export class OrganizationInvitation {
+  constructor() {
+    initializePublicView(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

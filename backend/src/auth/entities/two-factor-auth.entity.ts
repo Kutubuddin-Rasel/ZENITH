@@ -1,3 +1,15 @@
+export const TWO_FACTOR_PUBLIC_FIELDS = [
+  'id',
+  'userId',
+  'isEnabled',
+  'lastUsedAt',
+  'createdAt',
+  'updatedAt',
+] as const;
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -11,7 +23,12 @@ import {
 import { User } from '../../users/entities/user.entity';
 
 @Entity({ name: 'two_factor_auth' })
+@PublicFields(TWO_FACTOR_PUBLIC_FIELDS)
 export class TwoFactorAuth {
+  constructor() {
+    initializePublicView(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

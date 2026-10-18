@@ -18,6 +18,7 @@ import { App } from 'supertest/types';
 import { configureApplication } from '../../configure-application';
 import { TimingInterceptor } from '../../common/interceptors/timing.interceptor';
 import { HTTP_METRICS_RECORDER_TOKEN } from '../../common/constants/metrics.tokens';
+import { ClsModule } from 'nestjs-cls';
 
 class Input {
   @Type(() => Number)
@@ -45,7 +46,10 @@ class ProbeController {
   }
   @Get('cookies')
   cookies(@Req() req: Request) {
-    return { cookie: (req.cookies as Record<string, string>).probe };
+    return {
+      parsed:
+        (req.cookies as Record<string, string>).probe === 'synthetic-cookie',
+    };
   }
   @Post('api/integrations/github/webhook')
   webhook(@Req() req: Request & { rawBody?: Buffer }) {
@@ -59,6 +63,7 @@ describe('shared production/E2E HTTP controls (bounded module)', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [
+        ClsModule.forRoot({ global: true }),
         ConfigModule.forRoot({
           ignoreEnvFile: true,
           load: [() => ({ app: { frontendUrl: 'http://localhost:3001' } })],
@@ -96,7 +101,7 @@ describe('shared production/E2E HTTP controls (bounded module)', () => {
       method: 'POST',
     });
     expect((result.body as { message: string[] }).message).toContain(
-      'property forbidden should not exist',
+      'Unsupported request field',
     );
   });
   it('transforms input and preserves response/timing interceptors', async () => {
@@ -129,7 +134,7 @@ describe('shared production/E2E HTTP controls (bounded module)', () => {
     expect(result.body).toMatchObject({
       statusCode: 403,
       error: 'Forbidden',
-      message: 'Synthetic denial',
+      message: 'Forbidden',
       method: 'GET',
       path: '/denied',
     });
@@ -142,7 +147,7 @@ describe('shared production/E2E HTTP controls (bounded module)', () => {
       .get('/cookies')
       .set('Cookie', 'probe=synthetic-cookie')
       .expect(200);
-    expect(result.body).toMatchObject({ data: { cookie: 'synthetic-cookie' } });
+    expect(result.body).toMatchObject({ data: { parsed: true } });
   });
   it('preserves webhook bytes before the general JSON parser', async () => {
     const raw = '{ "event": "synthetic" }';

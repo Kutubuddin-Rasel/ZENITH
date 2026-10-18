@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -176,7 +177,7 @@ export class UniversalSearchService {
         took,
       };
     } catch (error) {
-      this.logger.error('Search failed:', error);
+      this.logger.error('Search failed:', safeDiagnostic(error));
       return {
         results: [],
         total: 0,
@@ -249,7 +250,10 @@ export class UniversalSearchService {
 
       return suggestions;
     } catch (error) {
-      this.logger.error('Failed to get search suggestions:', error);
+      this.logger.error(
+        'Failed to get search suggestions:',
+        safeDiagnostic(error),
+      );
       return [];
     }
   }
@@ -303,7 +307,10 @@ export class UniversalSearchService {
         `Indexed ${content.length} items for integration ${integrationId}`,
       );
     } catch (error) {
-      this.logger.error('Failed to index external content:', error);
+      this.logger.error(
+        'Failed to index external content:',
+        safeDiagnostic(error),
+      );
     }
   }
 
@@ -326,7 +333,10 @@ export class UniversalSearchService {
         count: parseInt(search.count as string),
       }));
     } catch (error) {
-      this.logger.error('Failed to get popular searches:', error);
+      this.logger.error(
+        'Failed to get popular searches:',
+        safeDiagnostic(error),
+      );
       return [];
     }
   }
@@ -384,7 +394,10 @@ export class UniversalSearchService {
         details: analyticsData,
       };
     } catch (error) {
-      this.logger.error('Failed to get search analytics:', error);
+      this.logger.error(
+        'Failed to get search analytics:',
+        safeDiagnostic(error),
+      );
       return null;
     }
   }

@@ -17,6 +17,7 @@ const OWNER_RELATIONS = new Set([
   'sourceIssue',
   'targetIssue',
   'integration',
+  'webhook',
   'user',
   'definition',
   'fromStatus',

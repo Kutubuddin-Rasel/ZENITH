@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Integration, IntegrationType } from '../entities/integration.entity';
@@ -131,7 +132,7 @@ export class GoogleWorkspaceIntegrationService extends BaseIntegrationService {
         throw new Error('Google Workspace integration not found');
       }
 
-      const accessToken = integration.authConfig.accessToken;
+      const accessToken = this.getDecryptedAccessToken(integration);
       if (!accessToken) {
         throw new Error('Google access token not found');
       }
@@ -177,7 +178,10 @@ export class GoogleWorkspaceIntegrationService extends BaseIntegrationService {
       this.logger.log(`Synced ${syncedEvents.length} Google Calendar events`);
       return syncedEvents;
     } catch (error) {
-      this.logger.error('Failed to sync Google Calendar events:', error);
+      this.logger.error(
+        'Failed to sync Google Calendar events:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -195,7 +199,7 @@ export class GoogleWorkspaceIntegrationService extends BaseIntegrationService {
         throw new Error('Google Workspace integration not found');
       }
 
-      const accessToken = integration.authConfig.accessToken;
+      const accessToken = this.getDecryptedAccessToken(integration);
       if (!accessToken) {
         throw new Error('Google access token not found');
       }
@@ -239,7 +243,10 @@ export class GoogleWorkspaceIntegrationService extends BaseIntegrationService {
       this.logger.log(`Synced ${syncedFiles.length} Google Drive files`);
       return syncedFiles;
     } catch (error) {
-      this.logger.error('Failed to sync Google Drive files:', error);
+      this.logger.error(
+        'Failed to sync Google Drive files:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -257,7 +264,7 @@ export class GoogleWorkspaceIntegrationService extends BaseIntegrationService {
         throw new Error('Google Workspace integration not found');
       }
 
-      const accessToken = integration.authConfig.accessToken;
+      const accessToken = this.getDecryptedAccessToken(integration);
       if (!accessToken) {
         throw new Error('Google access token not found');
       }
@@ -310,14 +317,20 @@ export class GoogleWorkspaceIntegrationService extends BaseIntegrationService {
             );
           }
         } catch (error) {
-          this.logger.warn(`Failed to sync Gmail message ${messageId}:`, error);
+          this.logger.warn(
+            `Failed to sync Gmail message ${messageId}:`,
+            safeDiagnostic(error),
+          );
         }
       }
 
       this.logger.log(`Synced ${syncedMessages.length} Gmail messages`);
       return syncedMessages;
     } catch (error) {
-      this.logger.error('Failed to sync Gmail messages:', error);
+      this.logger.error(
+        'Failed to sync Gmail messages:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -335,7 +348,7 @@ export class GoogleWorkspaceIntegrationService extends BaseIntegrationService {
         throw new Error('Google Workspace integration not found');
       }
 
-      const accessToken = integration.authConfig.accessToken;
+      const accessToken = this.getDecryptedAccessToken(integration);
       if (!accessToken) {
         throw new Error('Google access token not found');
       }
@@ -364,7 +377,10 @@ export class GoogleWorkspaceIntegrationService extends BaseIntegrationService {
 
       return createdEvent as unknown as GoogleCalendarEvent;
     } catch (error) {
-      this.logger.error('Failed to create Google Calendar event:', error);
+      this.logger.error(
+        'Failed to create Google Calendar event:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -384,7 +400,7 @@ export class GoogleWorkspaceIntegrationService extends BaseIntegrationService {
         throw new Error('Google Workspace integration not found');
       }
 
-      const accessToken = integration.authConfig.accessToken;
+      const accessToken = this.getDecryptedAccessToken(integration);
       if (!accessToken) {
         throw new Error('Google access token not found');
       }
@@ -422,7 +438,10 @@ export class GoogleWorkspaceIntegrationService extends BaseIntegrationService {
 
       this.logger.log(`Sent Gmail notification to ${to}`);
     } catch (error) {
-      this.logger.error('Failed to send Gmail notification:', error);
+      this.logger.error(
+        'Failed to send Gmail notification:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }

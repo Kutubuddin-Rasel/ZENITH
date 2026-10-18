@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -198,14 +199,17 @@ export class JiraIntegrationService extends BaseIntegrationService {
             );
           }
         } catch (error) {
-          this.logger.error(`Error syncing Jira project ${projectKey}:`, error);
+          this.logger.error(
+            `Error syncing Jira project ${projectKey}:`,
+            safeDiagnostic(error),
+          );
         }
       }
 
       this.logger.log(`Synced ${syncedProjects.length} Jira projects`);
       return syncedProjects;
     } catch (error) {
-      this.logger.error('Failed to sync Jira projects:', error);
+      this.logger.error('Failed to sync Jira projects:', safeDiagnostic(error));
       throw error;
     }
   }
@@ -312,7 +316,7 @@ export class JiraIntegrationService extends BaseIntegrationService {
       );
       return syncedIssues;
     } catch (error) {
-      this.logger.error('Failed to sync Jira issues:', error);
+      this.logger.error('Failed to sync Jira issues:', safeDiagnostic(error));
       throw error;
     }
   }
@@ -423,7 +427,7 @@ export class JiraIntegrationService extends BaseIntegrationService {
         zenithIssueId: issue.id,
       };
     } catch (error) {
-      this.logger.error('Failed to import Jira issue:', error);
+      this.logger.error('Failed to import Jira issue:', safeDiagnostic(error));
       throw error;
     }
   }
@@ -493,7 +497,10 @@ export class JiraIntegrationService extends BaseIntegrationService {
         throw new Error(`Jira API error: ${response.status}`);
       }
     } catch (error) {
-      this.logger.error('Failed to export issue to Jira:', error);
+      this.logger.error(
+        'Failed to export issue to Jira:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -571,7 +578,7 @@ export class JiraIntegrationService extends BaseIntegrationService {
         );
       }
     } catch (error) {
-      this.logger.error('Failed to sync issue status:', error);
+      this.logger.error('Failed to sync issue status:', safeDiagnostic(error));
       throw error;
     }
   }
@@ -619,7 +626,10 @@ export class JiraIntegrationService extends BaseIntegrationService {
           );
       }
     } catch (error) {
-      this.logger.error('Failed to handle Jira webhook:', error);
+      this.logger.error(
+        'Failed to handle Jira webhook:',
+        safeDiagnostic(error),
+      );
     }
   }
 
@@ -631,8 +641,8 @@ export class JiraIntegrationService extends BaseIntegrationService {
     const config = integration.config as Record<string, unknown>;
     return {
       baseUrl: (config.jiraUrl as string) || '',
-      username: integration.authConfig.apiKey || '',
-      apiToken: integration.authConfig.accessToken || '',
+      username: this.getDecryptedApiKey(integration),
+      apiToken: this.getDecryptedAccessToken(integration),
     };
   }
 

@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { EncryptionConfig } from '../config/encryption-config';
@@ -150,11 +151,11 @@ export class KeyRotationService extends KeyRotationOrchestrator {
             this.rotationProgress.failedRecords++;
             this.rotationProgress.errors.push({
               recordId: record.id,
-              error: error instanceof Error ? error.message : 'Unknown error',
+              error: safeDiagnostic(error).code,
             });
             this.logger.error(
               `Failed to re-encrypt record ${record.id}`,
-              error,
+              safeDiagnostic(error),
             );
           }
         }
@@ -174,7 +175,10 @@ export class KeyRotationService extends KeyRotationOrchestrator {
           hasMore = false;
         }
       } catch (error) {
-        this.logger.error(`Batch processing failed at offset ${offset}`, error);
+        this.logger.error(
+          `Batch processing failed at offset ${offset}`,
+          safeDiagnostic(error),
+        );
         this.rotationProgress.status = 'failed';
         throw error;
       }

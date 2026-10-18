@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../common/logging/safe-diagnostic.util';
 import {
   Injectable,
   Logger,
@@ -144,7 +145,7 @@ export class TelemetryAggregationService
       });
 
       this.redis.on('error', (err: Error) => {
-        this.logger.warn(`Telemetry Redis error: ${err.message}`);
+        this.logger.warn(`Telemetry Redis error: ${safeDiagnostic(err).code}`);
         this.isConnected = false;
       });
 
@@ -156,7 +157,7 @@ export class TelemetryAggregationService
       this.isConnected = true;
       this.logger.log('TelemetryAggregation Redis connected');
     } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
+      const errMsg = safeDiagnostic(error).code;
       this.logger.warn(`TelemetryAggregation Redis unavailable: ${errMsg}`);
       this.isConnected = false;
     }
@@ -231,7 +232,7 @@ export class TelemetryAggregationService
 
       return true;
     } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
+      const errMsg = safeDiagnostic(error).code;
       this.logger.warn(`Failed to buffer heartbeat: ${errMsg}`);
       return false;
     }
@@ -256,7 +257,7 @@ export class TelemetryAggregationService
       pipeline.expire(counterKey, TelemetryAggregationService.KEY_TTL_SECONDS);
       await pipeline.exec();
     } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
+      const errMsg = safeDiagnostic(error).code;
       this.logger.warn(`Failed to buffer transition: ${errMsg}`);
     }
   }
@@ -404,7 +405,7 @@ export class TelemetryAggregationService
 
       return { entries, entityCount, frozenKeys };
     } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
+      const errMsg = safeDiagnostic(error).code;
       this.logger.error(`Rotate-and-read failed for ${date}: ${errMsg}`);
       return { entries: [], entityCount: 0, frozenKeys: [] };
     }
@@ -446,7 +447,7 @@ export class TelemetryAggregationService
         `Cleaned ${frozenKeys.length} frozen keys, DECRBY ${entityCount}`,
       );
     } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
+      const errMsg = safeDiagnostic(error).code;
       this.logger.error(`Failed to clean processed batch: ${errMsg}`);
       // Non-fatal: keys have 48h TTL, counter will self-correct on next flush
     }

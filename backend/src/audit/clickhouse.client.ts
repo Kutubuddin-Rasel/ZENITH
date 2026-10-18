@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../common/logging/safe-diagnostic.util';
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { createClient, ClickHouseClient as Client } from '@clickhouse/client';
 
@@ -22,7 +23,7 @@ export class ClickHouseClient implements OnModuleInit, OnModuleDestroy {
     } catch (error: unknown) {
       console.warn(
         'ClickHouse connection failed, audit logs will be disabled:',
-        error instanceof Error ? error.message : String(error),
+        safeDiagnostic(error).code,
       );
       this.isConnected = false;
       return;
@@ -52,7 +53,7 @@ export class ClickHouseClient implements OnModuleInit, OnModuleDestroy {
       } catch (error: unknown) {
         console.warn(
           'Failed to create ClickHouse table:',
-          error instanceof Error ? error.message : String(error),
+          safeDiagnostic(error).code,
         );
         this.isConnected = false;
       }
@@ -60,7 +61,7 @@ export class ClickHouseClient implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    if (this.isConnected) {
+    if (this.client) {
       await this.client.close();
     }
   }
@@ -74,7 +75,7 @@ export class ClickHouseClient implements OnModuleInit, OnModuleDestroy {
         format: 'JSONEachRow',
       });
     } catch (e) {
-      console.error('Failed to insert audit log:', e);
+      console.error('Failed to insert audit log:', safeDiagnostic(e));
     }
   }
 
@@ -87,7 +88,7 @@ export class ClickHouseClient implements OnModuleInit, OnModuleDestroy {
         format: 'JSONEachRow',
       });
     } catch (e) {
-      console.error('Failed to insert audit logs:', e);
+      console.error('Failed to insert audit logs:', safeDiagnostic(e));
     }
   }
 }

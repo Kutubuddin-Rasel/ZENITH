@@ -1,3 +1,4 @@
+import { SafeDatabaseLogger } from '../../common/logging/safe-database-logger';
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, DataSourceOptions } from 'typeorm';
@@ -227,9 +228,9 @@ export const createDatabaseConfig = (
 
   // Configure pg-pool logging function
   const queryLog = booleanConfig(configService, 'DATABASE_QUERY_LOG', false);
-  const pgLogFunction = (msg: string) => {
+  const pgLogFunction = (_msg: string) => {
     if (queryLog) {
-      console.log(`[pg-pool] ${msg}`);
+      console.log('[pg-pool] Pool activity');
     }
   };
 
@@ -257,11 +258,14 @@ export const createDatabaseConfig = (
     ],
     synchronize: false,
     logging: booleanConfig(configService, 'DATABASE_LOGGING', false),
+    logger: new SafeDatabaseLogger(
+      booleanConfig(configService, 'DATABASE_LOGGING', false),
+    ),
     ssl: sslConfig,
 
     // Direct fix for pg-pool
-    poolErrorHandler: (err: Error) => {
-      console.error('PostgreSQL pool error:', err);
+    poolErrorHandler: (_err: Error) => {
+      console.error('PostgreSQL pool operation failed');
     },
 
     // Connection Pool Configuration

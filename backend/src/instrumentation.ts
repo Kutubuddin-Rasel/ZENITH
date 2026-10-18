@@ -69,33 +69,6 @@ const useConsoleExporter = process.env.OTEL_TRACES_EXPORTER === 'console';
  * DEFENSE:
  * Any attribute matching these patterns has its value replaced with [REDACTED].
  */
-const SENSITIVE_ATTR_PATTERNS: RegExp[] = [
-  // Database: pg instrumentation captures full SQL statements
-  /^db\.statement$/,
-  /^db\.query\.text$/,
-
-  // HTTP headers that might slip through despite empty header config
-  /^http\.request\.header\./,
-  /^http\.response\.header\./,
-
-  // URL query params (may contain tokens, emails, etc.)
-  /^http\.url$/,
-  /^url\.full$/,
-
-  // Authentication/session attributes
-  /^http\.request\.header\.authorization$/,
-  /^http\.request\.header\.cookie$/,
-  /^http\.request\.header\.set-cookie$/,
-  /^http\.request\.header\.x-api-key$/,
-  /^http\.request\.header\.x-csrf-token$/,
-];
-
-/**
- * Attributes that should have query strings stripped (not fully redacted).
- * We keep the path for debugging but strip query params.
- */
-const URL_STRIP_PATTERNS: RegExp[] = [/^http\.target$/, /^url\.path$/];
-
 // =============================================================================
 // SANITIZING EXPORTER (Defense-in-Depth)
 // =============================================================================
@@ -112,17 +85,17 @@ const URL_STRIP_PATTERNS: RegExp[] = [/^http\.target$/, /^url\.path$/];
  * This is the standard pattern used by Datadog, Honeycomb, and Grafana
  * Cloud agents for pre-export data scrubbing.
  */
-class SanitizingExporter implements SpanExporter {
+export class SanitizingExporter implements SpanExporter {
   constructor(private readonly delegate: SpanExporter) {}
 
   export(
     spans: ReadableSpan[],
     resultCallback: (result: { code: number }) => void,
   ): void {
-    for (const span of spans) {
-      this.redactSpan(span);
-    }
-    this.delegate.export(spans, resultCallback);
+    this.delegate.export(
+      spans.map((span) => this.redactSpan(span)),
+      resultCallback,
+    );
   }
 
   async shutdown(): Promise<void> {
@@ -135,34 +108,80 @@ class SanitizingExporter implements SpanExporter {
     }
   }
 
-  /**
-   * Scrub sensitive attributes from a span in-place.
-   *
-   * ReadableSpan.attributes is typed as readonly, but the underlying
-   * object IS mutable. This is the accepted OTel community pattern
-   * for pre-export redaction.
-   */
-  private redactSpan(span: ReadableSpan): void {
-    const attrs = span.attributes as Record<
-      string,
-      string | number | boolean | undefined
-    >;
-
-    for (const key of Object.keys(attrs)) {
-      // Full redaction: replace value entirely
-      if (SENSITIVE_ATTR_PATTERNS.some((pattern) => pattern.test(key))) {
-        attrs[key] = '[REDACTED]';
-        continue;
-      }
-
-      // URL strip: keep path, remove query string
-      if (URL_STRIP_PATTERNS.some((pattern) => pattern.test(key))) {
-        const value = attrs[key];
-        if (typeof value === 'string' && value.includes('?')) {
-          attrs[key] = value.split('?')[0] + '?[REDACTED]';
-        }
-      }
+  /** Project a copy so another exporter cannot observe mutated input. */
+  private redactSpan(span: ReadableSpan): ReadableSpan {
+    const attributes: Record<string, string | number | boolean> = {};
+    for (const field of ['http.method', 'http.request.method']) {
+      const value = span.attributes[field];
+      if (
+        typeof value === 'string' &&
+        /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.test(value)
+      )
+        attributes[field] = value;
     }
+    for (const field of ['http.status_code', 'http.response.status_code']) {
+      const value = span.attributes[field];
+      if (
+        typeof value === 'number' &&
+        Number.isInteger(value) &&
+        value >= 100 &&
+        value <= 599
+      )
+        attributes[field] = value;
+    }
+    return {
+      name: 'application operation',
+      kind: span.kind,
+      startTime: span.startTime,
+      endTime: span.endTime,
+      duration: span.duration,
+      ended: span.ended,
+      parentSpanContext: span.parentSpanContext
+        ? {
+            traceId: span.parentSpanContext.traceId,
+            spanId: span.parentSpanContext.spanId,
+            traceFlags: span.parentSpanContext.traceFlags,
+          }
+        : undefined,
+      droppedAttributesCount: span.droppedAttributesCount,
+      droppedEventsCount: span.droppedEventsCount,
+      droppedLinksCount: span.droppedLinksCount,
+      attributes,
+      status: { code: span.status.code },
+      events: span.events.map((event) => ({
+        name: event.name === 'exception' ? 'exception' : 'event',
+        time: event.time,
+        attributes: {},
+      })),
+      links: span.links.map((link) => ({
+        context: {
+          traceId: link.context.traceId,
+          spanId: link.context.spanId,
+          traceFlags: link.context.traceFlags,
+        },
+        attributes: {},
+      })),
+      resource: resourceFromAttributes({
+        'service.name': 'zenith',
+        'deployment.environment.name': [
+          'development',
+          'test',
+          'production',
+          'staging',
+        ].includes(environment)
+          ? environment
+          : 'unknown',
+      }),
+      instrumentationScope: { name: 'zenith' },
+      spanContext: () => {
+        const context = span.spanContext();
+        return {
+          traceId: context.traceId,
+          spanId: context.spanId,
+          traceFlags: context.traceFlags,
+        };
+      },
+    };
   }
 }
 
@@ -240,7 +259,7 @@ if (isEnabled) {
     sdk
       .shutdown()
       .then(() => console.log('[OTel] SDK shut down gracefully'))
-      .catch((err: Error) => console.error('[OTel] SDK shutdown error:', err))
+      .catch(() => console.error('[OTel] SDK shutdown failed'))
       .finally(() => process.exit(0));
   };
 

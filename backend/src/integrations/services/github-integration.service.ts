@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import {
   TenantRepositoryFactory,
   type TenantRepository,
@@ -470,7 +471,10 @@ export class GitHubIntegrationService extends BaseIntegrationService {
       );
       return repos;
     } catch (error) {
-      this.logger.error('Failed to list user repositories:', error);
+      this.logger.error(
+        'Failed to list user repositories:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -685,7 +689,7 @@ export class GitHubIntegrationService extends BaseIntegrationService {
     } catch (error) {
       this.logger.error(
         `Error fetching repository ${repoName}:`,
-        error instanceof Error ? error.message : error,
+        safeDiagnostic(error).code,
       );
       throw error;
     }
@@ -860,7 +864,10 @@ export class GitHubIntegrationService extends BaseIntegrationService {
       );
       return syncedPRs;
     } catch (error) {
-      this.logger.error('Failed to sync GitHub pull requests:', error);
+      this.logger.error(
+        'Failed to sync GitHub pull requests:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -925,7 +932,10 @@ export class GitHubIntegrationService extends BaseIntegrationService {
       );
       return syncedCommits;
     } catch (error) {
-      this.logger.error('Failed to sync GitHub commits:', error);
+      this.logger.error(
+        'Failed to sync GitHub commits:',
+        safeDiagnostic(error),
+      );
       throw error;
     }
   }
@@ -994,7 +1004,10 @@ export class GitHubIntegrationService extends BaseIntegrationService {
           this.logger.log(`Unhandled GitHub webhook action: ${payload.action}`);
       }
     } catch (error) {
-      this.logger.error('Failed to handle GitHub webhook:', error);
+      this.logger.error(
+        'Failed to handle GitHub webhook:',
+        safeDiagnostic(error),
+      );
     }
   }
 
@@ -1162,7 +1175,10 @@ export class GitHubIntegrationService extends BaseIntegrationService {
         },
       );
     } catch (error) {
-      this.logger.error('Failed to create issue from PR:', error);
+      this.logger.error(
+        'Failed to create issue from PR:',
+        safeDiagnostic(error),
+      );
     }
   }
 
@@ -1191,7 +1207,10 @@ export class GitHubIntegrationService extends BaseIntegrationService {
         },
       );
     } catch (error) {
-      this.logger.error('Failed to link commit to issue:', error);
+      this.logger.error(
+        'Failed to link commit to issue:',
+        safeDiagnostic(error),
+      );
     }
   }
 

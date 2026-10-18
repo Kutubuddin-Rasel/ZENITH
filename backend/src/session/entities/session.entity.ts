@@ -1,3 +1,19 @@
+export const SESSION_PUBLIC_FIELDS = [
+  'sessionId',
+  'userId',
+  'organizationId',
+  'status',
+  'type',
+  'lastActivity',
+  'expiresAt',
+  'createdAt',
+  'isLocked',
+  'isSuspicious',
+] as const;
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -32,7 +48,12 @@ export enum SessionType {
 @Index('IDX_session_ip_address', ['ipAddress'])
 @Index('IDX_session_active', ['userId', 'lastActivity'])
 @Index('IDX_session_token_hash', ['tokenHash']) // For refresh token lookup
+@PublicFields(SESSION_PUBLIC_FIELDS)
 export class Session {
+  constructor() {
+    initializePublicView(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

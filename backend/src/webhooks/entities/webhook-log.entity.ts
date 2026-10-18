@@ -1,3 +1,16 @@
+export const WEBHOOK_LOG_PUBLIC_FIELDS = [
+  'id',
+  'webhookId',
+  'event',
+  'responseStatus',
+  'deliveryDuration',
+  'success',
+  'createdAt',
+] as const;
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -9,7 +22,12 @@ import {
 import { Webhook } from './webhook.entity';
 
 @Entity('webhook_logs')
+@PublicFields(WEBHOOK_LOG_PUBLIC_FIELDS)
 export class WebhookLog {
+  constructor() {
+    initializePublicView(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

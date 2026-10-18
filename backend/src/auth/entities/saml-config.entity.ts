@@ -1,3 +1,20 @@
+export const SAML_PUBLIC_FIELDS = [
+  'id',
+  'name',
+  'provider',
+  'status',
+  'issuer',
+  'cert',
+  'createdAt',
+  'updatedAt',
+  'lastUsedAt',
+  'organizationId',
+  'usageCount',
+] as const;
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -24,7 +41,12 @@ export enum SAMLStatus {
 }
 
 @Entity({ name: 'saml_configs' })
+@PublicFields(SAML_PUBLIC_FIELDS)
 export class SAMLConfig {
+  constructor() {
+    initializePublicView(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

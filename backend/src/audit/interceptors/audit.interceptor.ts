@@ -1,3 +1,5 @@
+import { safeRequestUrl } from '../../common/logging/sensitive-request.util';
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import {
   Injectable,
   NestInterceptor,
@@ -118,14 +120,14 @@ export class AuditInterceptor implements NestInterceptor {
           ),
           details: {
             method: request.method,
-            url: request.url,
+            url: safeRequestUrl(request.url),
             statusCode: (response as Record<string, unknown>)
               .statusCode as number,
             duration,
             className,
             handlerName: (handler as Record<string, unknown>).name as string,
             userAgent: request.get('User-Agent'),
-            referer: request.get('Referer'),
+            referer: undefined,
             contentLength: (response as { get: (name: string) => string }).get(
               'Content-Length',
             ),
@@ -152,7 +154,10 @@ export class AuditInterceptor implements NestInterceptor {
         await this.auditService.log(auditData);
       }
     } catch (error) {
-      this.logger.error('Failed to log audit event', String(error));
+      this.logger.error(
+        'Failed to log audit event',
+        safeDiagnostic(error).code,
+      );
     }
   }
 
@@ -192,14 +197,14 @@ export class AuditInterceptor implements NestInterceptor {
           ),
           details: {
             method: request.method,
-            url: request.url,
-            error: (error as Error).message,
-            stack: (error as Error).stack,
+            url: safeRequestUrl(request.url),
+            error: safeDiagnostic(error).code,
+            stack: undefined,
             duration,
             className,
             handlerName: (handler as Record<string, unknown>).name as string,
             userAgent: request.get('User-Agent'),
-            referer: request.get('Referer'),
+            referer: undefined,
           },
           userId: (user as { userId: string; email: string; name: string })
             ?.userId,
@@ -224,7 +229,10 @@ export class AuditInterceptor implements NestInterceptor {
         await this.auditService.log(auditData);
       }
     } catch (auditError) {
-      this.logger.error('Failed to log audit error event', auditError);
+      this.logger.error(
+        'Failed to log audit error event',
+        safeDiagnostic(auditError),
+      );
     }
   }
 
@@ -409,7 +417,7 @@ export class AuditInterceptor implements NestInterceptor {
     className: string,
     handlerName: string,
   ): string {
-    return `${method} ${url} - ${className}.${handlerName}`;
+    return `${method} ${safeRequestUrl(url)} - ${className}.${handlerName}`;
   }
 
   private generateErrorDescription(
@@ -419,7 +427,7 @@ export class AuditInterceptor implements NestInterceptor {
     handlerName: string,
     error: { message?: string },
   ): string {
-    return `${method} ${url} - ${className}.${handlerName} failed: ${error.message || 'Unknown error'}`;
+    return `${method} ${safeRequestUrl(url)} - ${className}.${handlerName} failed: ${safeDiagnostic(error).code}`;
   }
 
   private getClientIp(request: Request): string {

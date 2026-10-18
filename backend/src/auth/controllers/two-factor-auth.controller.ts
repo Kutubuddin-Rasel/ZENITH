@@ -192,7 +192,7 @@ export class TwoFactorAuthController {
       );
 
       if (process.env.NODE_ENV !== 'production') {
-        this.logger.debug(`[DEV ONLY] Recovery link: ${recoveryLink}`);
+        this.logger.debug('Recovery email requested');
       }
     }
 

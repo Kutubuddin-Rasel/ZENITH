@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import {
   Controller,
   Get,
@@ -379,7 +380,7 @@ export class AuditController {
         });
       }
 
-      const errMessage = error instanceof Error ? error.message : String(error);
+      const errMessage = safeDiagnostic(error).code;
 
       // Suppress client-abort noise in logs
       if (
@@ -387,7 +388,7 @@ export class AuditController {
         !errMessage.includes('ECONNRESET')
       ) {
         this.logger.error(
-          `Stream export error (org=${organizationId}): ${errMessage}`,
+          `Stream export error (org=${organizationId}): ${safeDiagnostic(error).code}`,
         );
       }
     } finally {

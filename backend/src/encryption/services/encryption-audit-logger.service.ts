@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   AuditEventType,
@@ -42,7 +43,7 @@ export class EncryptionAuditLoggerService extends EncryptionAuditLogger {
         userId: context.userId,
         resourceType: context.resourceType || 'data',
         resourceId: context.resourceId,
-        details: { success, ...(context.metadata ?? {}) },
+        details: { success },
       })
       .catch((err: unknown) =>
         this.logger.error('Failed to log encryption event', err),
@@ -61,7 +62,7 @@ export class EncryptionAuditLoggerService extends EncryptionAuditLogger {
         userId: context.userId,
         resourceType: context.resourceType || 'data',
         resourceId: context.resourceId,
-        details: { success, ...(context.metadata ?? {}) },
+        details: { success },
       })
       .catch((err: unknown) =>
         this.logger.error('Failed to log decryption event', err),
@@ -86,8 +87,7 @@ export class EncryptionAuditLoggerService extends EncryptionAuditLogger {
         resourceId: context?.resourceId,
         details: {
           operation,
-          errorMessage:
-            error instanceof Error ? error.message : 'Unknown error',
+          errorMessage: safeDiagnostic(error).code,
         },
       })
       .catch((err: unknown) =>
@@ -111,8 +111,7 @@ export class EncryptionAuditLoggerService extends EncryptionAuditLogger {
         resourceType: context?.resourceType || 'data',
         resourceId: context?.resourceId,
         details: {
-          errorMessage:
-            error instanceof Error ? error.message : 'Unknown error',
+          errorMessage: safeDiagnostic(error).code,
         },
       })
       .catch((err: unknown) =>

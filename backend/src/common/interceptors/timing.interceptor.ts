@@ -159,61 +159,6 @@ export class TimingInterceptor implements NestInterceptor<unknown, unknown> {
       return request.route.path;
     }
 
-    // 2. For routes without parameters, the base path is safe
-    // Check if URL appears to have no dynamic segments
-    const urlPath = request.path || request.url.split('?')[0];
-
-    // Simple heuristic: if path has only lowercase letters, numbers, hyphens
-    // and doesn't contain what looks like a UUID or numeric ID, use it
-    const pathSegments = urlPath.split('/').filter(Boolean);
-    const hasLikelyParameter = pathSegments.some((segment) => {
-      // UUID pattern
-      if (
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-          segment,
-        )
-      ) {
-        return true;
-      }
-      // Numeric ID
-      if (/^\d+$/.test(segment)) {
-        return true;
-      }
-      // Long alphanumeric (likely ID)
-      if (/^[a-zA-Z0-9]{20,}$/.test(segment)) {
-        return true;
-      }
-      return false;
-    });
-
-    if (!hasLikelyParameter && urlPath.length < 100) {
-      return urlPath;
-    }
-
-    // 3. Normalize path by replacing likely IDs with placeholders
-    const normalizedPath = urlPath
-      .split('/')
-      .map((segment) => {
-        // UUID
-        if (
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-            segment,
-          )
-        ) {
-          return ':id';
-        }
-        // Numeric ID
-        if (/^\d+$/.test(segment)) {
-          return ':id';
-        }
-        // Long alphanumeric
-        if (/^[a-zA-Z0-9]{20,}$/.test(segment)) {
-          return ':id';
-        }
-        return segment;
-      })
-      .join('/');
-
-    return normalizedPath || 'UNKNOWN_ROUTE';
+    return 'UNKNOWN_ROUTE';
   }
 }

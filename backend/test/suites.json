@@ -13,7 +13,9 @@
     "test/integration/tenant-rls.integration.spec.ts",
     "test/integration/target-authorization.integration.spec.ts",
     "test/integration/sensitive-visibility.integration.spec.ts",
-    "test/integration/inbound-callback-authenticity.integration.spec.ts"
+    "test/integration/inbound-callback-authenticity.integration.spec.ts",
+    "test/integration/secret-protection.integration.spec.ts",
+    "test/integration/credential-key-startup.integration.spec.ts"
   ],
   "e2e": [
     "test/app.e2e-spec.ts",
@@ -24,7 +26,8 @@
     "test/e2e/tenant-context.e2e.spec.ts",
     "test/e2e/target-authorization.e2e.spec.ts",
     "test/e2e/sensitive-visibility.e2e.spec.ts",
-    "test/e2e/inbound-callback-authenticity.e2e.spec.ts"
+    "test/e2e/inbound-callback-authenticity.e2e.spec.ts",
+    "test/e2e/secret-protection.e2e.spec.ts"
   ],
   "excluded": {
     "src/access-control/access-control.service.spec.ts.todo": "Legacy non-executable candidate; P0-C3/P7 owner.",

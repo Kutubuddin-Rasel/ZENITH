@@ -1,3 +1,5 @@
+import { ENCRYPTION_SERVICE_TOKEN } from '../../common/constants/encryption.tokens';
+import type { IEncryptionService } from '../../common/interfaces/encryption.interfaces';
 import { NotImplementedException } from '@nestjs/common';
 // src/email/services/email-dispatch.service.ts
 import {
@@ -15,6 +17,7 @@ import {
   EMAIL_QUEUE_NAME,
   EmailDeliveryReceipt,
   EmailJobData,
+  ProtectedEmailJobData,
   EmailJobName,
   GenericEmailSpec,
   IEmailDispatch,
@@ -56,9 +59,14 @@ export class EmailDispatchService implements IEmailDispatch, IEmailSender {
 
   constructor(
     @InjectQueue(EMAIL_QUEUE_NAME)
-    private readonly emailQueue: Queue<EmailJobData, EmailDeliveryReceipt>,
+    private readonly emailQueue: Queue<
+      ProtectedEmailJobData,
+      EmailDeliveryReceipt
+    >,
     @Inject(EMAIL_RATE_LIMITER_TOKEN)
     private readonly rateLimiter: IEmailRateLimiter,
+    @Inject(ENCRYPTION_SERVICE_TOKEN)
+    private readonly encryption: IEncryptionService,
   ) {}
 
   // ==========================================================================
@@ -126,7 +134,23 @@ export class EmailDispatchService implements IEmailDispatch, IEmailSender {
     // Deterministic jobId → O(1) dedup. BullMQ refuses an add() whose id is
     // already resident, so a duplicated event or a caller retry collapses into
     // the job already queued instead of sending the recipient two copies.
-    const job = await this.emailQueue.add(jobName, data, {
+    let protectedData: ProtectedEmailJobData;
+    if (data.type === EMAIL_JOB_NAMES.SEND_INVITATION) {
+      const { inviteLink, ...metadata } = data;
+      protectedData = {
+        ...metadata,
+        encryptedInviteLink: this.encryption.encrypt(inviteLink),
+      };
+    } else if (data.type === EMAIL_JOB_NAMES.SEND_TOKEN_LINK) {
+      const { link, ...metadata } = data;
+      protectedData = {
+        ...metadata,
+        encryptedLink: this.encryption.encrypt(link),
+      };
+    } else {
+      protectedData = data;
+    }
+    const job = await this.emailQueue.add(jobName, protectedData, {
       jobId: buildEmailJobId(data),
     });
 
@@ -141,7 +165,7 @@ export class EmailDispatchService implements IEmailDispatch, IEmailSender {
    */
   private assertValidAddress(email: string): void {
     if (!email || !emailValidator.validate(email)) {
-      throw new BadRequestException(`Invalid email address format: "${email}"`);
+      throw new BadRequestException('Invalid email address format');
     }
   }
 }

@@ -45,7 +45,10 @@ import {
   IEmailTransport,
   EMAIL_JOB_NAMES,
   EmailJobData,
+  ProtectedEmailJobData,
 } from '../../src/email';
+import { ENCRYPTION_SERVICE_TOKEN } from '../../src/common/constants/encryption.tokens';
+import type { IEncryptionService } from '../../src/common/interfaces/encryption.interfaces';
 import { Queue, QueueEvents, Worker } from 'bullmq';
 import { createApplication, withTenantScope } from '../harness/application';
 import { closeSetupDatabase } from '../harness/setup-database';
@@ -1705,7 +1708,9 @@ describe('C4 real sensitive release boundaries (INT / SEC / CONC / RETRY)', () =
       sentAt: new Date().toISOString(),
     });
     const processor = registeredProvider<{
-      process(job: Job<EmailJobData, unknown, string>): Promise<unknown>;
+      process(
+        job: Job<EmailJobData | ProtectedEmailJobData, unknown, string>,
+      ): Promise<unknown>;
     }>(app, 'EmailProcessor');
     for (const type of [
       EMAIL_JOB_NAMES.SEND_GENERIC,
@@ -1760,18 +1765,20 @@ describe('C4 real sensitive release boundaries (INT / SEC / CONC / RETRY)', () =
         type: EMAIL_JOB_NAMES.SEND_TOKEN_LINK,
         to: 'synthetic@example.invalid',
         purpose: 'password-reset',
-        link: 'http://127.0.0.1:3001/reset?token=synthetic',
+        encryptedLink: app
+          .get<IEncryptionService>(ENCRYPTION_SERVICE_TOKEN)
+          .encrypt('http://127.0.0.1:3001/reset?token=synthetic'),
         expiresIn: '15 minutes',
         userName: 'synthetic',
       },
       attemptsMade: 0,
       opts: { attempts: 3 },
-    } as Job<EmailJobData, unknown, string>;
+    } as Job<ProtectedEmailJobData, unknown, string>;
     delivery.mockRejectedValueOnce(
       new Error('Controlled local transport failure'),
     );
     await expect(processor.process(token)).rejects.toThrow(
-      'Controlled local transport failure',
+      'ACCOUNT_EMAIL_DELIVERY_FAILED',
     );
     await expect(processor.process(token)).resolves.toMatchObject({
       messageId: 'local-recording-receipt',

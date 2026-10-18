@@ -1,10 +1,5 @@
 {
-  "moduleFileExtensions": [
-    "js",
-    "json",
-    "ts",
-    "cjs"
-  ],
+  "moduleFileExtensions": ["js", "json", "ts", "cjs"],
   "rootDir": "..",
   "testTimeout": 30000,
   "testEnvironment": "<rootDir>/test/harness/environment.cjs",
@@ -14,9 +9,7 @@
   "moduleNameMapper": {
     "^src/(.*)$": "<rootDir>/src/$1"
   },
-  "setupFilesAfterEnv": [
-    "<rootDir>/test/harness/assertions.ts"
-  ],
+  "setupFilesAfterEnv": ["<rootDir>/test/harness/assertions.ts"],
   "testMatch": [
     "<rootDir>/test/app.e2e-spec.ts",
     "<rootDir>/test/e2e/integration-creation.e2e.spec.ts",
@@ -26,6 +19,7 @@
     "<rootDir>/test/e2e/tenant-context.e2e.spec.ts",
     "<rootDir>/test/e2e/target-authorization.e2e.spec.ts",
     "<rootDir>/test/e2e/sensitive-visibility.e2e.spec.ts",
-    "<rootDir>/test/e2e/inbound-callback-authenticity.e2e.spec.ts"
+    "<rootDir>/test/e2e/inbound-callback-authenticity.e2e.spec.ts",
+    "<rootDir>/test/e2e/secret-protection.e2e.spec.ts"
   ]
 }

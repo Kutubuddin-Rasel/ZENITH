@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 // src/email/listeners/invitation-created.listener.ts
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
@@ -42,7 +43,7 @@ export class InvitationCreatedListener {
         orgName: event.organizationName,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Unknown error';
+      const msg = safeDiagnostic(err).code;
       this.logger.warn(`Failed to queue invitation email: ${msg}`);
     }
   }

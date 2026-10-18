@@ -381,7 +381,7 @@ describe('SAML containment (registered module and bounded HTTP)', () => {
         expect(response.text).not.toContain(privateCanary);
         expect(response.headers['set-cookie']).toBeUndefined();
       }
-      expect(user).toEqual(before);
+      expect(Object.fromEntries(Object.entries(user))).toEqual(before);
       for (const method of Object.values(configStore))
         expect(method).not.toHaveBeenCalled();
       for (const method of Object.values(userStore))

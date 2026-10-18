@@ -1,3 +1,4 @@
+import { publicIntegrationError } from '../dto/integration-response.dto';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -118,7 +119,8 @@ export class IntegrationAlertService implements IIntegrationAlertOrchestrator {
           integrationType: integration.type,
           severity: 'critical',
           message:
-            integration.lastErrorMessage || 'Integration is in error state',
+            publicIntegrationError(integration.lastErrorMessage) ||
+            'Integration is in error state',
         });
       } else if (integration.healthStatus === IntegrationStatus.WARNING) {
         warning++;
@@ -157,17 +159,17 @@ export class IntegrationAlertService implements IIntegrationAlertOrchestrator {
     const severity =
       level === 'error' ? AlertSeverity.CRITICAL : AlertSeverity.WARNING;
     this.logger.error(
-      `Integration health degraded for ${integration.name} (${integration.type}): ${level}`,
+      `Integration health degraded for ${integration.id} (${integration.type}): ${level}`,
     );
     const payload: AlertPayload = {
       severity,
-      title: `Integration Health Degraded: ${integration.name}`,
-      message: `${integration.name} (${integration.type}) health status is ${level}`,
+      title: `Integration Health Degraded: ${integration.id}`,
+      message: `${integration.id} (${integration.type}) health status is ${level}`,
       context: {
         integrationId: integration.id,
         integrationType: integration.type,
         healthStatus: integration.healthStatus,
-        lastError: integration.lastErrorMessage,
+        lastError: publicIntegrationError(integration.lastErrorMessage),
         lastErrorAt: integration.lastErrorAt,
       },
       timestamp: new Date().toISOString(),
@@ -180,17 +182,17 @@ export class IntegrationAlertService implements IIntegrationAlertOrchestrator {
     failureCount: number,
   ): void {
     this.logger.error(
-      `Integration ${integration.name} has ${failureCount} consecutive sync failures`,
+      `Integration ${integration.id} has ${failureCount} consecutive sync failures`,
     );
     const payload: AlertPayload = {
       severity: AlertSeverity.CRITICAL,
-      title: `Repeated Sync Failures: ${integration.name}`,
-      message: `${integration.name} has ${failureCount} consecutive sync failures`,
+      title: `Repeated Sync Failures: ${integration.id}`,
+      message: `${integration.id} has ${failureCount} consecutive sync failures`,
       context: {
         integrationId: integration.id,
         integrationType: integration.type,
         failureCount,
-        lastError: integration.lastErrorMessage,
+        lastError: publicIntegrationError(integration.lastErrorMessage),
         lastErrorAt: integration.lastErrorAt,
       },
       timestamp: new Date().toISOString(),
@@ -204,12 +206,12 @@ export class IntegrationAlertService implements IIntegrationAlertOrchestrator {
   ): void {
     const hoursSinceSync = Math.floor(timeSinceSync / (60 * 60 * 1000));
     this.logger.warn(
-      `Integration ${integration.name} hasn't synced in ${hoursSinceSync} hours`,
+      `Integration ${integration.id} hasn't synced in ${hoursSinceSync} hours`,
     );
     const payload: AlertPayload = {
       severity: AlertSeverity.WARNING,
-      title: `Stale Sync: ${integration.name}`,
-      message: `${integration.name} hasn't synced in ${hoursSinceSync} hours`,
+      title: `Stale Sync: ${integration.id}`,
+      message: `${integration.id} hasn't synced in ${hoursSinceSync} hours`,
       context: {
         integrationId: integration.id,
         integrationType: integration.type,

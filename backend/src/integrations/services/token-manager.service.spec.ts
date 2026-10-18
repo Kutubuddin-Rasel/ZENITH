@@ -13,6 +13,7 @@ describe('TokenManagerService', () => {
   const mockIntegrationRepo = {
     findOne: jest.fn(),
     save: jest.fn(),
+    update: jest.fn(),
     find: jest.fn(),
   };
 
@@ -99,10 +100,12 @@ describe('TokenManagerService', () => {
         },
       } as Integration;
 
-      mockIntegrationRepo.findOne.mockResolvedValue(expiredIntegration);
-      mockIntegrationService.getAccessToken
-        .mockReturnValueOnce('expired-token')
-        .mockReturnValueOnce('new-token');
+      mockIntegrationRepo.findOne
+        .mockResolvedValueOnce(expiredIntegration)
+        .mockResolvedValue(refreshedIntegration);
+      mockIntegrationService.getAccessToken.mockImplementation(
+        (value: Integration) => value.authConfig.accessToken,
+      );
       mockIntegrationService.getRefreshToken.mockReturnValue('refresh-token');
       mockOAuthService.refreshAccessToken.mockResolvedValue({
         access_token: 'new-token',
@@ -115,6 +118,14 @@ describe('TokenManagerService', () => {
       const result = await service.executeWithTokenRefresh('1', mockFn);
 
       expect(result).toBe('success');
+      expect(mockFn).toHaveBeenCalledWith('new-token');
+      expect(mockIntegrationRepo.save).not.toHaveBeenCalled();
+      const metadataUpdate = mockIntegrationRepo.update.mock.calls[0] as [
+        string,
+        Record<string, unknown>,
+      ];
+      expect(metadataUpdate[0]).toBe('1');
+      expect(metadataUpdate[1]).not.toHaveProperty('authConfig');
     });
   });
 

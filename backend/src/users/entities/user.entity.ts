@@ -1,3 +1,20 @@
+export const USER_PUBLIC_FIELDS = [
+  'id',
+  'email',
+  'name',
+  'isSuperAdmin',
+  'isActive',
+  'defaultRole',
+  'mustChangePassword',
+  'avatarUrl',
+  'emailVerified',
+  'emailVerificationExpiry',
+  'organizationId',
+] as const;
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -15,7 +32,12 @@ import { Organization } from '../../organizations/entities/organization.entity';
 @Index('IDX_user_email_verification_token', ['emailVerificationToken'])
 // @Index('IDX_user_name_search') // Requires pg_trgm
 // @Index('IDX_user_email_search') // Requires pg_trgm
+@PublicFields(USER_PUBLIC_FIELDS)
 export class User {
+  constructor() {
+    initializePublicView(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

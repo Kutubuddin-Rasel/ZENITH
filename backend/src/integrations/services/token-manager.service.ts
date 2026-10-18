@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { TenantRepository, TenantRepositoryFactory } from '../../core/tenant';
 import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -67,8 +68,8 @@ export class TokenManagerService {
       where: { id: integrationId },
     });
 
-    if (!integration) {
-      throw new Error(`Integration ${integrationId} not found`);
+    if (!integration || integration.isActive === false) {
+      throw new Error('Integration unavailable');
     }
 
     // Check if token needs refresh (expired or expiring soon)
@@ -179,28 +180,41 @@ export class TokenManagerService {
         expiresAt,
       );
 
+      const refreshed = await this.integrationRepo.findOne({
+        where: { id: integration.id },
+      });
+      if (!refreshed) throw new Error('Integration unavailable after refresh');
+      integration.authConfig = refreshed.authConfig;
+
       // Update health status
       integration.healthStatus = IntegrationStatus.HEALTHY;
       integration.lastErrorAt = null;
       integration.lastErrorMessage = null;
-      await this.integrationRepo.save(integration);
+      await this.integrationRepo.update(integration.id, {
+        healthStatus: integration.healthStatus,
+        lastErrorAt: integration.lastErrorAt,
+        lastErrorMessage: integration.lastErrorMessage,
+      });
 
       this.logger.log(
         `Successfully refreshed token for integration ${integration.id}`,
       );
     } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : 'Unknown error';
+      const errorMessage = 'OAuth refresh unavailable';
 
       // Update health status to error
       integration.healthStatus = IntegrationStatus.ERROR;
       integration.lastErrorAt = new Date();
       integration.lastErrorMessage = `Token refresh failed: ${errorMessage}`;
-      await this.integrationRepo.save(integration);
+      await this.integrationRepo.update(integration.id, {
+        healthStatus: integration.healthStatus,
+        lastErrorAt: integration.lastErrorAt,
+        lastErrorMessage: integration.lastErrorMessage,
+      });
 
       this.logger.error(
         `Failed to refresh token for integration ${integration.id}:`,
-        error,
+        safeDiagnostic(error),
       );
 
       throw new Error(
@@ -253,7 +267,7 @@ export class TokenManagerService {
       where: { id: integrationId },
     });
 
-    if (!integration) {
+    if (!integration || integration.isActive === false) {
       return false;
     }
 

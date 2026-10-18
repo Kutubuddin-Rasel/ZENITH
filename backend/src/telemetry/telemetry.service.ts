@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../common/logging/safe-diagnostic.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -108,7 +109,7 @@ export class TelemetryService {
       // Prometheus: Record failed queue dispatch
       this.telemetryMetrics.recordHeartbeatFailed();
 
-      const errMsg = error instanceof Error ? error.message : String(error);
+      const errMsg = safeDiagnostic(error).code;
       span.setStatus({ code: SpanStatusCode.ERROR, message: errMsg });
       this.logger.error(`Heartbeat ingestion failed: ${errMsg}`);
       throw error;

@@ -4,7 +4,10 @@ import { TransformInterceptor } from './transform.interceptor';
 
 describe('TransformInterceptor release shape', () => {
   const context = {
-    switchToHttp: () => ({ getResponse: () => ({ statusCode: 201 }) }),
+    switchToHttp: () => ({
+      getResponse: () => ({ statusCode: 201 }),
+      getRequest: () => ({}),
+    }),
   } as unknown as ExecutionContext;
   it('preserves native StreamableFile identity for private byte transport', async () => {
     const file = new StreamableFile(Buffer.from('synthetic approved CSV'));

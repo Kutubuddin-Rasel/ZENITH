@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../common/logging/safe-diagnostic.util';
 import { Module, OnModuleInit, Logger } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule, InjectQueue } from '@nestjs/bullmq';
@@ -121,7 +122,7 @@ export class TelemetryModule implements OnModuleInit {
         'Registered prune-old-metrics repeatable job (daily 03:00 UTC)',
       );
     } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
+      const errMsg = safeDiagnostic(error).code;
       this.logger.error(`Failed to register repeatable jobs: ${errMsg}`);
     }
   }

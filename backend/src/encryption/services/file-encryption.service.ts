@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
@@ -396,7 +397,7 @@ export class FileEncryptionService {
       await fs.unlink(filePath);
       this.logger.log(`File deleted: ${encryptedName}`);
     } catch (error) {
-      this.logger.error('File deletion failed', error);
+      this.logger.error('File deletion failed', safeDiagnostic(error));
       throw new Error('File deletion failed');
     }
   }
@@ -435,7 +436,10 @@ export class FileEncryptionService {
         .digest('hex');
       return checksum === encryptedFile.checksum;
     } catch (error) {
-      this.logger.error('File integrity verification failed', error);
+      this.logger.error(
+        'File integrity verification failed',
+        safeDiagnostic(error),
+      );
       return false;
     }
   }
@@ -470,7 +474,10 @@ export class FileEncryptionService {
         compressionRatio: encryptedSize > 0 ? totalSize / encryptedSize : 0,
       };
     } catch (error) {
-      this.logger.error('Failed to get encryption stats', error);
+      this.logger.error(
+        'Failed to get encryption stats',
+        safeDiagnostic(error),
+      );
       return {
         totalFiles: 0,
         totalSize: 0,

@@ -1,3 +1,4 @@
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import type {
@@ -76,7 +77,7 @@ export class CircuitAuditLoggerAdapter implements ICircuitAuditLogger {
     } catch (error: unknown) {
       this.logger.error(
         `Failed to log audit event for ${action}:`,
-        error instanceof Error ? error.message : 'Unknown error',
+        safeDiagnostic(error).code,
       );
     }
   }
