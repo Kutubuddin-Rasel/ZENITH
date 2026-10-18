@@ -2,6 +2,7 @@ import { instanceToPlain } from 'class-transformer';
 import { randomBytes } from 'crypto';
 import { Integration, IntegrationType } from '../entities/integration.entity';
 import {
+  publicIntegrationConfig,
   toIntegrationResponse,
   toSyncLogResponse,
 } from './integration-response.dto';
@@ -98,6 +99,15 @@ describe('D2 explicit public credential representations', () => {
     });
     expect(JSON.stringify(toSyncLogResponse(row))).not.toContain(canary);
     expect(toSyncLogResponse(row).details?.recordsProcessed).toBe(1);
+  });
+  it('bounds historical JSON sync frequencies without coercing provider objects', () => {
+    expect(
+      publicIntegrationConfig({
+        syncSettings: { enabled: true, frequency: { toString: null } },
+      }),
+    ).toEqual({
+      syncSettings: { enabled: true, frequency: 'daily', batchSize: 1 },
+    });
   });
   it('separates public SAML certificate metadata from private configuration without activating SAML', () => {
     const row = Object.assign(new SAMLConfig(), {

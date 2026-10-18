@@ -138,9 +138,8 @@ export abstract class KeyProvider {
   abstract getLegacyDatabaseKey(): Buffer;
 
   /**
-   * Resolve the key bytes for a specific version. Falls back to the
-   * current master key for `undefined`, `0`, or unknown versions; the
-   * caller is responsible for surfacing the fallback in logs.
+   * Resolve a current or retained key version. `undefined` and `0` retain
+   * the legacy current-key contract; malformed or unknown versions reject.
    */
   abstract getKeyForVersion(version?: number): Buffer;
 

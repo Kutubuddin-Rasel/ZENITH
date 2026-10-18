@@ -46,7 +46,10 @@ export class EncryptionAuditLoggerService extends EncryptionAuditLogger {
         details: { success },
       })
       .catch((err: unknown) =>
-        this.logger.error('Failed to log encryption event', err),
+        this.logger.error(
+          'Failed to log encryption event',
+          safeDiagnostic(err),
+        ),
       );
   }
 
@@ -65,7 +68,10 @@ export class EncryptionAuditLoggerService extends EncryptionAuditLogger {
         details: { success },
       })
       .catch((err: unknown) =>
-        this.logger.error('Failed to log decryption event', err),
+        this.logger.error(
+          'Failed to log decryption event',
+          safeDiagnostic(err),
+        ),
       );
   }
 
@@ -91,7 +97,10 @@ export class EncryptionAuditLoggerService extends EncryptionAuditLogger {
         },
       })
       .catch((err: unknown) =>
-        this.logger.error('Failed to log encryption failure', err),
+        this.logger.error(
+          'Failed to log encryption failure',
+          safeDiagnostic(err),
+        ),
       );
   }
 
@@ -115,7 +124,10 @@ export class EncryptionAuditLoggerService extends EncryptionAuditLogger {
         },
       })
       .catch((err: unknown) =>
-        this.logger.error('Failed to log decryption failure', err),
+        this.logger.error(
+          'Failed to log decryption failure',
+          safeDiagnostic(err),
+        ),
       );
   }
 
@@ -143,7 +155,7 @@ export class EncryptionAuditLoggerService extends EncryptionAuditLogger {
         },
       })
       .catch((err: unknown) =>
-        this.logger.error('Failed to log key rotation', err),
+        this.logger.error('Failed to log key rotation', safeDiagnostic(err)),
       );
   }
 
@@ -170,7 +182,10 @@ export class EncryptionAuditLoggerService extends EncryptionAuditLogger {
         },
       })
       .catch((err: unknown) =>
-        this.logger.error('Failed to log rotation completion', err),
+        this.logger.error(
+          'Failed to log rotation completion',
+          safeDiagnostic(err),
+        ),
       );
   }
 }

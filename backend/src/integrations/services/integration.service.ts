@@ -198,11 +198,10 @@ export class IntegrationService {
     if (name) integration.name = name;
     if (config)
       integration.config = {
-        ...config,
-        ...(!Object.prototype.hasOwnProperty.call(config, 'webhookUrl') &&
-        integration.config.webhookUrl
-          ? { webhookUrl: integration.config.webhookUrl }
-          : {}),
+        ...integration.config,
+        ...Object.fromEntries(
+          Object.entries(config).filter(([, value]) => value !== undefined),
+        ),
       };
     if (isActive !== undefined) integration.isActive = isActive;
 

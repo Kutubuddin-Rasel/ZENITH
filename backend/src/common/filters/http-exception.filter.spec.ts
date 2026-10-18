@@ -79,6 +79,25 @@ describe('D2 actual HTTP exception release', () => {
     );
     expect(JSON.stringify(body.mock.calls).includes(canary)).toBe(false);
   });
+  it.each([
+    'GITHUB_CALLBACK_UNAVAILABLE',
+    'PROJECT_TEMPLATE_CREATION_UNAVAILABLE',
+    'RESOURCE_VISIBILITY_UNAVAILABLE',
+    'SYSTEM_ANALYTICS_UNAVAILABLE',
+    'AUTOMATION_ACTION_UNAVAILABLE',
+    'WEBHOOK_DISPATCH_UNAVAILABLE',
+    'NOTIFICATION_DISPATCH_UNAVAILABLE',
+  ])('retains the existing %s contract without private suffixes', (code) => {
+    new HttpExceptionFilter().catch(
+      new HttpException(`${code}: ${canary}`, 501),
+      host,
+    );
+    expect(status).toHaveBeenCalledWith(501);
+    expect(body.mock.calls[0][0].message).toContain(`${code}:`);
+    expect(JSON.stringify({ body: body.mock.calls, logs })).not.toContain(
+      canary,
+    );
+  });
   it('reports validation fields without targets, values or custom constraint text', () => {
     const error = validationFailure([
       {

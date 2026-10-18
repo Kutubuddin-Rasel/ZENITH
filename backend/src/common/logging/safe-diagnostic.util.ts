@@ -73,10 +73,24 @@ export function safePublicMessage(message: unknown, fallback: string): string {
       'BILLING_CALLBACK_UNAVAILABLE: Approved durable billing acceptance is required',
     PROVIDER_CALLBACK_UNAVAILABLE:
       'PROVIDER_CALLBACK_UNAVAILABLE: Approved event authority and acceptance are required',
+    GITHUB_CALLBACK_UNAVAILABLE:
+      'GITHUB_CALLBACK_UNAVAILABLE: Approved event authority and durable acceptance are required',
     PRIVATE_DELIVERY_UNAVAILABLE:
       'PRIVATE_DELIVERY_UNAVAILABLE: Recipient authority is not defined',
     COMPLIANCE_UNAVAILABLE:
       'COMPLIANCE_UNAVAILABLE: Compliance criteria have not been approved (D-04)',
+    PROJECT_TEMPLATE_CREATION_UNAVAILABLE:
+      'PROJECT_TEMPLATE_CREATION_UNAVAILABLE: Template seeding requires one transaction across all participants',
+    RESOURCE_VISIBILITY_UNAVAILABLE:
+      'RESOURCE_VISIBILITY_UNAVAILABLE: Personnel and team reader policy is not approved',
+    SYSTEM_ANALYTICS_UNAVAILABLE:
+      'SYSTEM_ANALYTICS_UNAVAILABLE: Organization-wide project authority is not approved',
+    AUTOMATION_ACTION_UNAVAILABLE:
+      'AUTOMATION_ACTION_UNAVAILABLE: Action execution is not approved (D-05/D-06)',
+    WEBHOOK_DISPATCH_UNAVAILABLE:
+      'WEBHOOK_DISPATCH_UNAVAILABLE: Background audience authority is not approved',
+    NOTIFICATION_DISPATCH_UNAVAILABLE:
+      'NOTIFICATION_DISPATCH_UNAVAILABLE: Background authority is not approved',
     AI_UNAVAILABLE: 'AI_UNAVAILABLE: Provider use is not approved',
     RAG_UNAVAILABLE: 'RAG_UNAVAILABLE: Provider use is not approved',
   };

@@ -50,11 +50,11 @@ export function publicIntegrationConfig(
   if (Object.keys(sync).length)
     output.syncSettings = {
       enabled: sync.enabled === true,
-      frequency: ['realtime', 'hourly', 'daily'].includes(
-        String(sync.frequency),
-      )
-        ? sync.frequency
-        : 'daily',
+      frequency:
+        typeof sync.frequency === 'string' &&
+        ['realtime', 'hourly', 'daily'].includes(sync.frequency)
+          ? sync.frequency
+          : 'daily',
       batchSize:
         typeof sync.batchSize === 'number' &&
         Number.isSafeInteger(sync.batchSize) &&

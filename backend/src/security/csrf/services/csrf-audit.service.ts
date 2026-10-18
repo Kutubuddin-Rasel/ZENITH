@@ -5,6 +5,8 @@ import {
   AuditSeverity,
 } from '../../../audit/entities/audit-log.entity';
 import { AuditService } from '../../../audit/services/audit.service';
+import { safeDiagnostic } from '../../../common/logging/safe-diagnostic.util';
+import { safeRequestUrl } from '../../../common/logging/sensitive-request.util';
 import {
   CsrfFailureContext,
   ICsrfAuditor,
@@ -32,6 +34,7 @@ export class CsrfAuditService extends ICsrfAuditor {
   }
 
   async logFailure(context: CsrfFailureContext): Promise<void> {
+    const path = safeRequestUrl(context.path);
     try {
       await this.auditService.log({
         organizationId: SYSTEM_TENANT_ID,
@@ -45,18 +48,21 @@ export class CsrfAuditService extends ICsrfAuditor {
         details: {
           failureReason: context.reason,
           guardType: 'stateful',
-          path: context.path,
+          path,
           method: context.method,
           isAuthenticated: context.isAuthenticated,
           hasHeaderToken: context.hasHeaderToken,
         },
       });
     } catch (error) {
-      this.logger.error('Failed to log CSRF_VALIDATION_FAILED event', error);
+      this.logger.error(
+        'Failed to log CSRF_VALIDATION_FAILED event',
+        safeDiagnostic(error),
+      );
     }
 
     this.logger.warn(
-      `CSRF BLOCKED (Stateful): ${context.reason} | ${context.method} ${context.path} | IP: ${context.clientIp} | User: ${context.userId || 'anonymous'}`,
+      `CSRF BLOCKED (Stateful): ${context.reason} | ${context.method} ${path} | IP: ${context.clientIp} | User: ${context.userId || 'anonymous'}`,
     );
   }
 
@@ -76,7 +82,10 @@ export class CsrfAuditService extends ICsrfAuditor {
         },
       });
     } catch (error) {
-      this.logger.error('Failed to log CSRF ban trigger event', error);
+      this.logger.error(
+        'Failed to log CSRF ban trigger event',
+        safeDiagnostic(error),
+      );
     }
   }
 }

@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Request } from 'express';
+import { safeRequestUrl } from '../../../common/logging/sensitive-request.util';
 import { CSRF_CONFIG_TOKEN } from '../constants/csrf.tokens';
 import {
   CsrfRequestSnapshot,
@@ -39,7 +40,7 @@ export class ExpressCsrfRequestContext extends ICsrfRequestContext {
       userId: typed.user?.userId || typed.user?.id || typed.user?.sub || null,
       csrfHeader: this.readHeader(request, this.config.headerName),
       isBearerAuth: this.hasBearerAuth(request),
-      path: request.path || request.url,
+      path: safeRequestUrl(request.path || request.url),
       method: request.method,
       userAgent: request.headers['user-agent'] || 'unknown',
     };

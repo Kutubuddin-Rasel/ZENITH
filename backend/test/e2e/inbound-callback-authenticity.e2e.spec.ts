@@ -261,7 +261,14 @@ describe('D1 inbound callback authenticity (registered AppModule HTTP)', () => {
     const raw =
       '{"action":"deleted","installation":{"id":902},"organizationId":"untrusted"}';
     const before = await fixture.counts();
-    await github(raw, githubSignature(raw), 'installation').expect(501);
+    const response = await github(
+      raw,
+      githubSignature(raw),
+      'installation',
+    ).expect(501);
+    expect((response.body as { message: string }).message).toContain(
+      'GITHUB_CALLBACK_UNAVAILABLE',
+    );
     expect(await fixture.counts()).toEqual(before);
     fixture.record('signed-account-event-contained', {
       status: 501,

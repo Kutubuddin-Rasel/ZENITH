@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { safeDiagnostic } from '../../common/logging/safe-diagnostic.util';
 
 interface RetryOptions {
   maxRetries?: number;
@@ -85,7 +86,7 @@ export class RateLimitService {
 
         this.logger.warn(
           `Request failed (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${actualDelay}ms...`,
-          lastError.message,
+          safeDiagnostic(error),
         );
 
         // Wait before retry

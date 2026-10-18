@@ -127,6 +127,12 @@ describe('ExpressCsrfRequestContext', () => {
     });
   });
 
+  it('protects invitation capabilities before creating diagnostic context', () => {
+    expect(
+      ctx.extract(buildRequest({ path: '/invites/private-token/accept' })).path,
+    ).toBe('/invites/[REDACTED]/accept');
+  });
+
   describe('isBearerAuth flag', () => {
     it('returns true when Authorization starts with "Bearer "', () => {
       const snap = ctx.extract(

@@ -83,6 +83,89 @@ describe('D2 actual application secret release boundaries', () => {
       scopes: ['read'],
     });
   });
+  it('preserves omitted operational settings when the UI saves its public configuration', async () => {
+    const payload = fixture.payload();
+    const created = await request(app.getHttpServer() as App)
+      .post('/api/integrations')
+      .set('Authorization', `Bearer ${fixture.tokens.admin}`)
+      .send({
+        ...payload,
+        config: {
+          ...payload.config,
+          jiraUrl: `https://example.invalid/${fixture.canaries.url}`,
+          notificationChannel: 'retained-notification-channel',
+          defaultChannel: 'retained-default-channel',
+          defaultProjectId: fixture.a1.id,
+        },
+      })
+      .expect(201);
+    const createdId = (created.body as { data: { id: string } }).data.id;
+    const before = await fixture.stored(createdId);
+    const loaded = await request(app.getHttpServer() as App)
+      .get(`/api/integrations/${createdId}`)
+      .set('Authorization', `Bearer ${fixture.tokens.admin}`)
+      .expect(200);
+    const config = (
+      loaded.body as { data: { config: Record<string, unknown> } }
+    ).data.config;
+    const saved = await request(app.getHttpServer() as App)
+      .put(`/api/integrations/${createdId}`)
+      .set('Authorization', `Bearer ${fixture.tokens.admin}`)
+      .send({
+        name: 'UI roundtrip',
+        config: { ...config, channels: ['roundtrip-updated'] },
+      })
+      .expect(200);
+    expectNoCanaries(
+      { loaded: loaded.body as unknown, saved: saved.body as unknown },
+      fixture.canaries,
+    );
+    const after = await fixture.stored(createdId);
+    expect(after.config).toEqual({
+      ...before.config,
+      channels: ['roundtrip-updated'],
+    });
+    expect(after.authConfig).toEqual(before.authConfig);
+  });
+  it('redacts live invitation token paths in stateful CSRF denial diagnostics', async () => {
+    const invitation = await fixture.db
+      .getRepository(OrganizationInvitation)
+      .save({
+        organizationId: fixture.admin.organization.id,
+        invitedById: fixture.admin.user.id,
+        email: 'd2-csrf@example.invalid',
+        token: `${fixture.canaries.state}-csrf`,
+        role: 'Developer',
+        expiresAt: new Date(Date.now() + 3600000),
+      });
+    const logs: unknown[] = [];
+    const spies = (['warn', 'error'] as const).map((level) =>
+      jest
+        .spyOn(Logger.prototype, level)
+        .mockImplementation((...args: unknown[]) => {
+          logs.push(args);
+        }),
+    );
+    try {
+      const response = await request(app.getHttpServer() as App)
+        .post(`/invites/${invitation.token}/accept`)
+        .set('Authorization', `bearer ${fixture.tokens.admin}`)
+        .send({})
+        .expect(403);
+      expect(JSON.stringify(logs)).toContain('CSRF BLOCKED');
+      expectNoCanaries(
+        { response: response.body as unknown, logs },
+        fixture.canaries,
+      );
+      const after = await fixture.db
+        .getRepository(OrganizationInvitation)
+        .findOneByOrFail({ id: invitation.id });
+      expect(after.token).toBe(invitation.token);
+      expect(after.status).toBe(invitation.status);
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  });
   it('denies same-tenant insufficient-role writes before credential replacement', async () => {
     const before = await fixture.stored(id);
     await request(app.getHttpServer() as App)
@@ -121,18 +204,24 @@ describe('D2 actual application secret release boundaries', () => {
   });
   it('sanitizes actual provider connection failures in responses, logs and persisted health', async () => {
     const logs: unknown[] = [];
-    const spy = jest
-      .spyOn(Logger.prototype, 'error')
-      .mockImplementation((...args: unknown[]) => {
-        logs.push(args);
-      });
+    const spies = (['warn', 'error'] as const).map((level) =>
+      jest
+        .spyOn(Logger.prototype, level)
+        .mockImplementation((...args: unknown[]) => {
+          logs.push(args);
+        }),
+    );
     const original = global.fetch;
-    global.fetch = () =>
-      Promise.reject(
+    let attempts = 0;
+    global.fetch = () => {
+      attempts++;
+      return Promise.reject(
         Object.assign(new Error(fixture.canaries.failure), {
+          code: 'ECONNRESET',
           cause: { headers: { Authorization: fixture.canaries.accessToken } },
         }),
       );
+    };
     try {
       const response = await request(app.getHttpServer() as App)
         .post(`/api/integrations/${id}/test`)
@@ -140,6 +229,8 @@ describe('D2 actual application secret release boundaries', () => {
         .send({})
         .expect(201);
       expect(response.body).toMatchObject({ data: { connected: false } });
+      expect(attempts).toBe(4);
+      expect(JSON.stringify(logs)).toContain('retrying');
       const health = await request(app.getHttpServer() as App)
         .get(`/api/integrations/${id}/health?code=${fixture.canaries.code}`)
         .set('Authorization', `Bearer ${fixture.tokens.lead}`)
@@ -154,7 +245,7 @@ describe('D2 actual application secret release boundaries', () => {
       );
     } finally {
       global.fetch = original;
-      spy.mockRestore();
+      spies.forEach((spy) => spy.mockRestore());
     }
   });
   it('sanitizes real credential INSERT failure and rolls back without storing a row', async () => {

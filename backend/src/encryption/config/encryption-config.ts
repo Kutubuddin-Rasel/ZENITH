@@ -85,8 +85,8 @@ export abstract class EncryptionConfig {
   abstract getKeyState(): EncryptionKeyState;
 
   /**
-   * Whether `ENCRYPTION_MASTER_KEY` was supplied via configuration (vs an
-   * ephemeral dev-mode key). Reported in encryption status.
+   * Whether `ENCRYPTION_MASTER_KEY` was supplied via configuration.
+   * Absent non-production keys leave dependent operations unavailable.
    */
   abstract isMasterKeyPersisted(): boolean;
 
