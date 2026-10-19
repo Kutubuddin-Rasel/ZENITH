@@ -1,8 +1,16 @@
 // src/attachments/storage/providers/cloudinary-storage.provider.ts
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary, UploadApiResponse } from 'cloudinary';
-import * as fs from 'fs';
+import { Readable, Writable } from 'node:stream';
+import { resolveSafeFilePath } from '../../config/path-security.config';
+import { cleanupFailure } from '../../utils/private-file';
+import { assertNotCancelled } from '../../services/file-content.service';
 import {
   IFileStorageProvider,
   FileMetadata,
@@ -48,75 +56,91 @@ export class CloudinaryStorageProvider implements IFileStorageProvider {
       3600,
     );
 
-    this.logger.log(`Cloudinary Storage initialized: folder=${this.folder}`);
-  }
-
-  /**
-   * Determine Cloudinary resource_type from MIME type
-   * - image/* -> 'image'
-   * - video/* -> 'video'
-   * - everything else -> 'raw' (PDFs, docs, zips)
-   */
-  private getResourceType(mimeType: string): 'image' | 'video' | 'raw' {
-    if (mimeType.startsWith('image/')) {
-      return 'image';
-    }
-    if (mimeType.startsWith('video/')) {
-      return 'video';
-    }
-    return 'raw';
+    if (
+      !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(this.folder) ||
+      this.folder.length > 150
+    )
+      throw new Error('Invalid storage configuration');
+    this.logger.log('Cloudinary storage initialized');
   }
 
   /**
    * Upload file to Cloudinary (Secure Proxy pattern)
    * File is already validated by ClamAV/Magic Numbers before this call
    */
-  async upload(filePath: string, metadata: FileMetadata): Promise<string> {
-    const resourceType = this.getResourceType(metadata.mimeType);
+  async upload(
+    bytes: Buffer,
+    metadata: FileMetadata,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    resolveSafeFilePath(metadata.filename);
+    assertNotCancelled(signal);
     const publicId = `${this.folder}/${metadata.filename}`;
-
     return new Promise<string>((resolve, reject) => {
-      const uploadStream = cloudinary.uploader.upload_stream(
-        {
-          public_id: publicId,
-          resource_type: resourceType,
-          type: 'authenticated', // Private - requires signed URL
-          overwrite: true,
-          context: {
-            original_name: metadata.originalName,
-            mime_type: metadata.mimeType,
+      let settled = false;
+      let destination: Writable | undefined;
+      const source = Readable.from([bytes]);
+      const cleanup = async () => {
+        try {
+          await this.delete(publicId);
+        } catch {
+          cleanupFailure(this.logger, publicId, 'upload');
+        }
+      };
+      const finish = (success: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+        source.destroy();
+        destination?.destroy();
+        if (success) resolve(publicId);
+        else
+          void cleanup().finally(() =>
+            reject(new ServiceUnavailableException('File storage unavailable')),
+          );
+      };
+      const abort = () => finish(false);
+      const timer = setTimeout(abort, 30000);
+      try {
+        destination = cloudinary.uploader.upload_stream(
+          {
+            public_id: publicId,
+            resource_type: 'raw',
+            type: 'authenticated',
+            overwrite: false,
+            timeout: 30000,
           },
-        },
-        (error, result: UploadApiResponse | undefined) => {
-          if (error) {
-            const failure: Error =
-              error instanceof Error
-                ? error
-                : Object.assign(new Error(error.message), error);
-            reject(failure);
-            return;
-          }
-
-          if (!result) {
-            reject(new Error('Cloudinary upload returned no result'));
-            return;
-          }
-
-          this.logger.debug(`Uploaded to Cloudinary: ${result.public_id}`);
-          resolve(result.public_id);
-        },
-      );
-
-      // Stream the file to Cloudinary
-      const fileStream = fs.createReadStream(filePath);
-      fileStream.pipe(uploadStream);
-
-      // Delete local temp file after stream completes
-      fileStream.on('end', () => {
-        // Preserve the existing best-effort temp-file cleanup contract.
-        void fs.promises.unlink(filePath).catch(() => undefined);
-      });
+          (error, result: UploadApiResponse | undefined) => {
+            if (settled) {
+              if (result) void cleanup();
+              return;
+            }
+            finish(
+              !error && result?.public_id === publicId && !signal?.aborted,
+            );
+          },
+        );
+      } catch {
+        finish(false);
+        return;
+      }
+      if (settled) {
+        destination.destroy();
+        return;
+      }
+      signal?.addEventListener('abort', abort, { once: true });
+      destination.once('error', abort);
+      source.once('error', abort);
+      if (signal?.aborted) abort();
+      else source.pipe(destination);
     });
+  }
+
+  read(): Promise<Buffer> {
+    return Promise.reject(
+      new ServiceUnavailableException('Remote attachment delivery unavailable'),
+    );
   }
 
   /**
@@ -125,6 +149,7 @@ export class CloudinaryStorageProvider implements IFileStorageProvider {
    */
   getDownloadUrl(publicId: string): Promise<string> {
     return new Promise((resolve) => {
+      this.assertAttachmentKey(publicId);
       // Determine resource type from public_id (stored in context)
       // Default to 'raw' for safety
       const resourceType = this.inferResourceType(publicId);
@@ -143,21 +168,31 @@ export class CloudinaryStorageProvider implements IFileStorageProvider {
   /**
    * Delete file from Cloudinary
    */
+  private assertAttachmentKey(key: string): void {
+    const prefix = `${this.folder}/`;
+    if (typeof key !== 'string' || !key.startsWith(prefix))
+      throw new ForbiddenException('Invalid file reference');
+    resolveSafeFilePath(key.slice(prefix.length));
+  }
+
   async delete(publicId: string): Promise<void> {
+    this.assertAttachmentKey(publicId);
     const resourceType = this.inferResourceType(publicId);
 
-    await cloudinary.uploader.destroy(publicId, {
+    // The SDK forwards timeout although its destroy declaration omits that option.
+    const options = {
       resource_type: resourceType,
-      type: 'authenticated',
-    });
-
-    this.logger.debug(`Deleted from Cloudinary: ${publicId}`);
+      type: 'authenticated' as const,
+      timeout: 30000,
+    };
+    await cloudinary.uploader.destroy(publicId, options);
   }
 
   /**
    * Check if file exists in Cloudinary
    */
   async exists(publicId: string): Promise<boolean> {
+    this.assertAttachmentKey(publicId);
     try {
       const resourceType = this.inferResourceType(publicId);
       await cloudinary.api.resource(publicId, {

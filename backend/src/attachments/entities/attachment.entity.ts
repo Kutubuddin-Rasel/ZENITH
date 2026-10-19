@@ -1,3 +1,11 @@
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
+import {
+  ATTACHMENT_PUBLIC_FIELDS,
+  attachmentResponse,
+} from '../../attachments/dto/attachment-response.dto';
 // src/attachments/entities/attachment.entity.ts
 import {
   Entity,
@@ -15,6 +23,7 @@ import { Sprint } from '../../sprints/entities/sprint.entity';
 import { Comment } from '../../comments/entities/comment.entity';
 import { Project } from '../../projects/entities/project.entity';
 
+@PublicFields(ATTACHMENT_PUBLIC_FIELDS, attachmentResponse)
 @Entity({ name: 'attachments' })
 @Index('IDX_attachment_issue_id', ['issueId'])
 @Index('IDX_attachment_project_id', ['projectId'])
@@ -26,6 +35,13 @@ import { Project } from '../../projects/entities/project.entity';
 @Index('IDX_attachment_release_id', ['releaseId'])
 @Index('IDX_attachment_comment_id', ['commentId'])
 export class Attachment {
+  constructor() {
+    initializePublicView(this);
+  }
+  toJSON() {
+    return attachmentResponse(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

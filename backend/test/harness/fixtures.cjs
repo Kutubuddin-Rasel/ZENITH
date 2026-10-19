@@ -147,6 +147,13 @@ async function main() {
       CACHE_KEY_PREFIX: `${project}:`,
       STORAGE_PROVIDER: 'local',
       API_GRACE_PERIOD_MS: '1',
+      ...(process.env.TEST_S3_ENDPOINT
+        ? {
+            TEST_S3_ENDPOINT: process.env.TEST_S3_ENDPOINT,
+            TEST_S3_BUCKET: process.env.TEST_S3_BUCKET,
+            TEST_S3_CONTROL: process.env.TEST_S3_CONTROL,
+          }
+        : {}),
     };
     console.log(
       JSON.stringify({

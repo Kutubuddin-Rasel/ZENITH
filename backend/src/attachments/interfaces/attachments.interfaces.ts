@@ -113,17 +113,12 @@ export interface NewAttachmentHistory {
   metadata?: AttachmentHistoryView['metadata'];
 }
 
-/**
- * Uploaded-file descriptor handed to the command side AFTER Multer +
- * magic-number + ClamAV validation. Decouples the service from
- * `Express.Multer.File` so the command layer is unit-testable without HTTP.
- */
+/** Untrusted intake bytes; the authorized command owns capture, validation and scan. */
 export interface UploadedFileMeta {
-  filename: string;
-  filepath: string;
+  buffer: Buffer;
   originalName?: string;
-  fileSize?: number;
   mimeType?: string;
+  signal?: AbortSignal;
 }
 
 /**
@@ -213,4 +208,15 @@ export interface IAttachmentRepository {
   ): Promise<void>;
   /** Audit-history rows for a project, newest first. */
   listHistory(projectId: string): Promise<AttachmentHistoryView[]>;
+}
+
+/** Content approval is supplied by the owning policy; production remains unavailable under D-15. */
+export interface FileContentPolicy {
+  readonly available: boolean;
+  validate(bytes: Buffer, detectedMime?: string): Promise<string> | string;
+}
+export interface FileScannerSettings {
+  readonly enabled: boolean;
+  readonly host: string;
+  readonly port: number;
 }

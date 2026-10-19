@@ -1,3 +1,7 @@
+import {
+  startFileScanner,
+  syntheticFilePolicy,
+} from '../harness/file-content-fixture';
 import { randomUUID } from 'node:crypto';
 import {
   IStoragePort,
@@ -32,6 +36,7 @@ import { SearchResult } from '../../src/search/search.service';
 import { EmbeddingsService } from '../../src/ai/services/embeddings.service';
 
 describe('C4 registered HTTP release boundaries', () => {
+  let scanner: Awaited<ReturnType<typeof startFileScanner>>;
   let app: NestExpressApplication,
     f: Awaited<ReturnType<typeof sensitiveFixture>>;
   const evidence: Array<{ path: string; status: number; body: unknown }> = [];
@@ -47,13 +52,18 @@ describe('C4 registered HTTP release boundaries', () => {
     return response;
   };
   beforeAll(async () => {
-    app = await createApplication();
+    scanner = await startFileScanner();
+    app = await createApplication({
+      fileContentPolicy: syntheticFilePolicy,
+      fileScanner: scanner.config,
+    });
     f = await sensitiveFixture(app);
   }, 70000);
   afterAll(async () => {
     jest.restoreAllMocks();
     await closeSetupDatabase(app);
     await app?.close();
+    await scanner?.close();
     const dir = process.env.ZENITH_EVIDENCE_DIR;
     if (dir) {
       const p = join(
@@ -260,6 +270,8 @@ describe('C4 registered HTTP release boundaries', () => {
       const positive = await get(url, f.tokens.viewer);
       expect(positive.status).toBe(200);
       expect(positive.text).toBe(content);
+      expect(scanner.scans).toContainEqual(Buffer.from(content));
+      expect(positive.headers['cache-control']).toBe('private, no-store');
       expect(signing).not.toHaveBeenCalled();
       const privateRequest = await get(url, f.tokens.other);
       expect(privateRequest.status).toBe(403);

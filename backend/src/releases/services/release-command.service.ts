@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import { AuditPort } from '../../issues';
@@ -350,16 +351,9 @@ export class ReleaseCommandService implements IReleaseCommand {
       userId,
     );
 
-    await this.query.findOne(projectId, releaseId, userId);
-    return this.repo.saveAttachment(
-      this.repo.createAttachment({
-        releaseId,
-        uploaderId: userId,
-        filename: file.filename,
-        filepath: file.filepath,
-        mimeType: file.mimeType,
-        fileSize: file.fileSize,
-      }),
+    void file;
+    throw new ServiceUnavailableException(
+      'FILE_CONTENT_UNAVAILABLE: Approved content and scanner policy is required (D-15)',
     );
   }
 

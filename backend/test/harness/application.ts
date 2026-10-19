@@ -1,3 +1,8 @@
+import {
+  FILE_CONTENT_POLICY,
+  type FileContentPolicy,
+  FILE_SCANNER_SETTINGS,
+} from '../../src/attachments';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
@@ -80,7 +85,11 @@ export async function denyFixtureSelect<T>(
 }
 
 export async function createApplication(
-  features: { webSockets?: boolean } = {},
+  features: {
+    webSockets?: boolean;
+    fileContentPolicy?: FileContentPolicy;
+    fileScanner?: { host: string; port: number; enabled: boolean };
+  } = {},
 ): Promise<NestExpressApplication> {
   const database = fixtureUrl('TEST_DATABASE_URL');
   const redis = fixtureUrl('TEST_REDIS_URL');
@@ -114,7 +123,7 @@ export async function createApplication(
   let app: NestExpressApplication | undefined;
   let adapter: RedisIoAdapter | undefined;
   try {
-    const module = await Test.createTestingModule({ imports: [AppModule] })
+    const builder = Test.createTestingModule({ imports: [AppModule] })
       // Actual PostgreSQL DataSource, not a fake repository or security control.
       // Runtime test default synchronize is forbidden; schema is migration-owned.
       .overrideProvider(DataSource)
@@ -133,8 +142,16 @@ export async function createApplication(
           );
           return db.initialize();
         },
-      })
-      .compile();
+      });
+    if (features.fileContentPolicy)
+      builder
+        .overrideProvider(FILE_CONTENT_POLICY)
+        .useValue(features.fileContentPolicy);
+    if (features.fileScanner)
+      builder
+        .overrideProvider(FILE_SCANNER_SETTINGS)
+        .useValue(features.fileScanner);
+    const module = await builder.compile();
     app = module.createNestApplication<NestExpressApplication>();
     configureApplication(app);
     if (features.webSockets) {

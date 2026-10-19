@@ -69,6 +69,8 @@ export function safePublicMessage(message: unknown, fallback: string): string {
   if (typeof message !== 'string') return fallback;
   const code = /^([A-Z][A-Z0-9_]*_UNAVAILABLE):/.exec(message)?.[1];
   const unavailable: Record<string, string> = {
+    FILE_CONTENT_UNAVAILABLE:
+      'FILE_CONTENT_UNAVAILABLE: Approved content and scanner policy is required (D-15)',
     BILLING_CALLBACK_UNAVAILABLE:
       'BILLING_CALLBACK_UNAVAILABLE: Approved durable billing acceptance is required',
     PROVIDER_CALLBACK_UNAVAILABLE:
@@ -96,6 +98,12 @@ export function safePublicMessage(message: unknown, fallback: string): string {
   };
   if (code && unavailable[code]) return unavailable[code];
   const approved = new Set([
+    'File content rejected',
+    'File scanning unavailable',
+    'File storage unavailable',
+    'File operation cancelled',
+    'Remote attachment delivery unavailable',
+    'Invalid file reference',
     'SAML configuration is unavailable',
     'SAML authentication is unavailable',
     'Invalid OAuth callback',

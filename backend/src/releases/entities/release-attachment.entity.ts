@@ -1,3 +1,11 @@
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
+import {
+  RELEASE_ATTACHMENT_PUBLIC_FIELDS,
+  releaseAttachmentResponse,
+} from '../dto/release-attachment-response.dto';
 // src/releases/entities/release-attachment.entity.ts
 import {
   Entity,
@@ -10,8 +18,16 @@ import {
 import { Release } from './release.entity';
 import { User } from '../../users/entities/user.entity';
 
+@PublicFields(RELEASE_ATTACHMENT_PUBLIC_FIELDS, releaseAttachmentResponse)
 @Entity({ name: 'release_attachments' })
 export class ReleaseAttachment {
+  constructor() {
+    initializePublicView(this);
+  }
+  toJSON() {
+    return releaseAttachmentResponse(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

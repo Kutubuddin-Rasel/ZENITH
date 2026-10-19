@@ -1,4 +1,4 @@
-import { Exclude, Expose } from 'class-transformer';
+import { Exclude, Expose, Transform } from 'class-transformer';
 
 export function publicFields<T extends object, K extends keyof T>(
   value: T,
@@ -22,12 +22,23 @@ export function initializePublicView(entity: object): void {
   });
 }
 
-export function PublicFields(fields: readonly string[]): ClassDecorator {
+export function PublicFields<T extends object>(
+  fields: readonly string[],
+  projection?: (value: T) => object,
+): ClassDecorator {
   return (target) => {
     Exclude({ toPlainOnly: true })(target);
     const prototype = target.prototype as object;
     Object.defineProperty(prototype, PUBLIC_VIEW, { value: true });
-    for (const field of fields) Expose()(prototype, field);
+    for (const field of fields) {
+      Expose()(prototype, field);
+      if (projection)
+        Transform(
+          ({ obj }: { obj: T }): unknown =>
+            Reflect.get(projection(obj), field) as unknown,
+          { toPlainOnly: true },
+        )(prototype, field);
+    }
     if (!Object.prototype.hasOwnProperty.call(prototype, 'toJSON')) {
       Object.defineProperty(prototype, 'toJSON', {
         value(this: Record<string, unknown>) {
@@ -99,4 +110,58 @@ export function safeStoredOutput(value: unknown, issuance = false): unknown {
     result[field] = safeStoredOutput(item, issuance);
   }
   return result;
+}
+
+/** A display label never falls back to a private storage key. */
+export function safeFileDisplayName(value: unknown): string {
+  return typeof value === 'string' &&
+    /^[a-zA-Z0-9][a-zA-Z0-9 ._()-]{0,119}$/.test(value)
+    ? value
+    : 'attachment';
+}
+
+/** Bounded file metadata never forwards an opaque object in a declared scalar field. */
+export function publicFileFields(
+  value: object,
+  fields: readonly string[],
+): Record<string, unknown> {
+  const output: Record<string, unknown> = {};
+  for (const field of fields) {
+    const item: unknown = Reflect.get(value, field);
+    if (field === 'id' || field.endsWith('Id'))
+      output[field] =
+        typeof item === 'string' &&
+        /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(item)
+          ? item
+          : undefined;
+    else if (field === 'originalName')
+      output[field] = safeFileDisplayName(item);
+    else if (field === 'fileSize')
+      output[field] =
+        (typeof item === 'number' &&
+          Number.isSafeInteger(item) &&
+          item >= 0 &&
+          item <= 50 * 1024 * 1024) ||
+        (typeof item === 'string' &&
+          /^\d{1,8}$/.test(item) &&
+          Number(item) <= 50 * 1024 * 1024)
+          ? item
+          : undefined;
+    else if (field === 'mimeType')
+      output[field] =
+        typeof item === 'string' &&
+        item.length <= 100 &&
+        /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(item)
+          ? item
+          : undefined;
+    else if (field === 'createdAt')
+      output[field] =
+        item instanceof Date && Number.isFinite(item.valueOf())
+          ? item
+          : undefined;
+    else if (field === 'action')
+      output[field] =
+        item === 'UPLOADED' || item === 'DELETED' ? item : undefined;
+  }
+  return output;
 }

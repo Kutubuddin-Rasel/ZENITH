@@ -9,3 +9,6 @@ export const ATTACHMENT_REPOSITORY_TOKEN = Symbol(
 // here so binders/consumers resolve the port from one canonical constants
 // module instead of deep-importing the storage internals.
 export { FILE_STORAGE_PROVIDER } from '../storage/interfaces/file-storage-provider.interface';
+
+export const FILE_CONTENT_POLICY = Symbol('FILE_CONTENT_POLICY');
+export const FILE_SCANNER_SETTINGS = Symbol('FILE_SCANNER_SETTINGS');

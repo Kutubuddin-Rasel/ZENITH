@@ -1,3 +1,8 @@
+import { ConfigService } from '@nestjs/config';
+import {
+  FILE_CONTENT_POLICY,
+  FILE_SCANNER_SETTINGS,
+} from './constants/attachments.tokens';
 import { CacheModule } from '../cache/cache.module';
 // src/attachments/attachments.module.ts
 import { Module } from '@nestjs/common';
@@ -5,6 +10,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Attachment } from './entities/attachment.entity';
 import { AttachmentHistory } from './entities/attachment-history.entity';
 import { AttachmentsController } from './attachments.controller';
+import {
+  FileContentService,
+  unavailableContentPolicy,
+} from './services/file-content.service';
+import { AttachmentIntakeInterceptor } from './config/attachment-upload.interceptor';
 import { VirusScanningService } from './services/virus-scanning.service';
 import { StorageModule } from './storage/storage.module';
 import { TypeormAttachmentRepository } from './repositories/typeorm-attachment.repository';
@@ -35,7 +45,19 @@ import { ReleasesModule } from '../releases/releases.module';
     ReleasesModule,
   ],
   providers: [
+    {
+      provide: FILE_SCANNER_SETTINGS,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        enabled: config.get<string>('CLAMAV_ENABLED', 'false') === 'true',
+        host: config.get<string>('CLAMAV_HOST', 'localhost'),
+        port: Number(config.get<number>('CLAMAV_PORT', 3310)),
+      }),
+    },
     VirusScanningService,
+    FileContentService,
+    AttachmentIntakeInterceptor,
+    { provide: FILE_CONTENT_POLICY, useValue: unavailableContentPolicy },
     // Persistence port (DIP) — the only holder of Repository<Attachment>.
     {
       provide: ATTACHMENT_REPOSITORY_TOKEN,

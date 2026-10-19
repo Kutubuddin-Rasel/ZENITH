@@ -11,8 +11,9 @@ import {
   UseInterceptors,
   Res,
   Inject,
+  ServiceUnavailableException,
 } from '@nestjs/common';
-import { Express, Response } from 'express';
+import { Express, Response, Request as ExpressRequest } from 'express';
 import {
   ATTACHMENT_COMMAND_TOKEN,
   ATTACHMENT_QUERY_TOKEN,
@@ -23,18 +24,25 @@ import type {
   IAttachmentCommand,
   IAttachmentQuery,
   IStoragePort,
-  UploadedFileMeta,
 } from './interfaces/attachments.interfaces';
-import { VirusScanningService } from './services/virus-scanning.service';
+import {
+  FileContentService,
+  assertNotCancelled,
+} from './services/file-content.service';
+import {
+  attachmentResponse,
+  attachmentHistoryResponse,
+} from './dto/attachment-response.dto';
+import { Readable } from 'node:stream';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../core/auth/guards/permissions.guard';
 import { RequirePermission } from '../auth/decorators/require-permission.decorator';
 import { JwtRequestUser } from '../auth/types/jwt-request-user.interface';
 import { StatefulCsrfGuard, RequireCsrf } from '../security/csrf';
-import { validateFileMagicNumber } from './config/magic-number-validator.config';
-import { attachmentUploadInterceptor } from './config/attachment-upload.interceptor';
-import { resolveSafeFilePath } from './config/path-security.config';
-import * as fs from 'fs';
+import {
+  AttachmentIntakeInterceptor,
+  attachmentUploadInterceptor,
+} from './config/attachment-upload.interceptor';
 
 /**
  * AttachmentsController - Multi-target file uploads
@@ -57,36 +65,40 @@ export class AttachmentsController {
     private readonly command: IAttachmentCommand,
     @Inject(FILE_STORAGE_PROVIDER)
     private readonly storage: IStoragePort,
-    private readonly virusScanner: VirusScanningService,
+    private readonly content: FileContentService,
   ) {}
 
-  /**
-   * Run the stateless security pre-checks (magic-number + ClamAV) and normalize
-   * the Multer file into the storage-agnostic `UploadedFileMeta` the command
-   * port understands. Centralized so every upload route shares one pipeline.
-   */
-  private async prepareUpload(
+  private async upload(
+    ctx: AttachmentContext,
     file: Express.Multer.File,
-    userId: string,
-  ): Promise<UploadedFileMeta> {
-    // SECURITY: claimed MIME must match the file's real magic number.
-    await validateFileMagicNumber(file.path, file.mimetype);
-    // SECURITY: scan for viruses/malware before it is ever persisted.
-    await this.virusScanner.scanFile(file.path, userId);
-    return {
-      filename: file.filename,
-      filepath: file.path,
-      originalName: file.originalname,
-      fileSize: file.size,
-      mimeType: file.mimetype,
+    request: { user: JwtRequestUser },
+  ) {
+    const req = request as ExpressRequest & { user: JwtRequestUser };
+    const abort = new AbortController();
+    const cancel = () => {
+      if (!req.res?.writableEnded) abort.abort();
     };
+    req.once?.('aborted', cancel);
+    req.res?.once('close', cancel);
+    try {
+      const result = await this.command.createForTarget(ctx, {
+        buffer: file?.buffer,
+        originalName: file?.originalname,
+        mimeType: file?.mimetype,
+        signal: abort.signal,
+      });
+      return attachmentResponse(result);
+    } finally {
+      req.removeListener?.('aborted', cancel);
+      req.res?.removeListener('close', cancel);
+    }
   }
 
   // ───────────────────────────── Project ──────────────────────────────
   @RequireCsrf()
   @RequirePermission('attachments:create')
   @Post('projects/:projectId/attachments')
-  @UseInterceptors(attachmentUploadInterceptor())
+  @UseInterceptors(AttachmentIntakeInterceptor, attachmentUploadInterceptor())
   async uploadProject(
     @Param('projectId') projectId: string,
     @UploadedFile() file: Express.Multer.File,
@@ -97,10 +109,7 @@ export class AttachmentsController {
       projectId,
       userId: req.user.userId,
     };
-    return this.command.createForTarget(
-      ctx,
-      await this.prepareUpload(file, req.user.userId),
-    );
+    return this.upload(ctx, file, req);
   }
 
   @RequirePermission('attachments:view')
@@ -109,11 +118,13 @@ export class AttachmentsController {
     @Param('projectId') projectId: string,
     @Request() req: { user: JwtRequestUser },
   ) {
-    return this.query.listForTarget({
-      target: 'project',
-      projectId,
-      userId: req.user.userId,
-    });
+    return (
+      await this.query.listForTarget({
+        target: 'project',
+        projectId,
+        userId: req.user.userId,
+      })
+    ).map(attachmentResponse);
   }
 
   @RequirePermission('attachments:view')
@@ -122,7 +133,9 @@ export class AttachmentsController {
     @Param('projectId') projectId: string,
     @Request() req: { user: JwtRequestUser },
   ) {
-    return this.query.getHistory(projectId, req.user.userId);
+    return (await this.query.getHistory(projectId, req.user.userId)).map(
+      attachmentHistoryResponse,
+    );
   }
 
   @RequireCsrf()
@@ -144,7 +157,7 @@ export class AttachmentsController {
   @RequireCsrf()
   @RequirePermission('attachments:create')
   @Post('projects/:projectId/issues/:issueId/attachments')
-  @UseInterceptors(attachmentUploadInterceptor())
+  @UseInterceptors(AttachmentIntakeInterceptor, attachmentUploadInterceptor())
   async uploadIssue(
     @Param('projectId') projectId: string,
     @Param('issueId') issueId: string,
@@ -157,10 +170,7 @@ export class AttachmentsController {
       parentId: issueId,
       userId: req.user.userId,
     };
-    return this.command.createForTarget(
-      ctx,
-      await this.prepareUpload(file, req.user.userId),
-    );
+    return this.upload(ctx, file, req);
   }
 
   @RequirePermission('attachments:view')
@@ -170,12 +180,14 @@ export class AttachmentsController {
     @Param('issueId') issueId: string,
     @Request() req: { user: JwtRequestUser },
   ) {
-    return this.query.listForTarget({
-      target: 'issue',
-      projectId,
-      parentId: issueId,
-      userId: req.user.userId,
-    });
+    return (
+      await this.query.listForTarget({
+        target: 'issue',
+        projectId,
+        parentId: issueId,
+        userId: req.user.userId,
+      })
+    ).map(attachmentResponse);
   }
 
   @RequireCsrf()
@@ -203,7 +215,7 @@ export class AttachmentsController {
   @RequireCsrf()
   @RequirePermission('attachments:create')
   @Post('projects/:projectId/releases/:releaseId/attachments')
-  @UseInterceptors(attachmentUploadInterceptor())
+  @UseInterceptors(AttachmentIntakeInterceptor, attachmentUploadInterceptor())
   async uploadRelease(
     @Param('projectId') projectId: string,
     @Param('releaseId') releaseId: string,
@@ -216,10 +228,7 @@ export class AttachmentsController {
       parentId: releaseId,
       userId: req.user.userId,
     };
-    return this.command.createForTarget(
-      ctx,
-      await this.prepareUpload(file, req.user.userId),
-    );
+    return this.upload(ctx, file, req);
   }
 
   @RequirePermission('attachments:view')
@@ -229,12 +238,14 @@ export class AttachmentsController {
     @Param('releaseId') releaseId: string,
     @Request() req: { user: JwtRequestUser },
   ) {
-    return this.query.listForTarget({
-      target: 'release',
-      projectId,
-      parentId: releaseId,
-      userId: req.user.userId,
-    });
+    return (
+      await this.query.listForTarget({
+        target: 'release',
+        projectId,
+        parentId: releaseId,
+        userId: req.user.userId,
+      })
+    ).map(attachmentResponse);
   }
 
   @RequireCsrf()
@@ -262,7 +273,7 @@ export class AttachmentsController {
   @RequireCsrf()
   @RequirePermission('attachments:create')
   @Post('projects/:projectId/sprints/:sprintId/attachments')
-  @UseInterceptors(attachmentUploadInterceptor())
+  @UseInterceptors(AttachmentIntakeInterceptor, attachmentUploadInterceptor())
   async uploadSprint(
     @Param('projectId') projectId: string,
     @Param('sprintId') sprintId: string,
@@ -275,10 +286,7 @@ export class AttachmentsController {
       parentId: sprintId,
       userId: req.user.userId,
     };
-    return this.command.createForTarget(
-      ctx,
-      await this.prepareUpload(file, req.user.userId),
-    );
+    return this.upload(ctx, file, req);
   }
 
   @RequirePermission('attachments:view')
@@ -288,12 +296,14 @@ export class AttachmentsController {
     @Param('sprintId') sprintId: string,
     @Request() req: { user: JwtRequestUser },
   ) {
-    return this.query.listForTarget({
-      target: 'sprint',
-      projectId,
-      parentId: sprintId,
-      userId: req.user.userId,
-    });
+    return (
+      await this.query.listForTarget({
+        target: 'sprint',
+        projectId,
+        parentId: sprintId,
+        userId: req.user.userId,
+      })
+    ).map(attachmentResponse);
   }
 
   @RequireCsrf()
@@ -321,7 +331,7 @@ export class AttachmentsController {
   @RequireCsrf()
   @RequirePermission('attachments:create')
   @Post('projects/:projectId/issues/:issueId/comments/:commentId/attachments')
-  @UseInterceptors(attachmentUploadInterceptor())
+  @UseInterceptors(AttachmentIntakeInterceptor, attachmentUploadInterceptor())
   async uploadComment(
     @Param('projectId') projectId: string,
     @Param('issueId') issueId: string,
@@ -336,10 +346,7 @@ export class AttachmentsController {
       parentId: commentId,
       userId: req.user.userId,
     };
-    return this.command.createForTarget(
-      ctx,
-      await this.prepareUpload(file, req.user.userId),
-    );
+    return this.upload(ctx, file, req);
   }
 
   @RequirePermission('attachments:view')
@@ -350,13 +357,15 @@ export class AttachmentsController {
     @Param('commentId') commentId: string,
     @Request() req: { user: JwtRequestUser },
   ) {
-    return this.query.listForTarget({
-      target: 'comment',
-      projectId,
-      issueId,
-      parentId: commentId,
-      userId: req.user.userId,
-    });
+    return (
+      await this.query.listForTarget({
+        target: 'comment',
+        projectId,
+        issueId,
+        parentId: commentId,
+        userId: req.user.userId,
+      })
+    ).map(attachmentResponse);
   }
 
   @RequireCsrf()
@@ -393,30 +402,36 @@ export class AttachmentsController {
     @Request() req: { user: JwtRequestUser },
     @Res() res: Response,
   ) {
-    // findForDownload enforces project membership ITSELF — replacing the legacy
-    // `svc['membersService']` private-field reach whose result was discarded.
-    const attachment = await this.query.findForDownload(
-      { target: 'project', projectId, userId: req.user.userId },
-      attachmentId,
-    );
-
-    // This endpoint streams local files; no irrevocable external URL is issued.
-    const filePath = resolveSafeFilePath(attachment.filename);
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).send('File not found');
+    const ctx: AttachmentContext = {
+      target: 'project',
+      projectId,
+      userId: req.user.userId,
+    };
+    const abort = new AbortController();
+    const cancel = () => {
+      if (!res.writableEnded) abort.abort();
+    };
+    res.once('close', cancel);
+    try {
+      const attachment = await this.query.findForDownload(ctx, attachmentId);
+      this.content.assertAvailable();
+      const bytes = await this.storage.read(attachment.filename, abort.signal);
+      const accepted = await this.content.accept(bytes, abort.signal);
+      const current = await this.query.findForDownload(ctx, attachmentId);
+      if (current.filename !== attachment.filename)
+        throw new ServiceUnavailableException('File operation cancelled');
+      assertNotCancelled(abort.signal);
+      res.setHeader('Content-Disposition', 'attachment; filename="attachment"');
+      res.setHeader('Content-Type', accepted.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Content-Length', accepted.bytes.length);
+      const stream = Readable.from([accepted.bytes]);
+      res.once('close', () => stream.destroy());
+      stream.once('error', () => res.destroy());
+      stream.pipe(res);
+    } finally {
+      res.removeListener('close', cancel);
     }
-
-    const originalName = attachment.originalName || attachment.filename;
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${originalName}"`,
-    );
-    if (attachment.mimeType) {
-      res.setHeader('Content-Type', attachment.mimeType);
-    }
-    const stream = fs.createReadStream(filePath);
-    res.once('close', () => stream.destroy());
-    stream.once('error', () => res.destroy());
-    stream.pipe(res);
   }
 }

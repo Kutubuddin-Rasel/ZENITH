@@ -120,7 +120,6 @@ export class TypeormAttachmentRepository implements IAttachmentRepository {
   async listHistory(projectId: string): Promise<AttachmentHistoryView[]> {
     return this.historyRepo.find({
       where: { projectId },
-      relations: ['performedBy'],
       order: { createdAt: 'DESC' },
     });
   }

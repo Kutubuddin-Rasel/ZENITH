@@ -1,3 +1,11 @@
+import {
+  PublicFields,
+  initializePublicView,
+} from '../../common/serialization/public-view';
+import {
+  HISTORY_PUBLIC_FIELDS,
+  attachmentHistoryResponse,
+} from '../../attachments/dto/attachment-response.dto';
 // src/attachments/entities/attachment-history.entity.ts
 import {
   Entity,
@@ -9,8 +17,16 @@ import {
 } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
 
+@PublicFields(HISTORY_PUBLIC_FIELDS, attachmentHistoryResponse)
 @Entity({ name: 'attachment_history' })
 export class AttachmentHistory {
+  constructor() {
+    initializePublicView(this);
+  }
+  toJSON() {
+    return attachmentHistoryResponse(this);
+  }
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

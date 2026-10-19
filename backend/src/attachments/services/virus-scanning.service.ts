@@ -1,155 +1,94 @@
-// src/attachments/services/virus-scanning.service.ts
 import {
+  Inject,
   Injectable,
-  UnprocessableEntityException,
-  ServiceUnavailableException,
-  Logger,
+  OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import * as fs from 'fs';
-import * as NodeClam from 'clamscan';
+import { FILE_SCANNER_SETTINGS } from '../constants/attachments.tokens';
+import type { FileScannerSettings } from '../interfaces/attachments.interfaces';
+import { createConnection, Socket } from 'node:net';
 
-/**
- * SECURITY: Virus Scanning Service (ClamAV Integration)
- *
- * Scans uploaded files for malware before saving metadata.
- * Policy: FAIL CLOSED - If ClamAV is unreachable, reject the upload.
- *
- * Infected files are:
- * 1. Immediately deleted from disk
- * 2. Logged as HIGH severity security event
- * 3. Rejected with UnprocessableEntityException
- */
+export type ScanOutcome =
+  | 'CLEAN'
+  | 'INFECTED'
+  | 'ERROR'
+  | 'TIMEOUT'
+  | 'UNAVAILABLE'
+  | 'UNSUPPORTED';
+export const SCANNER_TIMEOUT_MS = 30000;
+
+/** Existing ClamAV scanner, with owned INSTREAM sockets so aborts cannot publish later. */
 @Injectable()
-export class VirusScanningService implements OnModuleInit {
-  private readonly logger = new Logger(VirusScanningService.name);
-  private clamScan: NodeClam | null = null;
-  private readonly isEnabled: boolean;
-  private readonly clamavHost: string;
-  private readonly clamavPort: number;
+export class VirusScanningService implements OnModuleInit, OnModuleDestroy {
+  private ready = false;
+  private readonly sockets = new Set<Socket>();
+  constructor(
+    @Inject(FILE_SCANNER_SETTINGS) private readonly config: FileScannerSettings,
+  ) {}
 
-  constructor(private configService: ConfigService) {
-    this.isEnabled =
-      this.configService.get<string>('CLAMAV_ENABLED', 'false') === 'true';
-    this.clamavHost = this.configService.get<string>(
-      'CLAMAV_HOST',
-      'localhost',
-    );
-    this.clamavPort = this.configService.get<number>('CLAMAV_PORT', 3310);
+  onModuleInit(): void {
+    this.ready = this.config.enabled === true;
   }
 
-  async onModuleInit(): Promise<void> {
-    if (!this.isEnabled) {
-      this.logger.warn(
-        'ClamAV virus scanning is DISABLED. Set CLAMAV_ENABLED=true to enable.',
-      );
-      return;
-    }
+  onModuleDestroy(): void {
+    this.ready = false;
+    for (const socket of this.sockets) socket.destroy();
+    this.sockets.clear();
+  }
 
-    try {
-      this.clamScan = await new NodeClam().init({
-        removeInfected: false, // We handle deletion ourselves for logging
-        quarantineInfected: false,
-        scanLog: null,
-        debugMode: false,
-        clamdscan: {
-          host: this.clamavHost,
-          port: this.clamavPort,
-          timeout: 30000, // 30 second timeout for scans
-          localFallback: false,
-          active: true,
-        },
-        preference: 'clamdscan',
+  async scanBytes(bytes: Buffer, signal?: AbortSignal): Promise<ScanOutcome> {
+    if (!this.ready || signal?.aborted) return 'UNAVAILABLE';
+    const host = this.config.host;
+    const port = Number(this.config.port);
+    if (!host || !Number.isInteger(port) || port < 1 || port > 65535)
+      return 'UNAVAILABLE';
+    if (
+      !Buffer.isBuffer(bytes) ||
+      bytes.length === 0 ||
+      bytes.length > 10 * 1024 * 1024
+    )
+      return 'UNSUPPORTED';
+    return new Promise<ScanOutcome>((resolve) => {
+      let settled = false;
+      let response = Buffer.alloc(0);
+      const socket = createConnection({ host, port });
+      this.sockets.add(socket);
+      const finish = (outcome: ScanOutcome) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+        this.sockets.delete(socket);
+        socket.destroy();
+        resolve(outcome);
+      };
+      const abort = () => finish('UNAVAILABLE');
+      const timer = setTimeout(() => finish('TIMEOUT'), SCANNER_TIMEOUT_MS);
+      signal?.addEventListener('abort', abort, { once: true });
+      if (signal?.aborted) return abort();
+      socket.once('connect', () => {
+        const length = Buffer.alloc(4);
+        length.writeUInt32BE(bytes.length);
+        socket.write('zINSTREAM\0');
+        socket.write(length);
+        socket.write(bytes);
+        socket.write(Buffer.alloc(4));
       });
-      this.logger.log(
-        `ClamAV connected: ${this.clamavHost}:${this.clamavPort}`,
-      );
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(`Failed to connect to ClamAV: ${message}`);
-      // Don't throw - service will use fail-closed policy at runtime
-    }
-  }
-
-  /**
-   * Scan a file for viruses/malware
-   *
-   * @param filePath - Absolute path to file on disk
-   * @param userId - User ID for security logging
-   * @param userIp - User IP for security logging
-   * @throws ServiceUnavailableException if ClamAV is unreachable (Fail Closed)
-   * @throws UnprocessableEntityException if file is infected
-   */
-  async scanFile(
-    filePath: string,
-    userId?: string,
-    userIp?: string,
-  ): Promise<void> {
-    // If scanning disabled, allow upload (but log warning)
-    if (!this.isEnabled) {
-      this.logger.debug('Virus scanning disabled - skipping scan');
-      return;
-    }
-
-    // FAIL CLOSED: If scanner not initialized, reject upload
-    if (!this.clamScan) {
-      this.logger.error(
-        'ClamAV not available - rejecting upload (Fail Closed policy)',
-      );
-      throw new ServiceUnavailableException(
-        'Virus scanning service is unavailable. Please try again later.',
-      );
-    }
-
-    try {
-      const { isInfected, viruses } = await this.clamScan.isInfected(filePath);
-
-      if (isInfected) {
-        const virusNames = viruses?.join(', ') || 'Unknown';
-
-        // HIGH SEVERITY: Log security alert
-        this.logger.error(
-          `🚨 MALWARE DETECTED | File: ${filePath} | Virus: ${virusNames} | ` +
-            `User: ${userId || 'unknown'} | IP: ${userIp || 'unknown'}`,
-        );
-
-        // Immediately delete infected file
-        await this.deleteFileQuietly(filePath);
-
-        throw new UnprocessableEntityException(
-          'File rejected: Malware detected. This incident has been logged.',
-        );
-      }
-
-      this.logger.debug(`File scanned clean: ${filePath}`);
-    } catch (error: unknown) {
-      // Re-throw our exceptions
-      if (
-        error instanceof UnprocessableEntityException ||
-        error instanceof ServiceUnavailableException
-      ) {
-        throw error;
-      }
-
-      // FAIL CLOSED: Any scanner error = reject upload
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(`Virus scan error: ${message}`);
-      throw new ServiceUnavailableException(
-        'Virus scanning failed. Please try again later.',
-      );
-    }
-  }
-
-  /**
-   * Delete file silently (best effort cleanup)
-   */
-  private async deleteFileQuietly(filePath: string): Promise<void> {
-    try {
-      await fs.promises.unlink(filePath);
-      this.logger.debug(`Deleted infected file: ${filePath}`);
-    } catch {
-      this.logger.warn(`Failed to delete infected file: ${filePath}`);
-    }
+      socket.on('data', (chunk: Buffer) => {
+        if (response.length + chunk.length > 4096) return finish('UNSUPPORTED');
+        response = Buffer.concat([response, chunk]);
+      });
+      socket.once('end', () => {
+        const reply = response.toString('utf8');
+        if (reply === 'stream: OK\0' || reply === 'stream: OK\n')
+          finish('CLEAN');
+        else if (/^stream: [\x20-\x7e]{1,256} FOUND[\0\n]$/.test(reply))
+          finish('INFECTED');
+        else if (/ ERROR[\0\n]$/.test(reply)) finish('ERROR');
+        else finish('UNSUPPORTED');
+      });
+      socket.once('error', () => finish('UNAVAILABLE'));
+      socket.once('close', () => finish('UNAVAILABLE'));
+    }).catch(() => 'ERROR');
   }
 }

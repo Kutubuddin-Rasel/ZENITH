@@ -1,3 +1,4 @@
+import { releaseAttachmentResponse } from './dto/release-attachment-response.dto';
 // src/releases/releases.controller.ts
 import {
   Controller,
@@ -10,12 +11,10 @@ import {
   Query,
   UseGuards,
   Request,
-  UseInterceptors,
   UploadedFile,
   Inject,
+  ServiceUnavailableException,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
 import {
   RELEASE_QUERY_TOKEN,
   RELEASE_COMMAND_TOKEN,
@@ -37,11 +36,7 @@ import { PermissionsGuard } from '../core/auth/guards/permissions.guard';
 import { RequirePermission } from '../auth/decorators/require-permission.decorator';
 import { JwtRequestUser } from '../auth/types/jwt-request-user.interface';
 import { StatefulCsrfGuard, RequireCsrf } from '../security/csrf';
-import {
-  releaseFileFilter,
-  releaseFilenameCallback,
-  RELEASE_MAX_FILE_SIZE,
-} from './config/release-file-filter.config';
+
 import { PaginatedReleasesQueryDto } from './dto/paginated-releases-query.dto';
 
 /**
@@ -200,38 +195,27 @@ export class ReleasesController {
     @Param('releaseId') releaseId: string,
     @Request() req: { user: JwtRequestUser },
   ) {
-    return this.query.getAttachments(projectId, releaseId, req.user.userId);
+    return (
+      await this.query.getAttachments(projectId, releaseId, req.user.userId)
+    ).map(releaseAttachmentResponse);
   }
 
   @RequireCsrf()
   @RequirePermission('releases:update')
   @Post(':releaseId/attachments')
-  @UseInterceptors(
-    FileInterceptor('file', {
-      storage: diskStorage({
-        destination: './uploads/releases',
-        filename: releaseFilenameCallback,
-      }),
-      fileFilter: releaseFileFilter,
-      limits: { fileSize: RELEASE_MAX_FILE_SIZE },
-    }),
-  )
-  // TODO: SECURITY - Phase 5: Add magic number (file-type) validation
-  // Current MIME type check can be spoofed. Real content validation
-  // requires reading file bytes to detect actual file type.
-  // Reference: https://www.npmjs.com/package/file-type
-  async uploadAttachment(
+  uploadAttachment(
     @Param('projectId') projectId: string,
     @Param('releaseId') releaseId: string,
     @UploadedFile() file: Express.Multer.File,
     @Request() req: { user: JwtRequestUser },
   ) {
-    return this.command.addAttachment(projectId, releaseId, req.user.userId, {
-      filename: file.originalname,
-      filepath: `/uploads/releases/${file.filename}`,
-      mimeType: file.mimetype,
-      fileSize: file.size,
-    });
+    void projectId;
+    void releaseId;
+    void file;
+    void req;
+    throw new ServiceUnavailableException(
+      'FILE_CONTENT_UNAVAILABLE: Approved content and scanner policy is required (D-15)',
+    );
   }
 
   @RequireCsrf()

@@ -20,11 +20,18 @@ export interface IFileStorageProvider {
   /**
    * Upload a file to storage
    *
-   * @param filePath - Local path to file (already validated by ClamAV/Magic Number)
+   * @param bytes - Owned bounded snapshot accepted by content validation and ClamAV
    * @param metadata - File metadata
    * @returns Storage key/path for the file
    */
-  upload(filePath: string, metadata: FileMetadata): Promise<string>;
+  upload(
+    bytes: Buffer,
+    metadata: FileMetadata,
+    signal?: AbortSignal,
+  ): Promise<string>;
+
+  /** Capture private local bytes; remote delivery has no approved policy. */
+  read(key: string, signal?: AbortSignal): Promise<Buffer>;
 
   /**
    * Get a download URL for a file

@@ -1,8 +1,15 @@
 // src/attachments/storage/providers/s3-storage.provider.ts
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+  ForbiddenException,
+  OnModuleDestroy,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   S3Client,
+  PutObjectCommand,
   DeleteObjectCommand,
   HeadObjectCommand,
   GetObjectCommand,
@@ -10,7 +17,9 @@ import {
 import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Readable } from 'stream';
-import * as fs from 'fs';
+import { resolveSafeFilePath } from '../../config/path-security.config';
+import { cleanupFailure } from '../../utils/private-file';
+import { assertNotCancelled } from '../../services/file-content.service';
 import {
   IFileStorageProvider,
   FileMetadata,
@@ -62,7 +71,9 @@ export interface StreamUploadOptions {
  * they stream through NestJS after ClamAV/Magic Number validation.
  */
 @Injectable()
-export class S3StorageProvider implements IFileStorageProvider {
+export class S3StorageProvider
+  implements IFileStorageProvider, OnModuleDestroy
+{
   private readonly logger = new Logger(S3StorageProvider.name);
   private readonly s3Client: S3Client;
   private readonly bucket: string;
@@ -109,10 +120,7 @@ export class S3StorageProvider implements IFileStorageProvider {
 
     this.s3Client = new S3Client(clientConfig);
 
-    this.logger.log(
-      `S3 Storage initialized: s3://${this.bucket} (${region})` +
-        (endpoint ? ` [endpoint: ${endpoint}]` : ''),
-    );
+    this.logger.log('S3 storage initialized');
   }
 
   // -----------------------------------------------------------------------
@@ -129,29 +137,54 @@ export class S3StorageProvider implements IFileStorageProvider {
    *
    * File is already validated by ClamAV/Magic Numbers before this call.
    */
-  async upload(filePath: string, metadata: FileMetadata): Promise<string> {
+  async upload(
+    bytes: Buffer,
+    metadata: FileMetadata,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    resolveSafeFilePath(metadata.filename);
     const key = `attachments/${metadata.filename}`;
-    const fileStream = fs.createReadStream(filePath);
-
-    await this.executeStreamUpload(fileStream, {
-      key,
-      contentType: metadata.mimeType,
-      metadata: {
-        'original-name': encodeURIComponent(metadata.originalName),
-        'uploaded-at': new Date().toISOString(),
-      },
-    });
-
-    this.logger.debug(`Uploaded to S3: ${key}`);
-
-    // Delete local temp file after successful upload
+    assertNotCancelled(signal);
     try {
-      await fs.promises.unlink(filePath);
-    } catch {
-      // Ignore deletion errors — temp dir cleanup handles stragglers
+      await this.s3Client.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Body: bytes,
+          ContentType: metadata.mimeType,
+          IfNoneMatch: '*',
+        }),
+        {
+          abortSignal: signal
+            ? AbortSignal.any([signal, AbortSignal.timeout(30000)])
+            : AbortSignal.timeout(30000),
+        },
+      );
+      assertNotCancelled(signal);
+      return key;
+    } catch (error) {
+      const status = (
+        error as { $metadata?: { httpStatusCode?: number } } | null
+      )?.$metadata?.httpStatusCode;
+      if (status !== 412) {
+        try {
+          await this.delete(key);
+        } catch {
+          cleanupFailure(this.logger, key, 'upload');
+        }
+      }
+      throw new ServiceUnavailableException('File storage unavailable');
     }
+  }
 
-    return key;
+  read(): Promise<Buffer> {
+    return Promise.reject(
+      new ServiceUnavailableException('Remote attachment delivery unavailable'),
+    );
+  }
+
+  onModuleDestroy(): void {
+    this.s3Client.destroy();
   }
 
   /**
@@ -184,27 +217,35 @@ export class S3StorageProvider implements IFileStorageProvider {
   /**
    * Delete object from S3.
    */
+  private assertAttachmentKey(key: string): void {
+    if (typeof key !== 'string' || !key.startsWith('attachments/'))
+      throw new ForbiddenException('Invalid file reference');
+    resolveSafeFilePath(key.slice('attachments/'.length));
+  }
+
   async delete(key: string): Promise<void> {
+    this.assertAttachmentKey(key);
     await this.s3Client.send(
       new DeleteObjectCommand({
         Bucket: this.bucket,
         Key: key,
       }),
+      { abortSignal: AbortSignal.timeout(30000) },
     );
-
-    this.logger.debug(`Deleted from S3: ${key}`);
   }
 
   /**
    * Check if object exists in S3.
    */
   async exists(key: string): Promise<boolean> {
+    this.assertAttachmentKey(key);
     try {
       await this.s3Client.send(
         new HeadObjectCommand({
           Bucket: this.bucket,
           Key: key,
         }),
+        { abortSignal: AbortSignal.timeout(30000) },
       );
       return true;
     } catch (error: unknown) {
@@ -246,7 +287,7 @@ export class S3StorageProvider implements IFileStorageProvider {
   ): Promise<string> {
     await this.executeStreamUpload(stream, options);
 
-    this.logger.debug(`Stream uploaded to S3: ${options.key}`);
+    this.logger.debug('Report stream stored');
     return options.key;
   }
 

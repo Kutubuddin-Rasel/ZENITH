@@ -202,7 +202,19 @@ export class IssuesController {
   @RequireCsrf()
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 5, ttl: 60000 } }) // 5 imports/min/user
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: {
+        fileSize: 5 * 1024 * 1024,
+        files: 1,
+        fields: 0,
+        parts: 2,
+        fieldNameSize: 100,
+        fieldSize: 1024,
+        headerPairs: 20,
+      },
+    }),
+  )
   async importIssues(
     @Param('projectId') projectId: string,
     @UploadedFile(

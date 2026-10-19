@@ -1,3 +1,11 @@
+import { randomUUID } from 'node:crypto';
+import {
+  FileContentService,
+  FILE_CONTENT_UNAVAILABLE,
+  assertNotCancelled,
+} from './file-content.service';
+import { cleanupFailure } from '../utils/private-file';
+import { safeAttachmentName } from '../dto/attachment-response.dto';
 import { TargetAuthorizationService } from '../../core/auth/authorization/target-authorization.service';
 // src/attachments/services/attachment-command.service.ts
 //
@@ -16,6 +24,8 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
+  Logger,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
@@ -38,6 +48,7 @@ import { AttachmentTargetRegistry } from './attachment-target.registry';
 
 @Injectable()
 export class AttachmentCommandService implements IAttachmentCommand {
+  private readonly logger = new Logger(AttachmentCommandService.name);
   constructor(
     private readonly registry: AttachmentTargetRegistry,
     @Inject(ATTACHMENT_REPOSITORY_TOKEN)
@@ -48,12 +59,15 @@ export class AttachmentCommandService implements IAttachmentCommand {
     private readonly memberQuery: IProjectMemberQuery,
     private readonly dataSource: DataSource,
     private readonly authorization: TargetAuthorizationService,
+    private readonly content: FileContentService,
   ) {}
 
   async createForTarget(
     ctx: AttachmentContext,
     file: UploadedFileMeta,
   ): Promise<AttachmentView> {
+    ctx = Object.freeze({ ...ctx });
+    file = Object.freeze({ ...file });
     await this.authorization.authorize(
       'attachments:create',
       this.registry.authorizationTargets(ctx),
@@ -63,27 +77,48 @@ export class AttachmentCommandService implements IAttachmentCommand {
     const spec = this.registry.resolve(ctx.target);
     await spec.assertParent(ctx);
 
-    // 1) Persist bytes through the storage port (Local / S3 / Cloudinary).
-    const key = await this.storage.upload(file.filepath, {
-      filename: file.filename,
-      originalName: file.originalName ?? file.filename,
-      mimeType: file.mimeType ?? 'application/octet-stream',
-      size: file.fileSize ?? 0,
-    });
+    if (ctx.target === 'release')
+      throw new ServiceUnavailableException(FILE_CONTENT_UNAVAILABLE);
+    const accepted = await this.content.accept(
+      file?.buffer,
+      file?.signal,
+      file?.mimeType,
+    );
+    const filename = randomUUID();
+    const originalName = safeAttachmentName(file.originalName);
+    assertNotCancelled(file.signal);
+    const key = await this.storage.upload(
+      accepted.bytes,
+      {
+        filename,
+        originalName,
+        mimeType: accepted.mimeType,
+        size: accepted.bytes.length,
+      },
+      file.signal,
+    );
 
     const data: NewAttachment = {
       uploaderId: ctx.userId,
       filename: key,
-      filepath: file.filepath,
-      originalName: file.originalName,
-      fileSize: file.fileSize,
-      mimeType: file.mimeType,
+      filepath: key,
+      originalName,
+      fileSize: accepted.bytes.length,
+      mimeType: accepted.mimeType,
     };
     data[spec.column] = this.targetValue(ctx);
 
     // 2) ACID: metadata row + UPLOADED history in a single unit of work.
     try {
+      assertNotCancelled(file.signal);
       return await this.dataSource.transaction(async (manager) => {
+        await this.authorization.authorize(
+          'attachments:create',
+          this.registry.authorizationTargets(ctx),
+          ctx.userId,
+        );
+        await spec.assertParent(ctx);
+        assertNotCancelled(file.signal);
         const saved = await this.repo.save(this.repo.create(data), manager);
         await this.repo.appendHistory(
           {
@@ -99,12 +134,18 @@ export class AttachmentCommandService implements IAttachmentCommand {
           },
           manager,
         );
+        await this.authorization.authorize(
+          'attachments:create',
+          this.registry.authorizationTargets(ctx),
+          ctx.userId,
+        );
+        assertNotCancelled(file.signal);
         return saved;
       });
     } catch (err) {
       // 3) Compensating transaction: the row never committed, so the uploaded
       //    bytes must not survive. ENOENT-safe in the provider.
-      await this.safeDelete(key);
+      await this.safeDelete(key, 'rollback');
       throw err;
     }
   }
@@ -113,6 +154,7 @@ export class AttachmentCommandService implements IAttachmentCommand {
     ctx: AttachmentContext,
     attachmentId: string,
   ): Promise<void> {
+    ctx = Object.freeze({ ...ctx });
     await this.authorization.authorize(
       'attachments:delete',
       [
@@ -146,7 +188,7 @@ export class AttachmentCommandService implements IAttachmentCommand {
       await this.repo.appendHistory(
         {
           projectId: att.projectId ?? ctx.projectId,
-          attachmentId: att.id,
+          attachmentId, // TypeORM remove clears the entity primary key.
           filename: att.filename,
           originalName: att.originalName ?? att.filename,
           action: 'DELETED',
@@ -161,12 +203,14 @@ export class AttachmentCommandService implements IAttachmentCommand {
 
     // Commit-then-cleanup: the row is gone; now reclaim the bytes for EVERY
     // target type (fixes the non-project orphan leak). Best-effort by design.
-    await this.safeDelete(att.filename);
+    await this.safeDelete(att.filename, 'delete');
   }
 
   /** Parent FK value: the nested parent id, or the project id for project-level files. */
   private targetValue(ctx: AttachmentContext): string {
-    return ctx.parentId ?? ctx.projectId;
+    return ctx.target === 'project'
+      ? ctx.projectId
+      : (ctx.parentId ?? ctx.projectId);
   }
 
   private historyMetadata(
@@ -182,14 +226,15 @@ export class AttachmentCommandService implements IAttachmentCommand {
     };
   }
 
-  /** Best-effort byte reclamation; the storage provider is already ENOENT-safe. */
-  private async safeDelete(key: string): Promise<void> {
+  /** Metadata is authoritative; failed reclamation has a separate safe recovery receipt. */
+  private async safeDelete(
+    key: string,
+    operation: 'rollback' | 'delete',
+  ): Promise<void> {
     try {
       await this.storage.delete(key);
     } catch {
-      // Swallow: a failed unlink must not surface as a failed user operation.
-      // The row state is already authoritative; orphaned bytes are a sweepable
-      // background concern, not a request error.
+      cleanupFailure(this.logger, key, operation);
     }
   }
 }

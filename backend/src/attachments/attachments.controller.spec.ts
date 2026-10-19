@@ -1,6 +1,10 @@
+import { FILE_CONTENT_POLICY } from './constants/attachments.tokens';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AttachmentsController } from './attachments.controller';
-import { VirusScanningService } from './services/virus-scanning.service';
+import {
+  FileContentService,
+  unavailableContentPolicy,
+} from './services/file-content.service';
 import {
   ATTACHMENT_COMMAND_TOKEN,
   ATTACHMENT_QUERY_TOKEN,
@@ -41,7 +45,8 @@ describe('AttachmentsController', () => {
         { provide: ATTACHMENT_QUERY_TOKEN, useValue: mockQuery },
         { provide: ATTACHMENT_COMMAND_TOKEN, useValue: mockCommand },
         { provide: FILE_STORAGE_PROVIDER, useValue: mockStorage },
-        { provide: VirusScanningService, useValue: mockVirusScanner },
+        { provide: FileContentService, useValue: mockVirusScanner },
+        { provide: FILE_CONTENT_POLICY, useValue: unavailableContentPolicy },
       ],
     })
       .overrideGuard(StatefulCsrfGuard)

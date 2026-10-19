@@ -41,14 +41,18 @@ describe('AttachmentCommandService', () => {
       memberQuery as never,
       dataSource as never,
       new UnitAuthority(),
+      {
+        accept: jest.fn().mockResolvedValue({
+          bytes: Buffer.from('fixture'),
+          mimeType: 'text/plain',
+        }),
+      } as never,
     );
 
   const file: UploadedFileMeta = {
-    filename: 'stored-key.png',
-    filepath: '/uploads/stored-key.png',
-    originalName: 'photo.png',
-    fileSize: 1234,
-    mimeType: 'image/png',
+    buffer: Buffer.from('fixture'),
+    originalName: 'fixture.txt',
+    mimeType: 'text/plain',
   };
   const issueCtx: AttachmentContext = {
     target: 'issue',
@@ -67,8 +71,12 @@ describe('AttachmentCommandService', () => {
 
       expect(assertParent).toHaveBeenCalledWith(issueCtx);
       expect(storage.upload).toHaveBeenCalledWith(
-        file.filepath,
-        expect.objectContaining({ filename: 'stored-key.png', size: 1234 }),
+        file.buffer,
+        expect.objectContaining({
+          filename: expect.any(String) as unknown,
+          size: 7,
+        }),
+        undefined,
       );
       // row written through the tx-enlisted manager, with the resolved FK column
       expect(repo.save).toHaveBeenCalledWith(
@@ -115,6 +123,21 @@ describe('AttachmentCommandService', () => {
         fakeManager,
       );
       expect(storage.delete).toHaveBeenCalledWith('stored-key.png');
+    });
+
+    it('retains the deletion audit identifier when TypeORM clears the removed entity id', async () => {
+      const removed = { ...att };
+      repo.findOneByTarget.mockResolvedValue(removed);
+      memberQuery.getUserRole.mockResolvedValue(ProjectRole.DEVELOPER);
+      repo.remove.mockImplementationOnce(() => {
+        Object.assign(removed, { id: undefined });
+        return Promise.resolve();
+      });
+      await build().removeForTarget(issueCtx, 'a1');
+      expect(repo.appendHistory).toHaveBeenCalledWith(
+        expect.objectContaining({ attachmentId: 'a1', action: 'DELETED' }),
+        fakeManager,
+      );
     });
 
     it('deletes the file for a NON-project target (orphan-leak regression guard)', async () => {

@@ -41,6 +41,7 @@ export class AttachmentQueryService implements IAttachmentQuery {
   async listForTarget(
     ctx: AttachmentContext,
   ): Promise<readonly AttachmentView[]> {
+    ctx = Object.freeze({ ...ctx });
     await this.authorization.authorize(
       'attachments:view',
       this.registry.authorizationTargets(ctx),
@@ -82,13 +83,25 @@ export class AttachmentQueryService implements IAttachmentQuery {
         'Only ProjectLead and Super-Admin can view attachment history',
       );
     }
-    return this.repo.listHistory(projectId);
+    const rows = await this.repo.listHistory(projectId);
+    await this.authorization.authorize(
+      'attachments:view',
+      [{ kind: 'project', id: projectId }],
+      userId,
+    );
+    if (
+      (await this.memberQuery.getUserRole(projectId, userId)) !==
+      ProjectRole.PROJECT_LEAD
+    )
+      throw new ForbiddenException('Attachment history unavailable');
+    return rows;
   }
 
   async findForDownload(
     ctx: AttachmentContext,
     attachmentId: string,
   ): Promise<AttachmentView> {
+    ctx = Object.freeze({ ...ctx });
     await this.authorization.authorize(
       'attachments:view',
       [
@@ -126,6 +139,8 @@ export class AttachmentQueryService implements IAttachmentQuery {
 
   /** Parent FK value: the nested parent id, or the project id for project-level files. */
   private targetValue(ctx: AttachmentContext): string {
-    return ctx.parentId ?? ctx.projectId;
+    return ctx.target === 'project'
+      ? ctx.projectId
+      : (ctx.parentId ?? ctx.projectId);
   }
 }
