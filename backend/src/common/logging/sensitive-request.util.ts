@@ -17,6 +17,7 @@ export function safeRequestUrl(url: string): string {
   if (!url.startsWith('/') || url.startsWith('//')) return '[REDACTED]';
   const path = url
     .split(/[?#]/)[0]
+    .replace(/(\/uploads)(?:[\\/]|%2f|%5c).*$/i, '$1/[REDACTED]')
     .replace(/(\/users\/verify-email\/)[^/]+/i, '$1[REDACTED]')
     .replace(/(\/invites\/)[^/]+/i, '$1[REDACTED]');
   if (isSensitiveRequest(url)) return path;

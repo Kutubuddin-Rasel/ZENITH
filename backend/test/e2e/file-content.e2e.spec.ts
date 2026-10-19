@@ -268,11 +268,29 @@ describe('D3 registered content and private delivery boundaries', () => {
     await repo.delete(att.id);
   });
   it('keeps anonymous uploads disabled and projects safe attachment history', async () => {
+    const created = await post(route());
+    expect(created.status).toBe(201);
+    const id = (created.body as { data: { id: string } }).data.id;
+    const stored = await f.db.getRepository(Attachment).findOneByOrFail({ id });
+    expect(existsSync(join(uploads, stored.filename))).toBe(true);
+    const privatePath = `/uploads/${stored.filename}`;
     const anonymous = record(
-      '/uploads/fixture.txt',
-      await request(app.getHttpServer() as App).get('/uploads/fixture.txt'),
+      privatePath,
+      await request(app.getHttpServer() as App).get(privatePath),
     );
     expect(anonymous.status).toBe(404);
+    expect(anonymous.text).not.toContain(stored.filename);
+    expect(anonymous.text).not.toContain(fixtureBytes.toString());
+    expect((anonymous.body as { path: string }).path).toBe(
+      '/uploads/[REDACTED]',
+    );
+    evidence.push({
+      operation: 'private static object diagnostic canary',
+      keyHash: createHash('sha256').update(stored.filename).digest('hex'),
+      requestId: anonymous.headers['x-request-id'],
+      physicallyPresent: true,
+      protectedBytesReleased: false,
+    });
     const history = record(
       `${route()}/history`,
       await request(app.getHttpServer() as App)

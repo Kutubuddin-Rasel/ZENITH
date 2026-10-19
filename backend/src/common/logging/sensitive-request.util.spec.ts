@@ -31,3 +31,17 @@ describe('D1 callback diagnostic suppression', () => {
     },
   );
 });
+
+describe('D3 private object diagnostic suppression', () => {
+  it.each([
+    ['/uploads/private-object', '/uploads/[REDACTED]'],
+    ['/uploads/a/private-object?signature=private', '/uploads/[REDACTED]'],
+    ['/api/uploads/private-object#private', '/api/uploads/[REDACTED]'],
+    ['/UPLOADS/private-object', '/UPLOADS/[REDACTED]'],
+    ['/uploads%2Fprivate-object', '/uploads/[REDACTED]'],
+    ['/uploads%5Cprivate-object', '/uploads/[REDACTED]'],
+  ])('omits private object identity from %s', (url, expected) => {
+    expect(safeRequestUrl(url)).toBe(expected);
+    expect(safeRequestUrl(url)).not.toContain('private');
+  });
+});
