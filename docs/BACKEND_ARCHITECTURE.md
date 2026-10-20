@@ -343,6 +343,50 @@ Fine-grained business authorization belongs close to the use case.
 
 A controller must not interpret “authenticated” as “allowed.”
 
+### P0-D3 local content/private delivery contract (2026-10-20)
+
+Current D3 uses safe containment under unresolved D-15. The attachments module
+binds an unavailable production content policy with no environment enablement.
+Avatar and both release-write paths reject before staging/provider mutation.
+Direct attachment commands independently authorize the real target before
+processing, capture scalar context/file metadata before awaits and use projectId
+for project associations. Current authority is reread around metadata/history
+association. The test harness alone injects a documented synthetic ASCII validator;
+this is no production-format or scanner approval.
+
+The existing detector supplies signature evidence to a full policy validator;
+validation, the existing scanner and storage receive one bounded byte snapshot.
+The scanner owns a bounded INSTREAM socket and 30-second deadline; only explicit
+well-formed CLEAN progresses. Disabled, malformed, infected, unsupported, failed,
+timed-out and cancelled attempts reject permanently. Multipart intake limits file,
+count, fields, parts and headers before complete buffering; the registered CSV
+source is never stored or served. The unregistered duplicate stays unregistered.
+
+Local storage uses strict server-generated keys, exclusive private writes and
+verified no-follow regular-file descriptor reads. Bytes remain private before
+metadata/history commit; failure attempts scoped compensation. Deletion commits
+metadata first, then reclaims bytes, with a separate fixed/hashed recovery failure
+when reclamation fails. No global sweeper, scan-state schema or historical private
+file migration is added. Exact E1/C2 catalogs/migrations are unchanged; the scalar
+history project ownership helper now matches the existing varchar/UUID schema and
+SQL policy without altering either.
+
+Local download captures bounded bytes, validates/scans that snapshot, rechecks
+current target authority/object identity and only then emits safe attachment
+headers/private no-store bytes. Cancellation disposes owned resources; pathname
+replacement cannot alter the accepted stream. Public DTOs plus D2 model/transport
+projection omit physical paths, keys, capability URLs and raw relations. Private /uploads suffixes are redacted in shared request/error diagnostics. Anonymous
+/uploads stays disabled; unsupported remote downloads remain unavailable. Separate
+contained report storage/signing and existing worker authority stay unchanged.
+
+Real owned PG17/Redis/filesystem/scanner protocol and private S3-compatible SDK
+fixtures support bounded local evidence. They do not qualify production malware
+efficacy, Cloudinary, complete S3 signatures/conditional writes, bucket/CDN or signed
+capability controls. D-15 and production topology/provider/operating decisions remain
+open. [Design](plans/2026-10-20-d3-safe-content.md) and
+[A–Z acceptance](plans/2026-10-20-d3-acceptance.md) record source-bound gates,
+independent review and teardown without a VERIFIED or production-ready claim.
+
 ### P0-D2 local secret/failure contract (2026-10-19)
 
 Current D2 keeps feature-owned public metadata views beside private scoped models.

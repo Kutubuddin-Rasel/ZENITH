@@ -249,6 +249,31 @@ Uploaded files must not become publicly accessible by accident.
 
 Any malware/content scanning policy present in code must fail safely.
 
+Current bounded P0-D3 uses the owner-selected safe-containment policy under D-15.
+No production content format, scanner or public-avatar policy is approved.
+Unapproved attachment content operations, avatar uploads and both release-asset
+write paths remain explicitly unavailable before staging/provider effects; no
+successful unusable public URL is returned.
+
+The authorized attachment command must bind the actual target, capture bounded
+bytes once, validate with an approved full-format policy and require an explicit
+well-formed CLEAN scan. Disabled/malformed/error/timeout/unknown scanning rejects;
+cancellation or a late result cannot revive a failed attempt. Current authority is
+rechecked before association and before private bytes/headers are released.
+Download revalidates historical local content and streams the accepted snapshot
+without reopening its path, with safe attachment disposition, validated MIME,
+nosniff and private/no-store caching.
+
+Storage keys are server-generated; unsafe paths, links and special files reject.
+Private staging is inaccessible through ordinary metadata routes until the
+metadata/history transaction commits. Failure attempts scoped compensation;
+failed reclamation remains a separate safe recovery failure. Public metadata omits
+physical paths, provider keys, capability URLs and raw relations. Anonymous upload
+serving and unsupported remote attachment delivery remain unavailable. CSV intake
+is bounded before complete buffering and stores/serves no source file. Test-only
+synthetic format/scanner fixtures confer no production approval. Exact evidence
+and residual limits are in the [D3 acceptance report](plans/2026-10-20-d3-acceptance.md).
+
 ### BR-220 — Watchers
 
 Watch/unwatch operations must target valid, accessible resources.

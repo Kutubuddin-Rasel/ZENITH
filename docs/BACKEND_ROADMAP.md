@@ -18,6 +18,99 @@ It is intentionally evidence-driven.
 
 Do not mark a milestone `VERIFIED` based only on code review.
 
+### P0-D3 implementation and acceptance (2026-10-20)
+
+**P0-D3 DONE/BLOCKED — INDEPENDENTLY ACCEPTED**.
+
+Branch `p0-d3-secure-file-content` starts at accepted D2 documentation/main
+`c6d1269be039eca0aafa6f64decb8e076f556a3f`. Startup repeated exact predecessor
+ancestry/trees, five documentation-only changes, fresh fetch and writer/lock checks.
+D2 integration was a verified no-op; no merge occurred. Main and the D2 branch
+remain unchanged. No push, D3 main integration, deployment or real-data operation.
+Earlier dated milestone entries remain historical.
+
+D3.1/D3.2 use the owner-selected safe containment: D-15 approves no production
+formats/scanner/public avatars. Production attachment content policy, avatar and
+both release write paths stay unavailable before staging/provider effects. No
+unusable public URL is returned. Positive pipeline evidence uses only an explicit
+synthetic ASCII fixture policy bound by the test harness, with real authorization,
+validation, scanner transport, storage and transactions.
+
+The authorized command captures context/bytes, validates/scans the same bounded
+snapshot and repeats current target authority before association. Project contexts
+cannot redirect associations through parentId or caller mutation. Only explicit
+well-formed CLEAN passes; disabled/malformed/error/timeout/unavailable/unsupported
+or cancelled scans reject, retaining the real 30s ceiling. Intake bounds attachment
+10 MiB and registered CSV 5 MiB, file/count/field/part/header limits. CSV source is
+never stored/served; the duplicate controller remains unregistered.
+
+Strict server keys, exclusive local writes and verified no-follow regular-file
+captures protect storage. Metadata/history commit precedes ordinary publication;
+failure compensates scoped private bytes. Failed reclamation emits a separate
+fixed/hashed recovery receipt and leaves inaccessible residue requiring scoped
+recovery. Download validates/scans old files, rechecks current authority, streams
+the accepted snapshot without path reopening and uses safe private attachment
+headers. Public maps/model safeguards omit keys/paths/capabilities/relations.
+Anonymous uploads and remote attachment downloads stay unavailable. No schema,
+sweeper, signed-link authority, provider selection or report-storage change.
+
+| Final author gate | Result |
+|---|---|
+| Q/boundaries | lint/build/both typechecks/discovery exit 0; six inherited warnings |
+| UNIT | 157 suites / 1,135 passed; all 1,095 D2 identities retained |
+| Composition | 2 suites / 7 passed; all 7 retained |
+| INT/STORE/CONC | 13 suites / 320 passed; all 296 retained; ordinary non-owner PG17, Redis, filesystem, scanner protocol and owned private S3-compatible SDK fixture |
+| Broader E2E/SEC | 13 suites / 204 passed; all 188 retained; actual guards/filters/serializers; C4 positive bytes and revocation retained |
+| Catalogs |All sections equal baseline; 84 tables / 79 RLS / 316 exact policies / 330 grants / 16 helpers / 2 migrations; E1/C2 history unchanged |
+
+All 1,586 accepted D2 identities (including inherited 1,491) remain in 1,666 passing
+cases, without final skips, setup/runtime failures or forceExit. Source inputs,
+failed attempts and separate HTTP/output versus DB/storage after-state remain.
+Actual baseline historical script release, inherited sanitizer crash, real
+history/deletion defects and direct-call project redirection were reproduced
+before bounded correction. Earlier failed attempts never count as security denials. Independent candidate
+`9c625fd83f3aa4388ab79ae412ceb6d37db80915` was rejected only for echoing a
+request-supplied private upload key in Pino/error paths. The retained original
+probe and failing regression precede a bounded shared-helper redaction correction;
+six URL variants plus actual HTTP/Pino assertions protect the fix.
+
+Executable `344d2665bcaf67d164a1335b8a2f38673892f20e`; backend `2b9fcb82326826cb97c8c0e45e1026bb168d2877`;
+source `4807f92b4b9092282eff9d17b80fd79c49aad1f1`. Human configured attribution, exact 50-path manifest,
+immutable gate inputs and identity retention are recorded in the
+[A–Z report](plans/2026-10-20-d3-acceptance.md) and
+[bounded design](plans/2026-10-20-d3-safe-content.md). Documentation is separate
+and retains these exact backend/source trees.
+
+The one fresh reviewer independently covered all 37 categories/all 14 mandatory
+scenarios, retained the initial F1 rejection, and accepted the bounded correction
+in the SAME context: **SAFE TO ACCEPT AS P0-D3 DONE/BLOCKED**. Original full
+independent UNIT/29 adversarial groups/live catalog and corrected unchanged native
+F1 regression/two affected suites/17 URL checks support the source-bound author
+gates; no second independent full INT/E2E rerun is claimed. Its final same-context
+delivery review is paired with the documentation HEAD in the external delivery
+receipt.
+
+Scoped teardown proves zero app PG/Redis clients, all 91 author child PIDs absent,
+four exact containers/two networks removed and eight fixture ports refusing;
+three unrelated Kori services are preserved. Reviewer closure/canary receipts remain.
+The S3 process had already exited across interruption without a natural-close
+receipt; current PID/port closure and exact owned residual reclamation are proved
+without inventing its prior signal. Source/dependency inputs and evidence remain
+for replay. See the report's review/teardown links and delivery receipt.
+
+Residual debt: D-15/production format/scanner/public-avatar approval; malware
+efficacy/capacity/operations; S3/Cloudinary/CDN/conditional-write/signed capability
+qualification; unsupported remote attachment delivery; full orphan retention;
+D-02 SAML, D-14 AI consent/provider approval, D-17/F4 business delivery, D-19
+operating policy, D-24 production infrastructure/real keys/data, SYSTEM/global
+workers, broader Session-ID compatibility, inherited invitation admission, F1 and
+later milestones, remote CI/deployment. Existing C2 shared-credential arbitrary-SQL
+limit remains. This is never VERIFIED or full production readiness.
+
+Next action: owner review of the exact D3 branch/report. Main integration, push,
+deployment and subsequent milestones require separate instruction; enabling
+production content/scanning/public avatars requires the unresolved D-15 decisions.
+
 ### P0-D2 implementation and acceptance (2026-10-19)
 
 **P0-D2 DONE/BLOCKED — INDEPENDENTLY ACCEPTED.**
